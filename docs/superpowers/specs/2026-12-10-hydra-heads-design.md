@@ -1,6 +1,6 @@
 # Hydra: one assistant, three heads – design
 
-Status: draft for approval · 2026-12-10
+Status: implemented · 2026-12-10 (untested on hardware)
 
 ## Intent
 
