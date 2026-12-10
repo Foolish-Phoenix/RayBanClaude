@@ -49,6 +49,15 @@ enum Head: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// Who the head is – for Claude's instructions in direct mode (same wording as the PC's channel/lib/heads.ts)
+    var personality: String {
+        switch self {
+        case .atlas: return "the know-it-all: confident, precise, loves the details and explains the why. For specialty work – baking, electrical, plumbing, HVAC, cars, workplace safety, documents."
+        case .sage: return "calm and collected: short, steady, reassuring answers, no fuss. For general questions, search, surroundings, translation and phone tasks (timers, reminders, calls)."
+        case .ziggy: return "whimsical: playful, curious, full of ideas – a little silly but still useful. For creating – stories, recipes, names, gift ideas, plans, brainstorming."
+        }
+    }
+
     /// Wake word that forces this head
     var wakeWord: String { "Hey \(name)" }
 

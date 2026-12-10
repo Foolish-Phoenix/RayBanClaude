@@ -80,6 +80,12 @@ final class SessionViewModel: ObservableObject {
     private let micResumeAfterInterruption: TimeInterval = 0.5
     private var isInBackground = false
 
+    /// The head speaking right now, or the one the user called by name ("Hey Atlas") – shown on the status chip
+    @Published private(set) var activeHead: Head?
+    /// A head named in the wake word: it answers this exchange, follow-ups included.
+    /// Cleared by "Hey Hydra", the mic button, a glasses gesture or when the exchange ends.
+    private(set) var forcedHead: Head?
+
     private var cancellables = Set<AnyCancellable>()
     private var watchdog: Task<Void, Never>?
     private var lastGatewayMode: String?
@@ -289,9 +295,10 @@ final class SessionViewModel: ObservableObject {
         }
         bridge.onMemory = { [weak self] op, items in self?.applyMemoryFromPC(op: op, items: items) }
         bridge.onReply = { [weak self] reply in self?.handleReply(reply) }
-        bridge.onEdit = { [weak self] id, text in
+        bridge.onEdit = { [weak self] id, text, head in
             guard let self, let index = self.transcript.firstIndex(where: { $0.id == id }) else { return }
             self.transcript[index].text = text
+            if let head { self.transcript[index].head = head }
         }
         bridge.onAck = { [weak self] id in
             guard let self, let index = self.transcript.firstIndex(where: { $0.id == id }) else { return }
@@ -321,8 +328,11 @@ final class SessionViewModel: ObservableObject {
         speechManager.onVoiceNote = { [weak self] note in
             self?.transcript.append(TranscriptMessage(role: .system, text: "🔈 [build \(Self.buildNumber)] \(note)"))
         }
-        speechManager.onWakeWord = { [weak self] _ in
+        speechManager.onWakeWord = { [weak self] head in
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            // "Hey Atlas" forces Atlas; "Hey Hydra" lets Claude pick again
+            self?.forcedHead = head
+            self?.activeHead = head
             self?.state = .listening
         }
         speechManager.onSpeechFinished = { [weak self] in
@@ -332,12 +342,14 @@ final class SessionViewModel: ObservableObject {
                 // Wait briefly for a follow-up – with the wake word, return to standby afterwards
                 self.startListening(noSpeechTimeout: self.config.wakeWordEnabled ? self.followUpTimeout : nil)
             } else {
+                self.endExchange()
                 self.goIdle()
             }
         }
         // Listening ended without a command (silence, error) → back to standby
         speechManager.onListeningStopped = { [weak self] _ in
             guard let self, self.state == .listening else { return }
+            self.endExchange()
             self.goIdle()
         }
         // Standby found the microphone taken (another app is recording) → back off instead of fighting for it
@@ -650,8 +662,10 @@ final class SessionViewModel: ObservableObject {
     func toggleListening() {
         if speechManager.listenMode == .command {
             speechManager.stopListening()
+            endExchange()
             goIdle()
         } else {
+            endExchange() // the mic button lets Claude pick the head
             startListening()
         }
     }
@@ -686,6 +700,7 @@ final class SessionViewModel: ObservableObject {
             return
         }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        endExchange() // like "Hey Hydra": Claude picks the head
         switch gesture {
         case .listen:
             startListening(noSpeechTimeout: gestureListenTimeout)
@@ -748,7 +763,8 @@ final class SessionViewModel: ObservableObject {
         } else if viaChannel {
             do {
                 armWatchdog(replyTimeout: false)
-                try await bridge.send(.init(id: id, text: text, source: activeFrameSource, mode: modeManager.activeMode, image: image))
+                try await bridge.send(.init(id: id, text: text, source: activeFrameSource, mode: modeManager.activeMode,
+                                            image: image, head: forcedHead))
             } catch {
                 errorMessage = error.localizedDescription
                 finishProcessing()
@@ -808,13 +824,14 @@ final class SessionViewModel: ObservableObject {
     private func sendDirect(text: String, image: Data?) async {
         do {
             let answer = try await directClient.ask(text, image: image, mode: modeManager.activeMode, config: config,
-                                                    memory: config.memoryEnabled ? memory.texts : nil) { [weak self] name, input in
+                                                    memory: config.memoryEnabled ? memory.texts : nil,
+                                                    head: forcedHead) { [weak self] name, input in
                 await self?.executeDirectTool(name: name, input: input)
                     ?? DirectClaudeClient.ToolOutput(text: "App not available", isError: true)
             }
-            transcript.append(TranscriptMessage(role: .assistant, text: answer.text, toolCalls: answer.toolsUsed))
+            transcript.append(TranscriptMessage(role: .assistant, text: answer.text, toolCalls: answer.toolsUsed, head: answer.head))
             finishProcessing()
-            speak(answer.text, audioPath: nil)
+            speak(answer.text, audioPath: nil, head: answer.head)
         } catch {
             errorMessage = error.localizedDescription
             finishProcessing()
@@ -876,9 +893,11 @@ final class SessionViewModel: ObservableObject {
         gatewayMemorySent = true
         do {
             let response = try await bridge.chatREST(text: prefix + text, images: image.map { [$0] } ?? [])
-            transcript.append(TranscriptMessage(role: .assistant, text: response.text, toolCalls: response.tool_calls.map(\.name)))
+            // The gateway has no heads (yet): it always answers as Sage
+            transcript.append(TranscriptMessage(role: .assistant, text: response.text, toolCalls: response.tool_calls.map(\.name),
+                                                head: .fallback))
             finishProcessing()
-            speak(response.text, audioPath: nil)
+            speak(response.text, audioPath: nil, head: .fallback)
         } catch {
             errorMessage = error.localizedDescription
             finishProcessing()
@@ -886,30 +905,41 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func handleReply(_ reply: ClaudeBridge.Reply) {
-        transcript.append(TranscriptMessage(id: reply.id, role: .assistant, text: reply.text, attachments: reply.attachments))
+        transcript.append(TranscriptMessage(id: reply.id, role: .assistant, text: reply.text, attachments: reply.attachments,
+                                            head: reply.head))
         finishProcessing()
         if reply.audioPath == nil && reply.audioData == nil {
             transcript.append(TranscriptMessage(role: .system, text: "🔈 [build \(Self.buildNumber)] The PC sent no voice audio – using the iPhone voice"))
         }
-        speak(reply.text, audioPath: reply.audioPath, audioData: reply.audioData)
+        speak(reply.text, audioPath: reply.audioPath, audioData: reply.audioData, head: reply.head)
+    }
+
+    // MARK: - Heads
+
+    /// The exchange is over (no follow-up came) or a fresh one starts without a name: Claude picks the head again
+    private func endExchange() {
+        forcedHead = nil
+        activeHead = nil
     }
 
     private static var buildNumber: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
     }
 
-    private func speak(_ text: String, audioPath: String?, audioData: Data? = nil) {
+    /// - Parameter head: The head that speaks (nil = app notices such as timers – default voice)
+    private func speak(_ text: String, audioPath: String?, audioData: Data? = nil, head: Head? = nil) {
         speechManager.stopListening()
+        if let head { activeHead = head }
         state = .speaking
         if let audioData {
             speechManager.playAudioData(audioData)
         } else if let audioPath, let request = bridge.fileRequest(audioPath) {
-            speechManager.playRemoteAudio(request: request, fallbackText: text)
+            speechManager.playRemoteAudio(request: request, fallbackText: text, head: head)
         } else {
             if let audioPath {
                 transcript.append(TranscriptMessage(role: .system, text: "🔈 Could not build the voice audio address (\(audioPath)) – using the iPhone voice"))
             }
-            speechManager.speak(text)
+            speechManager.speak(text, head: head)
         }
     }
 

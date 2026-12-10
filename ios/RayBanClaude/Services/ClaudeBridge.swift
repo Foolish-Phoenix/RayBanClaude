@@ -31,10 +31,12 @@ final class ClaudeBridge: NSObject, ObservableObject {
         let audioData: Data?
         let replyTo: String?
         let attachments: [Attachment]
+        /// The head that answers (the PC decides; unknown → Sage)
+        let head: Head
     }
 
     var onReply: ((Reply) -> Void)?
-    var onEdit: ((_ id: String, _ text: String) -> Void)?
+    var onEdit: ((_ id: String, _ text: String, _ head: Head?) -> Void)?
     var onAck: ((String) -> Void)?
     var onCaptureRequest: ((_ id: String, _ reason: String?) -> Void)?
     var onPermissionRequest: ((PermissionRequest) -> Void)?
@@ -254,10 +256,11 @@ final class ClaudeBridge: NSObject, ObservableObject {
                 audioPath: json["audio_url"] as? String,
                 audioData: (json["audio_b64"] as? String).flatMap { Data(base64Encoded: $0) },
                 replyTo: json["reply_to"] as? String,
-                attachments: files
+                attachments: files,
+                head: Head(wire: json["head"] as? String)
             ))
         case "edit":
-            if let id = json["id"] as? String, let newText = json["text"] as? String { onEdit?(id, newText) }
+            if let id = json["id"] as? String, let newText = json["text"] as? String { onEdit?(id, newText, (json["head"] as? String).map { Head(wire: $0) }) }
         case "capture_request":
             if let id = json["id"] as? String { onCaptureRequest?(id, json["reason"] as? String) }
         case "permission_request":
@@ -373,6 +376,8 @@ final class ClaudeBridge: NSObject, ObservableObject {
         let mode: VisionMode
         var image: Data?
         var inReplyTo: String?
+        /// A head the user named ("Hey Atlas") – the PC must answer as this head
+        var head: Head?
     }
 
     /// Sends over the WebSocket; large images via HTTP upload (avoids Base64 bloat).
@@ -396,6 +401,7 @@ final class ClaudeBridge: NSObject, ObservableObject {
         ]
         if let image = message.image { payload["image"] = image.base64EncodedString() }
         if let reply = message.inReplyTo { payload["in_reply_to"] = reply }
+        if let head = message.head { payload["head"] = head.rawValue }
         try await sendJSON(payload)
     }
 
@@ -433,6 +439,7 @@ final class ClaudeBridge: NSObject, ObservableObject {
             ("mode", message.mode.name), ("mode_prompt", message.mode.systemPrompt),
         ]
         if let reply = message.inReplyTo { fields.append(("in_reply_to", reply)) }
+        if let head = message.head { fields.append(("head", head.rawValue)) }
 
         var body = Data()
         for (key, value) in fields {

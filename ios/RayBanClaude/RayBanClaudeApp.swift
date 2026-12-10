@@ -21,6 +21,9 @@ struct RayBanClaudeApp: App {
         }
         _viewModel = StateObject(wrappedValue: SessionViewModel())
         HUDAppearance.apply()
+        #if DEBUG
+        HeadTag.selfCheck()
+        #endif
     }
 
     var body: some Scene {

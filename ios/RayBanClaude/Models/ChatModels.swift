@@ -79,6 +79,8 @@ struct TranscriptMessage: Identifiable, Equatable {
     let toolCalls: [String]
     let attachments: [Attachment]
     var delivered: Bool
+    /// Which of Hydra's heads spoke (assistant messages only)
+    var head: Head?
 
     enum Role {
         case user
@@ -87,7 +89,7 @@ struct TranscriptMessage: Identifiable, Equatable {
     }
 
     init(id: String = UUID().uuidString, role: Role, text: String, toolCalls: [String] = [],
-         attachments: [Attachment] = [], delivered: Bool = true) {
+         attachments: [Attachment] = [], delivered: Bool = true, head: Head? = nil) {
         self.id = id
         self.role = role
         self.text = text
@@ -95,5 +97,6 @@ struct TranscriptMessage: Identifiable, Equatable {
         self.toolCalls = toolCalls
         self.attachments = attachments
         self.delivered = delivered
+        self.head = head
     }
 }
