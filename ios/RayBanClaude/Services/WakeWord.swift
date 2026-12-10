@@ -17,6 +17,10 @@ enum WakeWord {
     /// Greeting that must come first (already normalized: lowercase, no accents)
     static let greetings = ["hey", "hi", "ok", "okay", "hello", "hallo", "oye", "he", "hei", "ey", "ei", "hay"]
 
+    /// Head names are everyday words in some languages (German "sage" = "say", "Atlas") – "Okay, sage ich dir"
+    /// or "Hallo, sage mal" must not wake the app. So a head name needs one of these greetings.
+    static let headGreetings = ["hey", "hi", "hay", "hei"]
+
     /// Names and their mishearings → head (nil = Hydra)
     static let names: [(word: String, head: Head?)] = [
         ("hydra", nil), ("hydro", nil), ("haidra", nil), ("heidra", nil), ("hidra", nil), ("hydrah", nil),
@@ -42,7 +46,8 @@ enum WakeWord {
             if let substring { words.append((normalize(substring), range)) }
         }
         for index in words.indices.dropFirst() where greetings.contains(words[index - 1].word) {
-            if let name = names.first(where: { $0.word == words[index].word }) {
+            if let name = names.first(where: { $0.word == words[index].word }),
+               name.head == nil || headGreetings.contains(words[index - 1].word) {
                 return Match(commandStart: words[index].range.upperBound, head: name.head)
             }
         }
@@ -56,6 +61,25 @@ enum WakeWord {
         let trimSet = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
         return (match.head, String(text[match.commandStart...]).trimmingCharacters(in: trimSet))
     }
+
+    #if DEBUG
+    /// Runs once at launch in debug builds
+    static func selfCheck() {
+        let cases: [(String, Bool, Head?)] = [
+            ("Hey Sage, what's the time?", true, .sage),
+            ("Ok Hydra what do you see", true, nil),
+            ("I said hey atlas earlier", true, .atlas),
+            ("Okay, sage ich dir morgen", false, nil),
+            ("Hallo, sage mal", false, nil),
+            ("He, sage mir", false, nil),
+            ("Sage is a herb", false, nil),
+        ]
+        for (text, wakes, head) in cases {
+            let result = match(in: text)
+            assert((result != nil) == wakes && (result?.head == head), "WakeWord.match(\(text)) → \(String(describing: result))")
+        }
+    }
+    #endif
 }
 
 /// Short two-tone chime as “I'm listening” feedback – generated in memory

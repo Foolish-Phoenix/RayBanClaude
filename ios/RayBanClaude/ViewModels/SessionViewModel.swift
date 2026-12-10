@@ -318,6 +318,7 @@ final class SessionViewModel: ObservableObject {
         bridge.onServerError = { [weak self] message in
             self?.errorMessage = message
             self?.finishProcessing()
+            self?.endExchange()
         }
     }
 
@@ -434,6 +435,7 @@ final class SessionViewModel: ObservableObject {
     /// Give the microphone up completely and try again later with growing pauses.
     private func yieldMicrophone() {
         micYielded = true
+        endExchange() // a call or dictation ends the exchange – no forced head afterwards
         updateWakeWordGate()
         speechManager.releaseMicrophone(deactivateSession: true)
         if state == .standby || state == .listening || state == .speaking {
@@ -502,6 +504,7 @@ final class SessionViewModel: ObservableObject {
         switch phase {
         case .background:
             isInBackground = true
+            if !config.listenWhenLocked { endExchange() }
             wakeWordPause.appDidEnterBackground()
             updateWakeWordGate()
             if !config.listenWhenLocked {
@@ -553,6 +556,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     func disconnect() {
+        endExchange()
         speechManager.releaseMicrophone()
         speechManager.stopSpeaking()
         cameraManager.stop()
@@ -720,6 +724,8 @@ final class SessionViewModel: ObservableObject {
     func sendText(_ text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        // Typed text, quick actions and gestures are a fresh exchange: Claude picks the head
+        endExchange()
         await handleUserSpeech(trimmed)
     }
 
@@ -737,6 +743,7 @@ final class SessionViewModel: ObservableObject {
         }
         guard !isProcessing else {
             notice = "Claude is still answering – wait a moment"
+            endExchange()
             goIdle()
             return
         }
@@ -768,6 +775,7 @@ final class SessionViewModel: ObservableObject {
             } catch {
                 errorMessage = error.localizedDescription
                 finishProcessing()
+                endExchange()
             }
         } else {
             await sendViaGateway(text: text, image: image)
@@ -835,6 +843,7 @@ final class SessionViewModel: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
             finishProcessing()
+            endExchange()
         }
     }
 
@@ -901,6 +910,7 @@ final class SessionViewModel: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
             finishProcessing()
+            endExchange()
         }
     }
 
@@ -961,6 +971,7 @@ final class SessionViewModel: ObservableObject {
                 ? "No reply from Claude – is Claude Code still running? Check the terminal for approvals."
                 : "Message did not arrive – is Claude Code running with the channel?"
             self.finishProcessing()
+            self.endExchange()
         }
     }
 
@@ -975,7 +986,8 @@ final class SessionViewModel: ObservableObject {
             // Reply even without a photo – otherwise Claude waits in vain
             try await bridge.send(.init(id: "photo-\(UUID().uuidString.prefix(8))",
                                         text: photo == nil ? "(Photo not possible – camera not ready)" : "",
-                                        source: activeFrameSource, mode: modeManager.activeMode, image: photo, inReplyTo: id))
+                                        source: activeFrameSource, mode: modeManager.activeMode, image: photo, inReplyTo: id,
+                                        head: forcedHead))
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1072,6 +1084,7 @@ final class SessionViewModel: ObservableObject {
     // MARK: - History
 
     func resetConversation() {
+        endExchange()
         transcript.removeAll()
         bridge.resetConversation()
         directClient.reset()

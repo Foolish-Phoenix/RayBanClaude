@@ -42,4 +42,12 @@ describe('heads', () => {
     expect(text).toContain('[Head: ')
     expect(text).toContain('requested by the user')
   })
+
+  test('a requested head binds only the message that carries it – "Hey Hydra" afterwards frees the pick', () => {
+    // The app strips the wake word and re-sends the head on every forced follow-up, so Claude must not
+    // keep a head on its own after a message without the line
+    const text = headsInstructions()
+    expect(text).toContain('only the message that carries this line')
+    expect(text).not.toContain('also its follow-ups')
+  })
 })

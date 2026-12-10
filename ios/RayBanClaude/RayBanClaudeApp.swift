@@ -23,6 +23,7 @@ struct RayBanClaudeApp: App {
         HUDAppearance.apply()
         #if DEBUG
         HeadTag.selfCheck()
+        WakeWord.selfCheck()
         #endif
     }
 

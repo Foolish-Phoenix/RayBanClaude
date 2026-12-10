@@ -89,8 +89,8 @@ export function headsInstructions(): string {
     ...list,
     '- Pick the head that fits the question and pass it as `head` to reply (and edit_message). Then simply BE that head –',
     '  its tone and word choice – without announcing it ("As Atlas …" is wrong).',
-    '- A message starting with "[Head: X – requested by the user]" must be answered by head X,',
-    '  also its follow-ups, until the user names another head or says "Hey Hydra".',
+    '- A message starting with "[Head: X – requested by the user]" must be answered by head X. This binds only the message that carries this line:',
+    '  the app repeats it on every follow-up while the user wants that head, so a message without it is your pick again.',
     '- An active expert mode ([Mode …]) leans to Atlas unless the user named a head.',
     '- Safety first in every head: warnings about electricity, gas, water damage or health are said plainly, even by Ziggy.',
   ].join('\n')
