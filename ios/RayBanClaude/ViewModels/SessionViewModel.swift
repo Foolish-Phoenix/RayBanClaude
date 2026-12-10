@@ -67,6 +67,18 @@ final class SessionViewModel: ObservableObject {
     let directClient = DirectClaudeClient()
     /// What Claude remembers about you – in demo mode only in memory
     let memory = MemoryStore(persistent: !DemoMode.isActive)
+    /// "Pause wake word" (in the app and via Shortcuts)
+    let wakeWordPause = WakeWordPause.shared
+
+    /// Another app, a call or iOS has the microphone – the wake word waits and takes it back once it is free
+    @Published private(set) var micYielded = false
+    private var micResumeTask: Task<Void, Never>?
+    private var micResumeAttempt = 0
+    /// Backoff for taking the microphone back (seconds), the last value repeats
+    private let micResumeDelays: [TimeInterval] = [1, 2, 4, 8, 15, 30, 60]
+    /// After an interruption that says "should resume" (call ended, Siri done)
+    private let micResumeAfterInterruption: TimeInterval = 0.5
+    private var isInBackground = false
 
     private var cancellables = Set<AnyCancellable>()
     private var watchdog: Task<Void, Never>?
@@ -141,7 +153,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.setLanguage(config.speechLanguage)
         speechManager.setPauseThreshold(config.speechPauseThreshold)
         speechManager.configureElevenLabs(apiKey: config.elevenLabsAPIKey, voiceId: config.elevenLabsVoiceId)
-        speechManager.wakeWordEnabled = config.wakeWordEnabled
+        updateWakeWordGate()
         phoneActions.memory = config.memoryEnabled ? memory : nil
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
@@ -151,9 +163,18 @@ final class SessionViewModel: ObservableObject {
     private func setupBindings() {
         // Pass mode and action changes on to the UI. The glasses are deliberately
         // NOT passed on – otherwise every video frame would recompute the whole UI.
-        [modeManager.objectWillChange, phoneActions.objectWillChange, memory.objectWillChange].forEach { publisher in
+        [modeManager.objectWillChange, phoneActions.objectWillChange, memory.objectWillChange,
+         wakeWordPause.objectWillChange].forEach { publisher in
             publisher.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         }
+
+        // Wake word paused/resumed (button, timer or Shortcut) – after the change has been applied
+        wakeWordPause.$state
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.wakeWordPauseChanged() }
+            .store(in: &cancellables)
 
         bridge.$state
             .sink { [weak self] state in self?.bridgeStateChanged(state) }
@@ -204,17 +225,33 @@ final class SessionViewModel: ObservableObject {
             .sink { [weak self] code in self?.handleDetectedCode(code) }
             .store(in: &cancellables)
 
+        // Dictation, a call, Siri or another app wants the microphone → give it up completely
         NotificationCenter.default.publisher(for: .audioInterruptionBegan)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.speechManager.stopListening()
                 self?.speechManager.stopSpeaking()
-                if self?.isConnected == true { self?.state = .idle }
+                self?.yieldMicrophone()
             }
             .store(in: &cancellables)
 
-        // After a call or similar, listen for the wake word again
+        // Interruption over → take the microphone back (right away if iOS says so, otherwise once it is free)
         NotificationCenter.default.publisher(for: .audioInterruptionEnded)
-            .sink { [weak self] _ in self?.goIdle() }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                let shouldResume = note.userInfo?[AudioSessionManager.shouldResumeKey] as? Bool ?? false
+                self?.microphoneInterruptionEnded(shouldResume: shouldResume)
+            }
+            .store(in: &cancellables)
+
+        // The audio system restarted: rebuild the recording and listen again
+        NotificationCenter.default.publisher(for: .audioMediaServicesReset)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.speechManager.rebuildAfterMediaReset()
+                if self.state == .listening || self.state == .speaking || self.state == .standby { self.state = self.restingState }
+                DispatchQueue.main.asyncAfter(deadline: .now() + self.micResumeAfterInterruption) { [weak self] in self?.goIdle() }
+            }
             .store(in: &cancellables)
     }
 
@@ -303,6 +340,8 @@ final class SessionViewModel: ObservableObject {
             guard let self, self.state == .listening else { return }
             self.goIdle()
         }
+        // Standby found the microphone taken (another app is recording) → back off instead of fighting for it
+        speechManager.onMicrophoneBusy = { [weak self] in self?.yieldMicrophone() }
     }
 
     private func setupPhoneActions() {
@@ -334,18 +373,113 @@ final class SessionViewModel: ObservableObject {
     /// Resting state without active recording: with wake word "Say Hey Claude", otherwise "Ready"
     private var restingState: SessionState {
         guard canTalk else { return .disconnected }
-        return config.wakeWordEnabled ? .standby : .idle
+        return wakeWordActive ? .standby : .idle
+    }
+
+    /// Should the app listen for "Hey Claude" right now? Not while paused, while another app has the
+    /// microphone, or in the background when "Release mic when app is in background" is on.
+    var wakeWordActive: Bool {
+        config.wakeWordEnabled && !wakeWordPause.isPaused && !micYielded
+            && !(isInBackground && !config.listenWhenLocked)
+    }
+
+    private func updateWakeWordGate() {
+        speechManager.wakeWordEnabled = wakeWordActive
     }
 
     /// Back to the resting state – with the wake word, the app listens for "Hey Claude" again.
     func goIdle() {
+        updateWakeWordGate()
         guard !speechManager.isSpeaking else { return }
-        if canTalk && config.wakeWordEnabled {
+        if canTalk && wakeWordActive {
             speechManager.enterStandby()
         } else {
-            speechManager.releaseMicrophone() // without the wake word nobody needs the microphone
+            // Without the wake word nobody needs the microphone. Paused, lent to another app or released for
+            // the background: also let go of the audio session so dictation and other apps can record.
+            let freeForOthers = config.wakeWordEnabled && (wakeWordPause.isPaused || micYielded || isInBackground)
+            speechManager.releaseMicrophone(deactivateSession: freeForOthers)
         }
         state = isProcessing ? .thinking : restingState
+    }
+
+    // MARK: - Sharing the microphone
+
+    /// Pause the wake word: the microphone is released right away (dictation, Voice Memos … work again)
+    func pauseWakeWord(_ duration: WakeWordPauseDuration) {
+        wakeWordPause.pause(duration)
+    }
+
+    func resumeWakeWord() {
+        wakeWordPause.resume()
+    }
+
+    private func wakeWordPauseChanged() {
+        updateWakeWordGate()
+        // A running question/answer finishes first; goIdle() afterwards applies the pause
+        if state == .idle || state == .standby || state == .disconnected { goIdle() }
+    }
+
+    /// Give the microphone up completely and try again later with growing pauses.
+    private func yieldMicrophone() {
+        micYielded = true
+        updateWakeWordGate()
+        speechManager.releaseMicrophone(deactivateSession: true)
+        if state == .standby || state == .listening || state == .speaking {
+            state = isProcessing ? .thinking : restingState
+        }
+        // Without the wake word nobody needs the microphone back – nothing to wait for
+        guard config.wakeWordEnabled else {
+            micYielded = false
+            updateWakeWordGate()
+            return
+        }
+        scheduleMicResume(after: nextMicResumeDelay())
+    }
+
+    private func microphoneInterruptionEnded(shouldResume: Bool) {
+        guard micYielded else {
+            if state == .idle || state == .standby { goIdle() }
+            return
+        }
+        micResumeAttempt = 0
+        if shouldResume {
+            scheduleMicResume(after: micResumeAfterInterruption, force: true)
+        } else {
+            // iOS did not say "resume" (e.g. music took over) – only come back once nothing else is playing
+            scheduleMicResume(after: nextMicResumeDelay())
+        }
+    }
+
+    private func nextMicResumeDelay() -> TimeInterval {
+        let delay = micResumeDelays[min(micResumeAttempt, micResumeDelays.count - 1)]
+        micResumeAttempt += 1
+        return delay
+    }
+
+    private func scheduleMicResume(after delay: TimeInterval, force: Bool = false) {
+        micResumeTask?.cancel()
+        micResumeTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.tryReclaimMicrophone(force: force)
+        }
+    }
+
+    /// Take the microphone back – unless something else is still playing or recording.
+    /// If the microphone is still taken, standby reports it again (`onMicrophoneBusy`) and the backoff continues.
+    private func tryReclaimMicrophone(force: Bool) {
+        guard micYielded else { return }
+        if !force && AudioSessionManager.shared.isOtherAudioActive {
+            scheduleMicResume(after: nextMicResumeDelay())
+            return
+        }
+        micResumeTask?.cancel()
+        micYielded = false
+        goIdle()
+        if speechManager.listenMode == .standby {
+            micResumeAttempt = 0
+            print("[Audio] Microphone taken back – listening for the wake word again")
+        }
     }
 
     // MARK: - Foreground / Background
@@ -355,17 +489,29 @@ final class SessionViewModel: ObservableObject {
     func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .background:
+            isInBackground = true
+            wakeWordPause.appDidEnterBackground()
+            updateWakeWordGate()
             if !config.listenWhenLocked {
-                speechManager.releaseMicrophone()
+                speechManager.releaseMicrophone(deactivateSession: true)
                 // End the glasses session cleanly before the app is suspended – otherwise the glasses can get stuck
                 rayBanManager.releaseCamera()
                 if state == .standby || state == .listening { state = .idle }
             }
         case .active:
+            isInBackground = false
+            // "Pause until reopened" ends here; a timed pause that ran out while suspended too
+            wakeWordPause.appDidBecomeActive()
             Task { await phoneActions.refreshTimers() }
             // If the glasses were released before suspending, the gestures come back now
             if activeFrameSource == .rayBan, canTalk { rayBanManager.restoreGestureSession() }
-            if !speechManager.isSpeaking, !speechManager.isListening, state != .disconnected { goIdle() }
+            if micYielded {
+                // In the foreground the app may take the microphone back right away
+                micResumeAttempt = 0
+                tryReclaimMicrophone(force: true)
+            } else if !speechManager.isSpeaking, !speechManager.isListening, state != .disconnected {
+                goIdle()
+            }
         default:
             break
         }

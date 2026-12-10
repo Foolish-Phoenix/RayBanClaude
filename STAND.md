@@ -23,6 +23,7 @@ New in 2.1.0 (from the branches of 20.10., merged into `main` on 24.10.):
 - Both branches merged (conflict in `SettingsView.swift` resolved), iOS build green without warnings, simulator smoke test green.
 
 ## Done recently
+- 2026-12-10: Wake word shares the microphone (branch `claude/affectionate-mendel-kv55w9`, build 13): gives the mic up on interruptions (dictation, calls, Siri, other apps) and takes it back with backoff instead of re-grabbing it after 0.3 s; "Pause wake word" (15 min / 1 h / until reopened) on the status chip, in Settings and as Shortcuts actions; "Release mic when app is in background" (the old "keep listening when locked" switch, shown inverted); handles media-services resets. Channel: optional local OpenAI-compatible TTS (e.g. Kokoro) next to iPhone voice and ElevenLabs, selectable in the dashboard. Untested on hardware.
 - 2026-10-24: Version 2.1.0 on `main`: iPhone app in Jarvis look + glasses gestures (off by default); handover from the local chats (18.–20.10.) incorporated.
 - 2026-10-24: Cloud start hook (Philip's skills in cloud sessions).
 - 2026-10-20: Gestures (double-tap, Capture button) and iPhone app in Jarvis look built on separate branches, builds green.

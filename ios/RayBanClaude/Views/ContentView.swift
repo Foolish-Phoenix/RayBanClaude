@@ -305,21 +305,7 @@ struct ContentView: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel(routeAccessibility)
 
-            HStack(spacing: 6) {
-                stateIcon
-                    .font(.system(size: 11, weight: .medium))
-                    .hudGlow(stateColor, radius: 4)
-                Text(viewModel.state.rawValue)
-                    .font(.hudMono(11, weight: .semibold))
-                    .textCase(.uppercase)
-                    .tracking(0.8)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            .foregroundStyle(stateColor)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .hudPanel(border: stateColor.opacity(0.5))
+            stateChip
 
             Spacer(minLength: 0)
 
@@ -338,6 +324,76 @@ struct ContentView: View {
         }
         .foregroundStyle(Color.hudInk)
     }
+
+    /// Status chip; with the wake word on, tapping it pauses "Hey Claude" so the microphone is free
+    @ViewBuilder
+    private var stateChip: some View {
+        let chip = HStack(spacing: 6) {
+            stateChipIcon
+                .font(.system(size: 11, weight: .medium))
+                .hudGlow(stateChipColor, radius: 4)
+            Text(stateChipLabel)
+                .font(.hudMono(11, weight: .semibold))
+                .textCase(.uppercase)
+                .tracking(0.8)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .foregroundStyle(stateChipColor)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .hudPanel(border: stateChipColor.opacity(0.5))
+
+        if viewModel.config.wakeWordEnabled {
+            Menu {
+                wakeWordPauseMenuItems
+            } label: {
+                chip
+            }
+            .accessibilityHint("Pause or resume the wake word")
+        } else {
+            chip
+        }
+    }
+
+    /// Shared by the status chip menu
+    @ViewBuilder
+    private var wakeWordPauseMenuItems: some View {
+        if viewModel.wakeWordPause.isPaused {
+            Button {
+                viewModel.resumeWakeWord()
+            } label: {
+                Label("Resume wake word", systemImage: "mic")
+            }
+        } else {
+            Section("Pause wake word – frees the microphone") {
+                ForEach(WakeWordPauseDuration.allCases) { duration in
+                    Button(duration.label) { viewModel.pauseWakeWord(duration) }
+                }
+            }
+        }
+    }
+
+    /// Resting with the wake word paused or the microphone lent to another app → say so instead of "Ready"
+    private var restingNote: (label: String, icon: String)? {
+        guard viewModel.state == .idle, viewModel.config.wakeWordEnabled else { return nil }
+        if viewModel.wakeWordPause.isPaused { return ("Paused", "mic.slash") }
+        if viewModel.micYielded { return ("Mic in use", "mic.slash") }
+        return nil
+    }
+
+    private var stateChipLabel: String { restingNote?.label ?? viewModel.state.rawValue }
+
+    @ViewBuilder
+    private var stateChipIcon: some View {
+        if let note = restingNote {
+            Image(systemName: note.icon)
+        } else {
+            stateIcon
+        }
+    }
+
+    private var stateChipColor: Color { restingNote == nil ? stateColor : .hudWarn }
 
     private var pairingHint: some View {
         HStack(spacing: 12) {

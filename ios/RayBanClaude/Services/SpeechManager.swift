@@ -129,8 +129,11 @@ final class SpeechManager: NSObject, ObservableObject {
     var onVoiceNote: ((String) -> Void)?
     /// Command listening ended without a command (error, timeout, nothing said)
     var onListeningStopped: ((String?) -> Void)?
+    /// Another app (or a call, or iOS) is using the microphone – standby gave it up and does NOT retry by itself
+    var onMicrophoneBusy: (() -> Void)?
 
-    /// Wake word active? Then it returns to standby after every command.
+    /// Wake word active right now? Then it returns to standby after every command.
+    /// The view model turns this off while the wake word is paused or another app has the microphone.
     var wakeWordEnabled = false
 
     private var speechRecognizer: SFSpeechRecognizer?
@@ -138,7 +141,9 @@ final class SpeechManager: NSObject, ObservableObject {
     private var recognitionTask: SFSpeechRecognitionTask?
     /// Recording runs continuously (also with the iPhone locked) – only the recognition switches.
     /// It used to be stopped after every sentence; in the background iOS then won't let it restart.
-    private let audioEngine = AVAudioEngine()
+    /// Replaced after an audio media-services reset (the old engine is dead then)
+    private var audioEngine = AVAudioEngine()
+    private var engineObserver: NSObjectProtocol?
     private let sink = RecognitionSink()
     private var tapInstalled = false
     private var languageCode: String = ClaudeConfig.defaultLanguage
@@ -157,6 +162,12 @@ final class SpeechManager: NSObject, ObservableObject {
     /// Every recognition session gets a number – callbacks from old sessions are ignored
     private var generation = 0
     private var standbyRetries = 0
+    /// When the current standby started – a standby that ran for a while resets the retry backoff
+    private var standbyStartedAt: Date?
+    private let stableStandbyDuration: TimeInterval = 10
+    /// Backoff for failed standby restarts: 0.5 s, 1 s, 2 s … up to 30 s (used to retry every 0.3 s forever)
+    private let standbyRetryBase: TimeInterval = 0.5
+    private let standbyRetryMax: TimeInterval = 30
 
     /// Restart standby regularly: recognition via Apple's servers is limited to about a minute;
     /// on-device the limit doesn't apply – then less often (otherwise the text grows endlessly, and in the
@@ -170,10 +181,24 @@ final class SpeechManager: NSObject, ObservableObject {
         super.init()
         appleSynthesizer.delegate = self
         setLanguage(languageCode)
-        // Glasses connected/disconnected, phone call, etc.: the input format changes, the recording must be set up again
-        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: .main) { [weak self] _ in
+        observeEngine()
+    }
+
+    /// Glasses connected/disconnected, phone call, etc.: the input format changes, the recording must be set up again
+    private func observeEngine() {
+        if let engineObserver { NotificationCenter.default.removeObserver(engineObserver) }
+        engineObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.engineConfigurationChanged() }
         }
+    }
+
+    /// Audio media services were reset: build a new engine; the view model restarts listening afterwards.
+    func rebuildAfterMediaReset() {
+        stopListening()
+        stopSpeaking()
+        tapInstalled = false
+        audioEngine = AVAudioEngine()
+        observeEngine()
     }
 
     // MARK: Settings
@@ -211,6 +236,12 @@ final class SpeechManager: NSObject, ObservableObject {
         }
         do {
             try startListening(mode: .standby)
+            standbyStartedAt = Date()
+        } catch SpeechError.microphoneBusy {
+            // Someone else has the microphone: let go completely and let the view model decide when to retry
+            print("[Speech] Microphone busy – standby gives it up")
+            releaseMicrophone(deactivateSession: true)
+            onMicrophoneBusy?()
         } catch {
             scheduleStandbyRestart()
         }
@@ -303,18 +334,29 @@ final class SpeechManager: NSObject, ObservableObject {
         }
         if !audioEngine.isRunning {
             audioEngine.prepare()
-            try audioEngine.start()
+            do {
+                try audioEngine.start()
+            } catch {
+                throw AudioSessionManager.isMicrophoneBusy(error) ? SpeechError.microphoneBusy : error
+            }
         }
     }
 
-    /// Release the microphone completely (no wake word, app disconnected) – the orange dot disappears too
-    func releaseMicrophone() {
+    /// Release the microphone completely (no wake word, pause, other app, app disconnected) – the orange dot
+    /// disappears too.
+    /// - Parameter deactivateSession: also deactivate the audio session so other apps (dictation, Voice Memos)
+    ///   definitely get the microphone. Only when freeing it is the point – Meta advises against touching the
+    ///   session while the glasses are connected, so it is not done on every normal stop.
+    func releaseMicrophone(deactivateSession: Bool = false) {
         stopListening()
+        let wasHolding = audioEngine.isRunning || tapInstalled
         if audioEngine.isRunning { audioEngine.stop() }
         if tapInstalled {
             audioEngine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
+        // While speaking the session is still needed for playback
+        if deactivateSession && wasHolding && !isSpeaking { AudioSessionManager.shared.deactivate() }
     }
 
     /// Route or format changed – set up recording again and continue where we left off
@@ -365,6 +407,7 @@ final class SpeechManager: NSObject, ObservableObject {
     /// Recognition ended (error, silence, Apple's time limit)
     private func handleRecognitionEnd() {
         if listenMode == .standby {
+            if let started = standbyStartedAt, Date().timeIntervalSince(started) > stableStandbyDuration { standbyRetries = 0 }
             scheduleStandbyRestart()
             return
         }
@@ -377,7 +420,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private func scheduleStandbyRestart() {
         stopListening()
         standbyRetries += 1
-        let delay = min(0.3 * Double(standbyRetries), 5.0)
+        let delay = min(standbyRetryBase * pow(2, Double(standbyRetries - 1)), standbyRetryMax)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.listenMode == nil, !self.isSpeaking, self.wakeWordEnabled else { return }
             self.enterStandby()
@@ -522,6 +565,7 @@ final class RecognitionSink: @unchecked Sendable {
 enum SpeechError: LocalizedError {
     case recognizerUnavailable(String)
     case inputNotReady
+    case microphoneBusy
 
     var errorDescription: String? {
         switch self {
@@ -529,6 +573,8 @@ enum SpeechError: LocalizedError {
             return "Speech recognition for \(code) is not available – check the language in Settings"
         case .inputNotReady:
             return "Microphone not ready yet – please tap again"
+        case .microphoneBusy:
+            return "Another app is using the microphone right now"
         }
     }
 }

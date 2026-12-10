@@ -335,8 +335,15 @@ struct SettingsView: View {
                 Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...3.0, step: 0.25)
             }
             Toggle("Wake word \"Hey Claude\" / \"Claudi\"", isOn: $viewModel.config.wakeWordEnabled)
+            if viewModel.config.wakeWordEnabled {
+                wakeWordPauseRow
+            }
             Toggle("Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
-            Toggle("Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
+            // Same setting as before ("Keep listening when the iPhone is locked"), shown the other way round
+            Toggle("Release mic when app is in background", isOn: Binding(
+                get: { !viewModel.config.listenWhenLocked },
+                set: { viewModel.config.listenWhenLocked = !$0 }
+            ))
             Toggle("Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
 
             if viewModel.config.connectionMode != .channel {
@@ -356,11 +363,33 @@ struct SettingsView: View {
             HUDLabel("Language & Voice")
         } footer: {
             Text((viewModel.config.wakeWordEnabled
-                  ? "With the wake word the app listens hands-free – like Meta AI, even with the iPhone locked in your pocket (the orange microphone dot then appears at the top right). Say \"Hey Claude\" or \"Claudi\" and then your question. Recognition runs only on the iPhone. "
+                  ? "With the wake word the app listens hands-free – like Meta AI, even with the iPhone locked in your pocket (the orange microphone dot then appears at the top right). Say \"Hey Claude\" or \"Claudi\" and then your question. Recognition runs only on the iPhone. When dictation, a call or another app needs the microphone, the app lets go and comes back by itself. Need the microphone for longer? Pause the wake word here, by tapping the status at the top, or with the Shortcuts action \"Pause Wake Word\". \"Release mic when app is in background\" frees the microphone whenever you leave the app – the wake word then only works while the app is open. "
                   : "")
                  + (viewModel.config.connectionMode == .channel
                  ? "The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural."
                  : "Without an ElevenLabs key the free iPhone voice is used."))
+        }
+    }
+
+    /// Pause "Hey Claude" so dictation and other apps can use the microphone
+    @ViewBuilder
+    private var wakeWordPauseRow: some View {
+        if viewModel.wakeWordPause.isPaused {
+            TimelineView(.periodic(from: .now, by: 30)) { _ in
+                LabeledContent {
+                    Button("Resume") { viewModel.resumeWakeWord() }
+                } label: {
+                    Label(viewModel.wakeWordPause.statusText ?? "Wake word paused", systemImage: "mic.slash")
+                }
+            }
+        } else {
+            Menu {
+                ForEach(WakeWordPauseDuration.allCases) { duration in
+                    Button(duration.label) { viewModel.pauseWakeWord(duration) }
+                }
+            } label: {
+                Label("Pause wake word…", systemImage: "pause.circle")
+            }
         }
     }
 

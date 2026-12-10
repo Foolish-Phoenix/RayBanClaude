@@ -7,6 +7,10 @@ import AVFoundation
 /// `.playAndRecord` + Bluetooth HFP and is not switched constantly afterwards –
 /// Meta advises against reconfiguring the AVAudioSession while a glasses session
 /// is open (otherwise it results in “Device unavailable”).
+///
+/// Sharing the microphone: the session is deliberately NOT `.mixWithOthers` – a mixable session is
+/// never interrupted, so the app would never learn that dictation or another app wants the microphone.
+/// Instead the app gives the microphone up on an interruption and takes it back only when it is free.
 final class AudioSessionManager {
     static let shared = AudioSessionManager()
 
@@ -25,8 +29,27 @@ final class AudioSessionManager {
         if !alreadyConfigured {
             try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
         }
-        try session.setActive(true)
+        do {
+            try session.setActive(true)
+        } catch {
+            throw Self.isMicrophoneBusy(error) ? SpeechError.microphoneBusy : error
+        }
         routeToBluetoothMicIfAvailable()
+    }
+
+    /// Activation failed because another app (or a call) is using the audio hardware right now,
+    /// or iOS does not let a background app start recording.
+    static func isMicrophoneBusy(_ error: Error) -> Bool {
+        let busyCodes: [AVAudioSession.ErrorCode] = [.cannotInterruptOthers, .insufficientPriority, .cannotStartRecording, .isBusy, .siriIsRecording]
+        let code = (error as NSError).code
+        return busyCodes.contains { $0.rawValue == code }
+    }
+
+    /// Something else is playing or recording (music, a call, dictation) – then the app waits
+    /// before taking the microphone back after an interruption without "should resume".
+    var isOtherAudioActive: Bool {
+        let session = AVAudioSession.sharedInstance()
+        return session.isOtherAudioPlaying || session.secondaryAudioShouldBeSilencedHint
     }
 
     /// Order for microphone and speaker: Ray-Ban Meta → other Bluetooth headset → iPhone.
@@ -95,6 +118,15 @@ final class AudioSessionManager {
             self, selector: #selector(handleRouteChange),
             name: AVAudioSession.routeChangeNotification, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleMediaServicesReset),
+            name: AVAudioSession.mediaServicesWereResetNotification, object: nil
+        )
+    }
+
+    /// The audio daemon crashed and restarted: every audio object is invalid and must be set up again.
+    @objc private func handleMediaServicesReset(notification: Notification) {
+        NotificationCenter.default.post(name: .audioMediaServicesReset, object: nil)
     }
 
     @objc private func handleRouteChange(notification: Notification) {
@@ -113,18 +145,24 @@ final class AudioSessionManager {
         case .began:
             NotificationCenter.default.post(name: .audioInterruptionBegan, object: nil)
         case .ended:
+            // Do NOT reactivate here – the view model decides when the microphone is free again (with backoff)
             let optionsRaw = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
-            if AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume) {
-                try? configureForVoiceChat()
-                NotificationCenter.default.post(name: .audioInterruptionEnded, object: nil)
-            }
+            let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume)
+            NotificationCenter.default.post(name: .audioInterruptionEnded, object: nil,
+                                            userInfo: [Self.shouldResumeKey: shouldResume])
         @unknown default:
             break
         }
     }
 }
 
+extension AudioSessionManager {
+    /// userInfo key of `.audioInterruptionEnded` (Bool)
+    static let shouldResumeKey = "shouldResume"
+}
+
 extension Notification.Name {
     static let audioInterruptionBegan = Notification.Name("audioInterruptionBegan")
     static let audioInterruptionEnded = Notification.Name("audioInterruptionEnded")
+    static let audioMediaServicesReset = Notification.Name("audioMediaServicesReset")
 }
