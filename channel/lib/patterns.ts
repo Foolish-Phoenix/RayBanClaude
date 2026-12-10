@@ -52,6 +52,14 @@ export const ELEVENLABS_KEY = /^[A-Za-z0-9_-]{20,128}$/
 // https://regex101.com/?flavor=javascript&regex=%5E%5BA-Za-z0-9%5D%7B10%2C40%7D%24&flags=m&testString=XB0fDUnXU5powFXDhCwa%0Astimme-1
 export const VOICE_ID = /^[A-Za-z0-9]{10,40}$/
 
+// Voice of an OpenAI-compatible TTS server: 1–64 letters, digits and _ + . -. Matches: "af_heart", "af_bella+af_sky", "alloy"; rejects: "voice with spaces", "a/b".
+// https://regex101.com/?flavor=javascript&regex=%5E%5BA-Za-z0-9_%2B.%5C-%5D%7B1%2C64%7D%24&flags=m&testString=af_heart%0Aaf_bella%2Baf_sky%0Aalloy%0Avoice%20with%20spaces%0Aa%2Fb
+export const TTS_VOICE = /^[A-Za-z0-9_+.\-]{1,64}$/
+
+// Model of an OpenAI-compatible TTS server: 1–64 letters, digits and _ . : -. Matches: "kokoro", "tts-1", "gpt-4o-mini-tts"; rejects: "model name", "../x".
+// https://regex101.com/?flavor=javascript&regex=%5E%5BA-Za-z0-9_.%3A%5C-%5D%7B1%2C64%7D%24&flags=m&testString=kokoro%0Atts-1%0Agpt-4o-mini-tts%0Amodel%20name%0A..%2Fx
+export const TTS_MODEL = /^[A-Za-z0-9_.:\-]{1,64}$/
+
 // Phone number with optional +, spaces, parentheses, / and -. Matches: "+49 170 1234567", "(0170) 123-456"; rejects: "abc", "123".
 // https://regex101.com/?flavor=javascript&regex=%5E%5C%2B%3F%5B0-9%20%28%29%2F-%5D%7B5%2C25%7D%24&flags=m&testString=%2B49%20170%201234567%0A%280170%29%20123-456%0Aabc%0A123
 export const PHONE = /^\+?[0-9 ()\/-]{5,25}$/

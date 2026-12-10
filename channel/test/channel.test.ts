@@ -208,6 +208,38 @@ describe('Message flow app ↔ Claude', () => {
     ws.close()
   })
 
+  test('local OpenAI-compatible TTS speaks the reply; back to the iPhone voice afterwards', async () => {
+    const speechRequests: Record<string, unknown>[] = []
+    const fakeMp3 = new Uint8Array([0x49, 0x44, 0x33]) // eslint-disable-line ts-patterns/no-magic-numbers -- "ID3", the server does not inspect the audio
+    const kokoro = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        speechRequests.push((await req.json()) as Record<string, unknown>)
+        return new Response(fakeMp3, { headers: { 'Content-Type': 'audio/mpeg' } })
+      },
+    })
+    const save = (body: Record<string, unknown>) =>
+      authed('/api/tts', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
+    try {
+      expect((await save({ backend: 'openai', openai_url: 'file:///etc/passwd' })).status).toBe(HTTP_BAD_REQUEST)
+      expect((await save({ backend: 'openai', openai_url: `http://127.0.0.1:${kokoro.port}/v1/audio/speech`, openai_voice: 'af_bella+af_sky' })).status).toBe(HTTP_OK)
+      const status = (await (await authed('/api/status')).json()) as Record<string, unknown> // shape of /api/status
+      expect(status.tts).toBe(true)
+      expect(status.backend).toBe('openai')
+
+      const { ws, inbox } = await openSocket()
+      await rpc('tools/call', { name: 'reply', arguments: { text: 'Hello from Kokoro.' } })
+      const reply = await waitFor(() => inbox.find(m => m.type === 'reply' && m.text === 'Hello from Kokoro.'), 'reply with audio')
+      expect(String(reply.audio_url)).toStartWith('/files/tts-')
+      expect(reply.audio_b64).toBe(Buffer.from(fakeMp3).toString('base64'))
+      expect(speechRequests[0]).toEqual({ model: 'kokoro', voice: 'af_bella+af_sky', input: 'Hello from Kokoro.', response_format: 'mp3' })
+      ws.close()
+    } finally {
+      expect((await save({ backend: 'iphone' })).status).toBe(HTTP_OK)
+      kokoro.stop(true)
+    }
+  })
+
   test('request_photo → app uploads photo → Claude receives it with request_id', async () => {
     const { ws, inbox } = await openSocket()
     await rpc('tools/call', { name: 'request_photo', arguments: { reason: 'Text lesen' } })

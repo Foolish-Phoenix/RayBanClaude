@@ -3,7 +3,9 @@
 
 const REFRESH_MS = 3000
 const COPY_FEEDBACK_MS = 1800
-const state = { token: '', port: 0, host: '', tailscale: '' }
+const state = { token: '', port: 0, host: '', tailscale: '', ttsLoaded: false }
+const TTS_LABELS = { iphone: 'iPhone (free)', elevenlabs: 'ElevenLabs', openai: 'Local TTS' }
+const TTS_BACKENDS = Object.keys(TTS_LABELS)
 
 const $ = id => document.getElementById(id)
 
@@ -64,8 +66,22 @@ function renderBadges(status) {
   $('badge-voice').innerHTML = ''
   const vdot = document.createElement('span')
   vdot.className = 'dot ok'
-  $('badge-voice').append(vdot, document.createTextNode(status.tts ? 'Voice: ElevenLabs' : 'Voice: iPhone (free)'))
+  const label = status.tts ? TTS_LABELS[status.backend] || 'PC' : TTS_LABELS.iphone
+  $('badge-voice').append(vdot, document.createTextNode('Voice: ' + label))
+  // Fill the form once – later refreshes must not overwrite what you are typing
+  if (state.ttsLoaded) return
+  state.ttsLoaded = true
   if (status.voice) $('eleven-voice').value = status.voice
+  $('tts-backend').value = TTS_BACKENDS.includes(status.backend) ? status.backend : 'iphone'
+  $('openai-url').value = status.openai_url || ''
+  $('openai-voice').value = status.openai_voice || ''
+  $('openai-model').value = status.openai_model || ''
+  showTtsRow()
+}
+
+function showTtsRow() {
+  const selected = $('tts-backend').value
+  TTS_BACKENDS.forEach(backend => { $('tts-row-' + backend).hidden = backend !== selected })
 }
 
 function renderActivity(entries) {
@@ -151,13 +167,27 @@ async function init() {
     try {
       const r = await api('/api/tts', { method: 'POST', body: JSON.stringify(body) })
       $('eleven-key').value = ''
-      setStatus(status, r.tts ? 'ElevenLabs active ✓' : 'iPhone voice active (free) ✓', 'ok')
+      $('tts-backend').value = r.tts ? r.backend : 'iphone'
+      showTtsRow()
+      setStatus(status, (r.tts ? TTS_LABELS[r.backend] : TTS_LABELS.iphone) + ' active ✓', 'ok')
       refresh()
     } catch (e) { setStatus(status, e.message, 'bad') }
   }
+  $('tts-backend').addEventListener('change', showTtsRow)
+  $('btn-tts-iphone').addEventListener('click', () => saveTts({ backend: 'iphone' }))
   $('btn-tts').addEventListener('click', () => {
     const key = $('eleven-key').value.trim()
-    saveTts(key ? { key, voice_id: $('eleven-voice').value } : { voice_id: $('eleven-voice').value })
+    const voice = { backend: 'elevenlabs', voice_id: $('eleven-voice').value }
+    saveTts(key ? { ...voice, key } : voice)
+  })
+  $('btn-openai').addEventListener('click', () => {
+    const optional = id => { const v = $(id).value.trim(); return v ? v : undefined }
+    saveTts({
+      backend: 'openai',
+      openai_url: $('openai-url').value.trim(),
+      openai_voice: optional('openai-voice'),
+      openai_model: optional('openai-model'),
+    })
   })
   $('btn-tts-off').addEventListener('click', () => saveTts({ key: '' }))
 

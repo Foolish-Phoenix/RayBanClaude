@@ -1,6 +1,6 @@
 ---
 name: raybanclaude-configure
-description: Set up the RayBan Claude channel – pairing with the iPhone, optional ElevenLabs voice and port
+description: Set up the RayBan Claude channel – pairing with the iPhone, optional voice output (ElevenLabs or a local TTS server) and port
 ---
 
 # Set up the RayBan Claude channel
@@ -27,6 +27,15 @@ ELEVENLABS_API_KEY=<your-elevenlabs-key>
 # Voice (default: Charlotte)
 ELEVENLABS_VOICE_ID=XB0fDUnXU5powFXDhCwa
 
+# Which voice speaks: iphone | elevenlabs | openai (default: elevenlabs if a key is set, otherwise iphone)
+TTS_BACKEND=openai
+
+# Free local voice: any OpenAI-compatible /v1/audio/speech server, e.g. Kokoro-FastAPI
+#   docker run -d -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu
+OPENAI_TTS_URL=http://localhost:8880/v1/audio/speech
+OPENAI_TTS_VOICE=af_heart
+OPENAI_TTS_MODEL=kokoro
+
 # Different port (default 18790)
 RAYBANCLAUDE_PORT=18790
 
@@ -34,7 +43,7 @@ RAYBANCLAUDE_PORT=18790
 RAYBANCLAUDE_OPEN_DASHBOARD=0
 ```
 
-The ElevenLabs key and voice can also be set directly in the dashboard.
+All voice settings (iPhone, ElevenLabs, local TTS) can also be set directly in the dashboard under *Voice output*.
 
 ## Reset the token
 

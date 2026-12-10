@@ -197,7 +197,7 @@ Ray-Ban Meta → Gestures (experimental)*. When off, the app only connects to th
 | With PC: Claude Code with a Claude subscription (Pro/Max) | included in the subscription |
 | On the go via the subscription: Tailscale | **free** (personal plan) |
 | Without PC: Claude API with your own key | Opus 5.5 approx. 1–3 ct/question · Sonnet 5.5 about half · Haiku 5.5 a fraction · web search approx. 1 ct |
-| Speech output | **free iPhone voice** (ElevenLabs optional) |
+| Speech output | **free iPhone voice** (ElevenLabs or a local OpenAI-compatible TTS server such as Kokoro optional) |
 | Building the iPhone app | **free** via GitHub Actions |
 | App on the iPhone | **free** with Sideloadly + a regular Apple ID (refresh every 7 days) |
 

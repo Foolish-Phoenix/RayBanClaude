@@ -37,6 +37,11 @@ import {
 } from './lib/validate.ts'
 import type { Source } from './lib/validate.ts'
 import { buildPhoneAction, PHONE_ACTION_TOOL } from './lib/phone-actions.ts'
+import {
+  cleanTtsModel, cleanTtsUrl, cleanTtsVoice, DEFAULT_OPENAI_TTS, isTtsBackend, openAiSpeechBody, resolveBackend,
+  TTS_BACKEND_LABELS,
+} from './lib/tts.ts'
+import type { TtsBackend } from './lib/tts.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
 
 // ── Paths & platform ───────────────────────────────────────────────────────
@@ -114,9 +119,34 @@ readEnvFile().forEach((value, key) => {
 })
 
 const PORT = parsePort(process.env.RAYBANCLAUDE_PORT, C.DEFAULT_PORT)
-const tts = {
+const tts: { backend: TtsBackend; key: string; voice: string; openaiUrl: string; openaiVoice: string; openaiModel: string } = {
+  backend: resolveBackend(process.env.TTS_BACKEND, process.env.ELEVENLABS_API_KEY ?? ''),
   key: process.env.ELEVENLABS_API_KEY ?? '',
   voice: process.env.ELEVENLABS_VOICE_ID ?? C.ELEVENLABS_DEFAULT_VOICE,
+  openaiUrl: cleanTtsUrl(process.env.OPENAI_TTS_URL) ?? '',
+  openaiVoice: cleanTtsVoice(process.env.OPENAI_TTS_VOICE) ?? DEFAULT_OPENAI_TTS.voice,
+  openaiModel: cleanTtsModel(process.env.OPENAI_TTS_MODEL) ?? DEFAULT_OPENAI_TTS.model,
+}
+
+/** Does the server produce voice audio right now? (otherwise the app speaks with the iPhone voice) */
+function serverVoiceActive(): boolean {
+  const ready: Readonly<Record<TtsBackend, boolean>> = {
+    iphone: false,
+    elevenlabs: !!tts.key,
+    openai: !!tts.openaiUrl,
+  }
+  return ready[tts.backend]
+}
+
+function ttsStatus(): Record<string, unknown> {
+  return {
+    tts: serverVoiceActive(),
+    backend: tts.backend,
+    voice: tts.voice,
+    openai_url: tts.openaiUrl,
+    openai_voice: tts.openaiVoice,
+    openai_model: tts.openaiModel,
+  }
 }
 
 // ── Token ───────────────────────────────────────────────────────────────────
@@ -326,23 +356,44 @@ pruneHistory(HISTORY_DIR)
 setInterval(() => pruneHistory(HISTORY_DIR), C.MS_PER_HOUR).unref()
 setInterval(cleanupOldFiles, C.MS_PER_HOUR).unref()
 
-// ── ElevenLabs TTS (optional, paid – without a key the app speaks by itself, free of charge) ──
+// ── Voice output on the PC (optional – without it the app speaks by itself, free of charge) ──
+/** ElevenLabs (paid) */
+function elevenLabsRequest(text: string): Promise<Response> {
+  return fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(tts.voice)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'xi-api-key': tts.key, Accept: 'audio/mpeg' },
+    body: JSON.stringify({
+      text: text.slice(0, C.MAX_TTS_CHARS),
+      model_id: C.ELEVENLABS_MODEL,
+      voice_settings: { stability: C.ELEVENLABS_STABILITY, similarity_boost: C.ELEVENLABS_SIMILARITY },
+    }),
+    signal: AbortSignal.timeout(C.TTS_TIMEOUT_MS),
+  })
+}
+
+/** OpenAI-compatible /v1/audio/speech, e.g. a self-hosted Kokoro server (free, local) */
+function openAiTtsRequest(text: string): Promise<Response> {
+  return fetch(tts.openaiUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+    body: openAiSpeechBody(text, { url: tts.openaiUrl, voice: tts.openaiVoice, model: tts.openaiModel }),
+    signal: AbortSignal.timeout(C.TTS_TIMEOUT_MS),
+  })
+}
+
+const TTS_REQUESTS: Readonly<Record<Exclude<TtsBackend, 'iphone'>, (text: string) => Promise<Response>>> = {
+  elevenlabs: elevenLabsRequest,
+  openai: openAiTtsRequest,
+}
+
 async function generateTTS(text: string): Promise<string | undefined> {
-  if (!tts.key) return undefined
+  if (tts.backend === 'iphone' || !serverVoiceActive()) return undefined
+  const label = TTS_BACKEND_LABELS[tts.backend]
   try {
-    const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(tts.voice)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'xi-api-key': tts.key, Accept: 'audio/mpeg' },
-      body: JSON.stringify({
-        text: text.slice(0, C.MAX_TTS_CHARS),
-        model_id: C.ELEVENLABS_MODEL,
-        voice_settings: { stability: C.ELEVENLABS_STABILITY, similarity_boost: C.ELEVENLABS_SIMILARITY },
-      }),
-      signal: AbortSignal.timeout(C.TTS_TIMEOUT_MS),
-    })
+    const resp = await TTS_REQUESTS[tts.backend](text)
     if (!resp.ok) {
-      log(`TTS error: HTTP ${resp.status} – the app uses the iPhone voice instead`)
-      logActivity({ direction: 'out', source: 'audio', text: `🔇 ElevenLabs failed (HTTP ${resp.status}) – the app uses the iPhone voice` })
+      log(`TTS error (${label}): HTTP ${resp.status} – the app uses the iPhone voice instead`)
+      logActivity({ direction: 'out', source: 'audio', text: `🔇 ${label} failed (HTTP ${resp.status}) – the app uses the iPhone voice` })
       return undefined
     }
     mkdirSync(OUTBOX_DIR, { recursive: true })
@@ -350,8 +401,8 @@ async function generateTTS(text: string): Promise<string | undefined> {
     writeFileSync(join(OUTBOX_DIR, name), Buffer.from(await resp.arrayBuffer()))
     return `/files/${name}`
   } catch (e) {
-    log(`TTS error: ${errorText(e)} – the app uses the iPhone voice instead`)
-    logActivity({ direction: 'out', source: 'audio', text: `🔇 ElevenLabs failed (${errorText(e)}) – the app uses the iPhone voice` })
+    log(`TTS error (${label}): ${errorText(e)} – the app uses the iPhone voice instead`)
+    logActivity({ direction: 'out', source: 'audio', text: `🔇 ${label} failed (${errorText(e)}) – the app uses the iPhone voice` })
     return undefined
   }
 }
@@ -812,21 +863,59 @@ function handlePairSvg({ url }: Ctx): Response {
   return new Response(svg, { headers: secHeaders({ 'Content-Type': 'image/svg+xml' }) })
 }
 
+/** Optional string field: undefined = not sent, otherwise the cleaned value (or an error) */
+function optionalField(body: Record<string, unknown>, field: string, clean: (raw: unknown) => string | null, error: string): string | undefined {
+  if (body[field] === undefined) return undefined
+  const value = clean(body[field])
+  if (value === null) throw new HttpError(C.HTTP_BAD_REQUEST, error)
+  return value
+}
+
+/**
+ * Only a key sent (no backend): a new key means "use ElevenLabs",
+ * removing the key while ElevenLabs is active falls back to the iPhone voice.
+ */
+function backendAfterKeyChange(key: string | undefined): TtsBackend | undefined {
+  if (key === undefined) return undefined
+  if (key) return 'elevenlabs'
+  return tts.backend === 'elevenlabs' ? 'iphone' : undefined
+}
+
 async function handleTtsConfig({ req }: Ctx): Promise<Response> {
   const body = await readJson(req)
   const key = typeof body.key === 'string' ? body.key.trim() : undefined
   const voice = typeof body.voice_id === 'string' ? body.voice_id.trim() : undefined
+  if (body.backend !== undefined && !isTtsBackend(body.backend)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Unknown voice output')
+  const backend: TtsBackend | undefined = isTtsBackend(body.backend) ? body.backend : undefined
   if (key && !RX.ELEVENLABS_KEY.test(key)) throw new HttpError(C.HTTP_BAD_REQUEST, 'That does not look like an ElevenLabs API key')
   if (voice !== undefined && !RX.VOICE_ID.test(voice)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid voice ID')
-  if (key === undefined && voice === undefined) throw new HttpError(C.HTTP_BAD_REQUEST, 'Nothing to save')
-  updateEnvFile({
-    ...(key !== undefined ? { ELEVENLABS_API_KEY: key } : {}),
-    ...(voice !== undefined ? { ELEVENLABS_VOICE_ID: voice } : {}),
-  })
-  if (key !== undefined) tts.key = key
-  if (voice !== undefined) tts.voice = voice
-  log('🎙 ElevenLabs settings updated (active immediately)')
-  return json({ ok: true, tts: !!tts.key, voice: tts.voice })
+  const openaiUrl = optionalField(body, 'openai_url', cleanTtsUrl, 'Invalid TTS URL – use http(s)://host:port/v1/audio/speech')
+  const openaiVoice = optionalField(body, 'openai_voice', cleanTtsVoice, 'Invalid voice name')
+  const openaiModel = optionalField(body, 'openai_model', cleanTtsModel, 'Invalid model name')
+  const nextBackend = backend ?? backendAfterKeyChange(key)
+  const updates: Record<string, string | undefined> = {
+    TTS_BACKEND: nextBackend,
+    ELEVENLABS_API_KEY: key,
+    ELEVENLABS_VOICE_ID: voice,
+    OPENAI_TTS_URL: openaiUrl,
+    OPENAI_TTS_VOICE: openaiVoice,
+    OPENAI_TTS_MODEL: openaiModel,
+  }
+  const changed = Object.fromEntries(
+    Object.entries(updates).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  )
+  if (!Object.keys(changed).length) throw new HttpError(C.HTTP_BAD_REQUEST, 'Nothing to save')
+  if (nextBackend === 'openai' && !(openaiUrl ?? tts.openaiUrl)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Enter the URL of your TTS server first')
+  if (nextBackend === 'elevenlabs' && !(key ?? tts.key)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Enter your ElevenLabs API key first')
+  updateEnvFile(changed)
+  tts.backend = nextBackend ?? tts.backend
+  tts.key = key ?? tts.key
+  tts.voice = voice ?? tts.voice
+  tts.openaiUrl = openaiUrl ?? tts.openaiUrl
+  tts.openaiVoice = openaiVoice ?? tts.openaiVoice
+  tts.openaiModel = openaiModel ?? tts.openaiModel
+  log(`🎙 Voice output: ${TTS_BACKEND_LABELS[tts.backend]} (active immediately)`)
+  return json({ ok: true, ...ttsStatus() })
 }
 
 async function handleTestMessage({ req }: Ctx): Promise<Response> {
@@ -900,7 +989,7 @@ const ROUTES: Readonly<Record<string, Route>> = {
   // App + dashboard (token)
   'GET /api/status': {
     access: 'token',
-    handle: () => json({ status: 'ok', version: C.VERSION, clients: clients.size, tts: !!tts.key, voice: tts.voice }),
+    handle: () => json({ status: 'ok', version: C.VERSION, clients: clients.size, ...ttsStatus() }),
   },
   'GET /api/activity': { access: 'token', handle: () => json({ activity: activityLog }) },
   'POST /upload': { access: 'token', handle: handleUpload },
@@ -1002,7 +1091,7 @@ function startHttp(): BunServer<WsData> | undefined {
         open(ws) {
           clients.add(ws)
           log(`📱 App connected (${clients.size} active)`)
-          ws.send(JSON.stringify({ type: 'status', status: 'connected', version: C.VERSION, tts: !!tts.key } satisfies WireOut))
+          ws.send(JSON.stringify({ type: 'status', status: 'connected', version: C.VERSION, tts: serverVoiceActive() } satisfies WireOut))
         },
         close(ws) {
           clients.delete(ws)
@@ -1045,6 +1134,6 @@ if (httpServer) {
   log(`   App-Host:   ${best}:${PORT}`)
   log(`   On the go:  ${findTailscaleIp() ?? 'Tailscale not found (optional, see README)'}`)
   log(`   Token:      ${MASKED_TOKEN}  (full token in the dashboard)`)
-  log(`   Voice:      ${tts.key ? 'ElevenLabs active' : 'iPhone voice (free)'}`)
+  log(`   Voice:      ${serverVoiceActive() ? TTS_BACKEND_LABELS[tts.backend] : 'iPhone voice (free)'}`)
   openDashboard()
 }

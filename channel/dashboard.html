@@ -73,8 +73,18 @@
 
   <section class="card">
     <h2>Voice output</h2>
-    <p>The default is the <b>free iPhone voice</b>. Optionally, ElevenLabs sounds more natural (paid, free tier available).</p>
+    <p>The default is the <b>free iPhone voice</b>. ElevenLabs sounds more natural (paid, free tier available). A <b>local TTS server</b> with an OpenAI-compatible API (e.g. Kokoro) is free and stays on your network.</p>
     <div class="row">
+      <select id="tts-backend" class="input narrow" aria-label="Voice output">
+        <option value="iphone">iPhone voice (free)</option>
+        <option value="elevenlabs">ElevenLabs (paid)</option>
+        <option value="openai">Local TTS – OpenAI-compatible (free)</option>
+      </select>
+    </div>
+    <div class="row" id="tts-row-iphone" hidden>
+      <button id="btn-tts-iphone" class="btn">Use iPhone voice</button>
+    </div>
+    <div class="row" id="tts-row-elevenlabs" hidden>
       <input id="eleven-key" class="input" type="password" autocomplete="off" placeholder="ElevenLabs API key (optional)">
       <select id="eleven-voice" class="input narrow">
         <option value="XB0fDUnXU5powFXDhCwa">Charlotte</option>
@@ -86,8 +96,19 @@
         <option value="TxGEqnHWrfWFTfGW9XjX">Josh</option>
         <option value="pNInz6obpgDQGcFmaJgB">Adam</option>
       </select>
-      <button id="btn-tts" class="btn">Save</button>
+      <button id="btn-tts" class="btn">Save &amp; use</button>
       <button id="btn-tts-off" class="btn">Remove key</button>
+    </div>
+    <div id="tts-row-openai" hidden>
+      <div class="row">
+        <input id="openai-url" class="input" type="url" autocomplete="off" placeholder="http://localhost:8880/v1/audio/speech" aria-label="TTS server URL">
+      </div>
+      <div class="row">
+        <input id="openai-voice" class="input" autocomplete="off" placeholder="Voice, e.g. af_heart" aria-label="Voice">
+        <input id="openai-model" class="input" autocomplete="off" placeholder="Model, e.g. kokoro" aria-label="Model">
+        <button id="btn-openai" class="btn">Save &amp; use</button>
+      </div>
+      <p class="hint">Any server with an OpenAI-compatible <code>/v1/audio/speech</code> endpoint, e.g. Kokoro-FastAPI in Docker on this machine. Leave voice and model empty for af_heart / kokoro.</p>
     </div>
     <p class="hint" id="tts-status"></p>
   </section>

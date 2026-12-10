@@ -86,6 +86,12 @@ export const ELEVENLABS_DEFAULT_VOICE = 'XB0fDUnXU5powFXDhCwa' // Charlotte
 export const ELEVENLABS_STABILITY = 0.5
 export const ELEVENLABS_SIMILARITY = 0.75
 
+// ── OpenAI-compatible TTS (optional, e.g. a self-hosted Kokoro server) ──────────
+export const OPENAI_TTS_EXAMPLE_URL = 'http://localhost:8880/v1/audio/speech'
+export const OPENAI_TTS_DEFAULT_VOICE = 'af_heart' // Kokoro's default English voice
+export const OPENAI_TTS_DEFAULT_MODEL = 'kokoro'
+export const OPENAI_TTS_FORMAT = 'mp3' // the app plays MP3 directly
+
 // ── Image formats (magic bytes) ──────────────────────────────────────────────
 export const JPEG_MAGIC_HEX = 'ffd8ff'
 export const PNG_MAGIC_HEX = '89504e47'
