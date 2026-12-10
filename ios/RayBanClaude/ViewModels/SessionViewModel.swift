@@ -135,10 +135,10 @@ final class SessionViewModel: ObservableObject {
         modeManager.setActiveMode(VisionMode.hvac)
         transcript = [
             TranscriptMessage(role: .user, text: "How old is the boiler and what does F28 mean?"),
-            TranscriptMessage(role: .assistant, text: "A Thermavia CondensPro 24 from 2014, so a good twelve years old. F28 means: ignition failed – first check whether the gas valve is open."),
+            TranscriptMessage(role: .assistant, text: "A Thermavia CondensPro 24 from 2014, so a good twelve years old. F28 means: ignition failed – first check whether the gas valve is open.", head: .atlas),
             TranscriptMessage(role: .user, text: "Set a timer for ten minutes for the pasta."),
             TranscriptMessage(role: .system, text: "📱 Timer \"Pasta\" set for 10 min"),
-            TranscriptMessage(role: .assistant, text: "On it – I'll let you know in ten minutes."),
+            TranscriptMessage(role: .assistant, text: "On it – I'll let you know in ten minutes.", head: .sage),
         ]
         var confirmation: ActionConfirmation?
         if DemoMode.showConfirmation {

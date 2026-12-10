@@ -159,7 +159,7 @@ struct ContentView: View {
     private var pairingMessage: String {
         let host = viewModel.pendingPairing?.host ?? ""
         let port = viewModel.pendingPairing.map { String($0.port) } ?? ""
-        return "RayBan Claude will connect to \(host):\(port). Only confirm if you just scanned the QR code in your own dashboard."
+        return "Hydra will connect to \(host):\(port). Only confirm if you just scanned the QR code in your own dashboard."
     }
 
     private func hideNoticeLater(_ notice: String?) {
@@ -382,18 +382,35 @@ struct ContentView: View {
         return nil
     }
 
-    private var stateChipLabel: String { restingNote?.label ?? viewModel.state.rawValue }
+    /// The head that is speaking, or the one called by name while listening/thinking ("Hey Atlas")
+    private var chipHead: Head? {
+        switch viewModel.state {
+        case .speaking, .listening, .thinking: return viewModel.activeHead
+        default: return nil
+        }
+    }
+
+    private var stateChipLabel: String {
+        if let note = restingNote { return note.label }
+        if let head = chipHead { return "\(head.name) · \(viewModel.state.rawValue)" }
+        return viewModel.state.rawValue
+    }
 
     @ViewBuilder
     private var stateChipIcon: some View {
         if let note = restingNote {
             Image(systemName: note.icon)
+        } else if let head = chipHead {
+            Image(systemName: head.icon)
         } else {
             stateIcon
         }
     }
 
-    private var stateChipColor: Color { restingNote == nil ? stateColor : .hudWarn }
+    private var stateChipColor: Color {
+        if restingNote != nil { return .hudWarn }
+        return chipHead?.color ?? stateColor
+    }
 
     private var pairingHint: some View {
         HStack(spacing: 12) {

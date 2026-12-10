@@ -25,6 +25,7 @@ struct SettingsView: View {
                     cameraSection
                     rayBanSection
                     voiceSection
+                    headsSection
                     aboutSection
                 }
                 .hudSection()
@@ -323,6 +324,44 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Heads
+
+    /// Hydra's three heads – who they are and how to call them (voices are set in the PC dashboard)
+    private var headsSection: some View {
+        Section {
+            ForEach(Head.allCases) { head in
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: head.icon)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(head.color)
+                        .hudGlow(head.color, radius: 3)
+                        .frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(head.name)
+                                .font(.hudDisplay(14))
+                                .textCase(.uppercase)
+                                .foregroundStyle(head.color)
+                            Spacer()
+                            Text("\"\(head.wakeWord)\"")
+                                .font(.hudMono(10))
+                                .foregroundStyle(Color.hudMuted)
+                        }
+                        Text(head.role)
+                            .font(.caption)
+                            .foregroundStyle(Color.hudInk.opacity(0.85))
+                    }
+                }
+                .padding(.vertical, 2)
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            HUDLabel("Heads")
+        } footer: {
+            Text("Say \"Hey Hydra\" and Claude picks the head that fits your question – or call one by name and it answers, follow-ups included. Each head's voice is set in the PC dashboard (local voices like Kokoro); without the PC the iPhone voice changes its pitch and pace per head.")
+        }
+    }
+
     // MARK: - Language
 
     private var voiceSection: some View {
@@ -402,7 +441,7 @@ struct SettingsView: View {
                 Link(destination: url) { Label("Project on GitHub", systemImage: "chevron.left.forwardslash.chevron.right") }
             }
         } header: {
-            HUDLabel("About RayBan Claude")
+            HUDLabel("About Hydra")
         } footer: {
             Text("Open source (MIT), fork of visionclaude. Unofficial project – not affiliated with Meta, Ray-Ban/EssilorLuxottica or Anthropic.")
         }
@@ -554,7 +593,7 @@ struct RayBanInstructionsView: View {
                         Text("Developer mode can switch itself off after firmware updates – if so, turn it on again.")
                             .font(.caption).foregroundStyle(Color.hudMuted)
                     }
-                    Section(hud: "2 · Connect in RayBan Claude") {
+                    Section(hud: "2 · Connect in Hydra") {
                         step(3, "Settings → \"Connect glasses via Meta AI\"")
                         step(4, "In the Meta AI app tap \"Allow\" – you will land back here")
                         step(5, "Switch to \"Glasses\" at the bottom right and confirm the camera permission")

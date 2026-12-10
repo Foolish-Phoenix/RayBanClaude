@@ -78,6 +78,17 @@ struct VisionMode: Identifiable, Codable, Equatable {
         isBuiltIn: true
     )
 
+    /// Atlas's home turf: with this mode active, Claude leans to Atlas unless you name another head
+    static let baking = VisionMode(
+        id: "baking",
+        name: "Baking",
+        icon: "birthday.cake",
+        color: "#F59E0B",
+        systemPrompt: "You are a master baker and pastry chef. Read recipes and package labels exactly, convert amounts and oven temperatures (cups to grams, Fahrenheit to Celsius, fan vs. conventional), explain why a step matters (gluten, proofing, emulsions, caramelization), judge dough, batter and bakes from the picture and suggest fixes and substitutions. Mention allergens when they matter.",
+        quickActions: ["Convert this recipe", "Is the dough ready?", "What can I substitute?", "Why did it sink?"],
+        isBuiltIn: true
+    )
+
     static let electrician = VisionMode(
         id: "electrician",
         name: "Electrician",
@@ -129,7 +140,7 @@ struct VisionMode: Identifiable, Codable, Equatable {
     )
 
     static let builtInModes: [VisionMode] = [
-        general, translator, surroundings, mechanic, hvac, plumber, electrician,
+        general, translator, surroundings, mechanic, hvac, plumber, electrician, baking,
         qrScanner, inventory, safetyInspector, documentReader,
     ]
 }
