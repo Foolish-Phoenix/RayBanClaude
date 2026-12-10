@@ -73,12 +73,13 @@ export const DEFAULT_OPENAI_TTS: Omit<OpenAiTtsConfig, 'url'> = {
   model: OPENAI_TTS_DEFAULT_MODEL,
 }
 
-/** JSON body of an OpenAI-compatible speech request (MP3, which the app plays directly) */
-export function openAiSpeechBody(text: string, config: OpenAiTtsConfig): string {
+/** JSON body of an OpenAI-compatible speech request (MP3, which the app plays directly); `speed` per head */
+export function openAiSpeechBody(text: string, config: OpenAiTtsConfig & { readonly speed?: number }): string {
   return JSON.stringify({
     model: config.model,
     voice: config.voice,
     input: text.slice(0, MAX_TTS_CHARS),
     response_format: OPENAI_TTS_FORMAT,
+    ...(config.speed === undefined ? {} : { speed: config.speed }),
   })
 }

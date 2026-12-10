@@ -46,4 +46,10 @@ describe('OpenAI-compatible TTS input', () => {
     const body = JSON.parse(openAiSpeechBody('x'.repeat(MAX_TTS_CHARS + 1), { url: KOKORO_URL, voice: 'af_heart', model: 'kokoro' }))
     expect(body).toEqual({ model: 'kokoro', voice: 'af_heart', input: 'x'.repeat(MAX_TTS_CHARS), response_format: 'mp3' })
   })
+
+  test('a head speed goes into the request; without one there is no speed field', () => {
+    const withSpeed = JSON.parse(openAiSpeechBody('hi', { url: KOKORO_URL, voice: 'am_puck', model: 'kokoro', speed: 1.1 }))
+    expect(withSpeed.speed).toBe(1.1)
+    expect('speed' in JSON.parse(openAiSpeechBody('hi', { url: KOKORO_URL, voice: 'am_puck', model: 'kokoro' }))).toBe(false)
+  })
 })
