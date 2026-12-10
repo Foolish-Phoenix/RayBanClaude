@@ -105,7 +105,7 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
 
 // MARK: - Speech input and output
 
-/// Listening mode: standby (waits for “Hey Hydra”/“Claudi”) or command (records the sentence).
+/// Listening mode: standby (waits for “Hey Hydra” or a head’s name) or command (records the sentence).
 enum ListenMode: Equatable {
     case standby
     case command
