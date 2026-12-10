@@ -36,7 +36,7 @@ struct ClaudeConfig: Codable, Equatable {
     var speechLanguage: String = ClaudeConfig.defaultLanguage
     /// Automatically listen again after Claude's reply (hands-free with the glasses)
     var autoListen: Bool = true
-    /// Wake word "Hey Claude" / "Claudi" – the app waits hands-free for you
+    /// Wake word "Hey Hydra" – the app waits hands-free for you
     var wakeWordEnabled: Bool = true
     /// No PC: model for the direct Claude API
     var directModel: String = DirectClaudeClient.defaultModel
@@ -46,7 +46,7 @@ struct ClaudeConfig: Codable, Equatable {
     var webSearchEnabled: Bool = true
     /// Memory: Claude remembers what you tell it about yourself (stored only on this iPhone)
     var memoryEnabled: Bool = true
-    /// Pocket mode: listen for "Hey Claude" even when the iPhone is locked (like Meta AI)
+    /// Pocket mode: listen for "Hey Hydra" even when the iPhone is locked (like Meta AI)
     var listenWhenLocked: Bool = true
     /// Don't auto-lock the display while the app is open (uses more battery)
     var keepScreenOn: Bool = false

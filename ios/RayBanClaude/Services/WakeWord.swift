@@ -1,31 +1,35 @@
 import Foundation
 import AVFoundation
 
-/// Detects the wake word (“Hey Claude” or “Claudi”) in the speech recognition text
-/// and returns the rest of the sentence as the command.
+/// Detects the wake word ("Hey Hydra", or a head: "Hey Atlas" / "Hey Sage" / "Hey Ziggy") in the speech
+/// recognition text and returns the rest of the sentence as the command.
 ///
-/// “Claude” alone is deliberately not enough – otherwise every conversation *about* Claude would trigger it.
-/// The list contains typical mishearings by the speech recognizer, including German ones (“Hey Cloud”, “Klaudi”).
+/// A name alone is deliberately not enough – "sage" or "atlas" are ordinary words, and every conversation
+/// *about* Hydra would trigger it. The lists contain typical mishearings by the speech recognizer.
 enum WakeWord {
     struct Match: Equatable {
         /// The actual command starts here in the original text
         let commandStart: String.Index
+        /// Head the user named; nil = "Hey Hydra" (Claude picks the head)
+        let head: Head?
     }
 
-    /// Word sequences (already normalized: lowercase, no accents)
-    static let phrases: [[String]] = [
-        ["hey", "claude"], ["hey", "cloud"], ["hey", "claud"], ["hey", "klaud"], ["hey", "clod"], ["hey", "klod"],
-        ["hey", "claudi"], ["hey", "klaudi"],
-        ["oye", "claude"], ["oye", "claud"], ["oye", "clod"], ["oye", "claudi"], ["ey", "claude"], ["ei", "claude"], ["hola", "claude"],
-        ["hi", "claude"], ["hallo", "claude"], ["hello", "claude"], ["ok", "claude"], ["okay", "claude"], ["he", "claude"], ["hei", "claude"],
-        ["claudi"], ["klaudi"], ["claudie"], ["klaudie"], ["clodi"], ["glaudi"],
+    /// Greeting that must come first (already normalized: lowercase, no accents)
+    static let greetings = ["hey", "hi", "ok", "okay", "hello", "hallo", "oye", "he", "hei", "ey", "ei", "hay"]
+
+    /// Names and their mishearings → head (nil = Hydra)
+    static let names: [(word: String, head: Head?)] = [
+        ("hydra", nil), ("hydro", nil), ("haidra", nil), ("heidra", nil), ("hidra", nil), ("hydrah", nil),
+        ("atlas", .atlas), ("atlus", .atlas), ("atles", .atlas),
+        ("sage", .sage), ("saige", .sage), ("saje", .sage),
+        ("ziggy", .ziggy), ("ziggie", .ziggy), ("siggy", .ziggy), ("zigi", .ziggy), ("ziggi", .ziggy),
     ]
 
     /// Helps the speech recognizer spell these words correctly
-    static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi"]
+    static let contextualStrings = ["Hey Hydra", "Hydra", "Hey Atlas", "Hey Sage", "Hey Ziggy", "Atlas", "Sage", "Ziggy"]
 
     /// Display text in the app
-    static let displayName = "“Hey Claude”, “Oye Claude” or “Claudi”"
+    static let displayName = "“Hey Hydra” – or a head: “Hey Atlas”, “Hey Sage”, “Hey Ziggy”"
 
     static func normalize(_ word: String) -> String {
         word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US")).lowercased()
@@ -37,22 +41,20 @@ enum WakeWord {
         text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .byWords) { substring, range, _, _ in
             if let substring { words.append((normalize(substring), range)) }
         }
-        for start in words.indices {
-            for phrase in phrases where start + phrase.count <= words.count {
-                let candidate = words[start..<(start + phrase.count)].map(\.word)
-                if candidate == phrase {
-                    return Match(commandStart: words[start + phrase.count - 1].range.upperBound)
-                }
+        for index in words.indices.dropFirst() where greetings.contains(words[index - 1].word) {
+            if let name = names.first(where: { $0.word == words[index].word }) {
+                return Match(commandStart: words[index].range.upperBound, head: name.head)
             }
         }
         return nil
     }
 
-    /// Command after the wake word, without leading punctuation (“Hey Claude, what do you see?” → “what do you see?”)
-    static func command(in text: String) -> String? {
+    /// Head and command after the wake word, without leading punctuation
+    /// ("Hey Sage, what's the time?" → (.sage, "what's the time?"))
+    static func command(in text: String) -> (head: Head?, command: String)? {
         guard let match = match(in: text) else { return nil }
         let trimSet = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
-        return String(text[match.commandStart...]).trimmingCharacters(in: trimSet)
+        return (match.head, String(text[match.commandStart...]).trimmingCharacters(in: trimSet))
     }
 }
 

@@ -25,6 +25,8 @@ extension Color {
     static let hudCyan = Color(rgb: 0x49E2FF)
     /// Gold – secondary color (user, timer, follow-up questions)
     static let hudGold = Color(rgb: 0xFFB648)
+    /// Ziggy, the whimsical head
+    static let hudMagenta = Color(rgb: 0xFF5FD2)
     /// Hairlines
     static let hudLine = Color(rgb: 0x133447)
     static let hudLineStrong = Color(rgb: 0x1F5A73)
@@ -230,7 +232,7 @@ struct HUDButtonStyle: ButtonStyle {
 
 // MARK: - Reactor rings
 
-/// Slowly rotating rings around the microphone button while the app waits for "Hey Claude".
+/// Slowly rotating rings around the microphone button while the app waits for "Hey Hydra".
 /// With "Reduce Motion" enabled, the rings stand still.
 struct ReactorRings: View {
     let diameter: CGFloat

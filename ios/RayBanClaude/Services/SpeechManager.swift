@@ -105,7 +105,7 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
 
 // MARK: - Speech input and output
 
-/// Listening mode: standby (waits for “Hey Claude”/“Claudi”) or command (records the sentence).
+/// Listening mode: standby (waits for “Hey Hydra”/“Claudi”) or command (records the sentence).
 enum ListenMode: Equatable {
     case standby
     case command
@@ -121,8 +121,8 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Recognized command after a speech pause
     var onSpeechPause: ((String) -> Void)?
-    /// Wake word recognized – the command is now being recorded
-    var onWakeWord: (() -> Void)?
+    /// Wake word recognized – the command is now being recorded. The head the user named, or nil for "Hey Hydra".
+    var onWakeWord: ((Head?) -> Void)?
     /// Speech output finished naturally (not on cancellation)
     var onSpeechFinished: (() -> Void)?
     /// Short diagnostic note when the PC's voice audio could not be used (shown in the transcript)
@@ -379,13 +379,14 @@ final class SpeechManager: NSObject, ObservableObject {
         case .standby:
             standbyRetries = 0
             // Nothing is shown in standby – only listening for the wake word
-            guard let command = WakeWord.command(in: text) else { return }
+            guard let wake = WakeWord.command(in: text) else { return }
+            let command = wake.command
             listenMode = .command
             viaWakeWord = true
             standbyRefreshTimer?.invalidate()
             standbyRefreshTimer = nil
             Chime.shared.play()
-            onWakeWord?()
+            onWakeWord?(wake.head)
             transcribedText = command
             if command.isEmpty {
                 startNoSpeechTimer(wakeCommandTimeout, session: generation)
@@ -395,7 +396,7 @@ final class SpeechManager: NSObject, ObservableObject {
         case .command:
             noSpeechTimer?.invalidate()
             noSpeechTimer = nil
-            transcribedText = viaWakeWord ? (WakeWord.command(in: text) ?? text) : text
+            transcribedText = viaWakeWord ? (WakeWord.command(in: text)?.command ?? text) : text
             guard !transcribedText.isEmpty else { return }
             resetSilenceTimer()
             if isFinal { handlePause() }

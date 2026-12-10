@@ -196,7 +196,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel("Memory")
         } footer: {
-            Text("\"Hey Claude, remember …\" – Claude keeps it, with or without the PC. Knowledge from your Claude chats comes in by pasting or directly through the Claude desktop app on the PC (\"Transfer what you know about me to the glasses\").")
+            Text("\"Hey Hydra, remember …\" – Claude keeps it, with or without the PC. Knowledge from your Claude chats comes in by pasting or directly through the Claude desktop app on the PC (\"Transfer what you know about me to the glasses\").")
         }
     }
 
@@ -334,7 +334,7 @@ struct SettingsView: View {
                 LabeledContent("Send after speech pause", value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
                 Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...3.0, step: 0.25)
             }
-            Toggle("Wake word \"Hey Claude\" / \"Claudi\"", isOn: $viewModel.config.wakeWordEnabled)
+            Toggle("Wake word \"Hey Hydra\"", isOn: $viewModel.config.wakeWordEnabled)
             if viewModel.config.wakeWordEnabled {
                 wakeWordPauseRow
             }
@@ -363,7 +363,7 @@ struct SettingsView: View {
             HUDLabel("Language & Voice")
         } footer: {
             Text((viewModel.config.wakeWordEnabled
-                  ? "With the wake word the app listens hands-free – like Meta AI, even with the iPhone locked in your pocket (the orange microphone dot then appears at the top right). Say \"Hey Claude\" or \"Claudi\" and then your question. Recognition runs only on the iPhone. When dictation, a call or another app needs the microphone, the app lets go and comes back by itself. Need the microphone for longer? Pause the wake word here, by tapping the status at the top, or with the Shortcuts action \"Pause Wake Word\". \"Release mic when app is in background\" frees the microphone whenever you leave the app – the wake word then only works while the app is open. "
+                  ? "With the wake word the app listens hands-free – like Meta AI, even with the iPhone locked in your pocket (the orange microphone dot then appears at the top right). Say \"Hey Hydra\" – or name a head: \"Hey Atlas\", \"Hey Sage\", \"Hey Ziggy\" – and then your question. Recognition runs only on the iPhone. When dictation, a call or another app needs the microphone, the app lets go and comes back by itself. Need the microphone for longer? Pause the wake word here, by tapping the status at the top, or with the Shortcuts action \"Pause Wake Word\". \"Release mic when app is in background\" frees the microphone whenever you leave the app – the wake word then only works while the app is open. "
                   : "")
                  + (viewModel.config.connectionMode == .channel
                  ? "The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural."
@@ -371,7 +371,7 @@ struct SettingsView: View {
         }
     }
 
-    /// Pause "Hey Claude" so dictation and other apps can use the microphone
+    /// Pause "Hey Hydra" so dictation and other apps can use the microphone
     @ViewBuilder
     private var wakeWordPauseRow: some View {
         if viewModel.wakeWordPause.isPaused {
@@ -562,7 +562,7 @@ struct RayBanInstructionsView: View {
                     Section(hud: "Tips for Gen 2") {
                         Text("Unfold the temples – the stream stops when they are closed (it restarts automatically when you open them).")
                         Text("One tap on the touchpad pauses the connection, another resumes it.")
-                        Text("With gestures turned on (Settings → Ray-Ban Meta): double-tap the touchpad – Claude listens immediately, no \"Hey Claude\" needed. Short press of the capture button – photo, and Claude tells you what you see.")
+                        Text("With gestures turned on (Settings → Ray-Ban Meta): double-tap the touchpad – Claude listens immediately, no \"Hey Hydra\" needed. Short press of the capture button – photo, and Claude tells you what you see.")
                         Text("While gestures are on, tap-and-hold ends the connection (the app reconnects after a few seconds), and swiping on the temple may not change the volume – adjust it on the iPhone or turn the gestures off.")
                         Text("Claude can take a sharp photo with the glasses on its own, e.g. to read text.")
                         Text("Below 10 % battery the glasses refuse the camera stream.")
