@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RayBan Claude – Dashboard</title>
+<title>Hydra – Dashboard</title>
 <link rel="stylesheet" href="/dashboard.css">
 <script src="/dashboard.js" defer></script>
 </head>
@@ -11,7 +11,7 @@
 <main class="wrap">
   <header class="top">
     <div>
-      <h1>RayBan Claude</h1>
+      <h1>Hydra</h1>
       <p class="sub">Claude sees what you see – Ray-Ban Meta Gen 2 &amp; iPhone</p>
     </div>
     <div class="badges">
@@ -32,7 +32,7 @@
         <ol class="steps">
           <li>Put your iPhone on the <b>same Wi-Fi</b> as this PC.</li>
           <li>Point the regular <b>Camera app</b> at the QR code.</li>
-          <li>Tap “Open in RayBan Claude” and confirm – done.</li>
+          <li>Tap “Open in Hydra” and confirm – done.</li>
         </ol>
         <label class="field">Network address of this PC
           <select id="ip-select"></select>
@@ -57,7 +57,7 @@
 
   <section class="card">
     <h2>2 · Start Claude</h2>
-    <p>Run this in the RayBan Claude project folder (or just double-click <code>start.cmd</code>):</p>
+    <p>Run this in the Hydra project folder (<code>RayBanClaude</code>) (or just double-click <code>start.cmd</code>):</p>
     <div class="cmd"><code id="cmd-start">claude --dangerously-load-development-channels server:raybanclaude</code><button class="btn" data-copy="cmd-start">Copy</button></div>
     <p class="hint">Free with your Claude subscription (Pro/Max) – no API costs. You can approve tool permissions directly on your phone.</p>
   </section>
@@ -103,12 +103,30 @@
       <div class="row">
         <input id="openai-url" class="input" type="url" autocomplete="off" placeholder="http://localhost:8880/v1/audio/speech" aria-label="TTS server URL">
       </div>
+      <p class="hint">Each of Hydra's heads speaks with its own voice. Speed: 0.5–2.</p>
       <div class="row">
-        <input id="openai-voice" class="input" autocomplete="off" placeholder="Voice, e.g. af_heart" aria-label="Voice">
+        <span class="head-name">Atlas</span>
+        <input id="head-atlas-voice" class="input" autocomplete="off" placeholder="bm_george" aria-label="Atlas voice">
+        <input id="head-atlas-speed" class="input narrow speed" type="number" min="0.5" max="2" step="0.05" placeholder="1" aria-label="Atlas speed">
+        <button class="btn" data-test-head="atlas">Test</button>
+      </div>
+      <div class="row">
+        <span class="head-name">Sage</span>
+        <input id="head-sage-voice" class="input" autocomplete="off" placeholder="af_heart" aria-label="Sage voice">
+        <input id="head-sage-speed" class="input narrow speed" type="number" min="0.5" max="2" step="0.05" placeholder="0.95" aria-label="Sage speed">
+        <button class="btn" data-test-head="sage">Test</button>
+      </div>
+      <div class="row">
+        <span class="head-name">Ziggy</span>
+        <input id="head-ziggy-voice" class="input" autocomplete="off" placeholder="am_puck" aria-label="Ziggy voice">
+        <input id="head-ziggy-speed" class="input narrow speed" type="number" min="0.5" max="2" step="0.05" placeholder="1.1" aria-label="Ziggy speed">
+        <button class="btn" data-test-head="ziggy">Test</button>
+      </div>
+      <div class="row">
         <input id="openai-model" class="input" autocomplete="off" placeholder="Model, e.g. kokoro" aria-label="Model">
         <button id="btn-openai" class="btn">Save &amp; use</button>
       </div>
-      <p class="hint">Any server with an OpenAI-compatible <code>/v1/audio/speech</code> endpoint, e.g. Kokoro-FastAPI in Docker on this machine. Leave voice and model empty for af_heart / kokoro.</p>
+      <p class="hint">Any server with an OpenAI-compatible <code>/v1/audio/speech</code> endpoint, e.g. Kokoro-FastAPI in Docker on this machine. Save first, then use Test to hear a head.</p>
     </div>
     <p class="hint" id="tts-status"></p>
   </section>
@@ -134,12 +152,12 @@
       <li><b>“Unauthorized”?</b> Scan the QR code again – the token has to match.</li>
       <li><b>No answer from Claude?</b> Claude Code has to be running with the command above; check <code>/mcp</code> in Claude.</li>
       <li><b>Glasses not streaming?</b> Meta AI app → glasses → turn on developer mode, unfold the temples, restart the glasses.</li>
-      <li><b>Port in use?</b> End the other Claude session running RayBan Claude or set <code>RAYBANCLAUDE_PORT</code>.</li>
+      <li><b>Port in use?</b> End the other Claude session running Hydra or set <code>RAYBANCLAUDE_PORT</code>.</li>
     </ul>
   </section>
 
   <footer class="foot">
-    RayBan Claude <span id="version"></span> · Open source (MIT) · Fork of visionclaude<br>
+    Hydra <span id="version"></span> · Open source (MIT) · Fork of visionclaude<br>
     Unofficial project – not affiliated with Meta, Ray-Ban/EssilorLuxottica or Anthropic.
   </footer>
 </main>

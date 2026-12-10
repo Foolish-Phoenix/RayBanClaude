@@ -297,6 +297,47 @@ describe('Message flow app ↔ Claude', () => {
     }
   })
 
+  test('dashboard: voice and speed per head are saved; the test button speaks a sample in that voice', async () => {
+    const speech: Record<string, unknown>[] = []
+    const kokoro = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        speech.push((await req.json()) as Record<string, unknown>)
+        return new Response(new Uint8Array([0x49, 0x44, 0x33]), { headers: { 'Content-Type': 'audio/mpeg' } }) // eslint-disable-line ts-patterns/no-magic-numbers -- "ID3"
+      },
+    })
+    const post = (path: string, body: Record<string, unknown>) =>
+      authed(path, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
+    try {
+      expect((await post('/api/tts', { heads: { atlas: { voice: 'bad voice' } } })).status).toBe(HTTP_BAD_REQUEST)
+      expect((await post('/api/tts', { heads: { ziggy: { speed: 9 } } })).status).toBe(HTTP_BAD_REQUEST)
+      // Without a server voice there is nothing to test
+      expect((await post('/api/tts/test', { head: 'sage' })).status).toBe(HTTP_BAD_REQUEST)
+
+      const saved = await post('/api/tts', {
+        backend: 'openai',
+        openai_url: `http://127.0.0.1:${kokoro.port}/v1/audio/speech`,
+        heads: { ziggy: { voice: 'af_bella', speed: 1.2 } },
+      })
+      expect(saved.status).toBe(HTTP_OK)
+      const status = (await (await authed('/api/status')).json()) as { heads: Record<string, { voice: string; speed: number }> } // shape of /api/status
+      expect(status.heads.ziggy).toEqual({ voice: 'af_bella', speed: 1.2 })
+      expect(status.heads.atlas).toEqual({ voice: 'bm_george', speed: 1 })
+      const env = await Bun.file(join(home, '.claude', 'channels', 'raybanclaude', '.env')).text()
+      expect(env).toContain('HEAD_ZIGGY_VOICE=af_bella')
+      expect(env).toContain('HEAD_ZIGGY_SPEED=1.2')
+
+      const sample = await post('/api/tts/test', { head: 'ziggy' })
+      expect(sample.status).toBe(HTTP_OK)
+      expect(sample.headers.get('Content-Type')).toBe('audio/mpeg')
+      expect(speech[speech.length - 1]).toMatchObject({ voice: 'af_bella', speed: 1.2, input: "Hi, I'm Ziggy." })
+      expect((await post('/api/tts/test', { head: 'hydra' })).status).toBe(HTTP_BAD_REQUEST)
+    } finally {
+      expect((await post('/api/tts', { backend: 'iphone', heads: { ziggy: { voice: 'am_puck', speed: 1.1 } } })).status).toBe(HTTP_OK)
+      kokoro.stop(true)
+    }
+  })
+
   test('request_photo → app uploads photo → Claude receives it with request_id', async () => {
     const { ws, inbox } = await openSocket()
     await rpc('tools/call', { name: 'request_photo', arguments: { reason: 'Text lesen' } })

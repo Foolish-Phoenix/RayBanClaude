@@ -95,3 +95,31 @@ export function headsInstructions(): string {
     '- Safety first in every head: warnings about electricity, gas, water damage or health are said plainly, even by Ziggy.',
   ].join('\n')
 }
+
+/**
+ * Per-head voice settings from the dashboard, e.g. `{ ziggy: { voice: 'af_bella', speed: 1.2 } }`.
+ * Returns the .env lines to write, or null if anything is invalid (unknown head, bad voice, speed out of range).
+ */
+export function cleanHeadUpdates(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const entries = Object.entries(raw as Record<string, unknown>)
+  const lines = entries.map(([key, value]) => {
+    const head = cleanHead(key)
+    if (!head || !value || typeof value !== 'object') return null
+    const { voice, speed } = value as Record<string, unknown>
+    const cleanVoice = voice === undefined ? undefined : cleanTtsVoice(voice)
+    const cleanSpeed = speed === undefined ? undefined : cleanHeadSpeed(speed)
+    if (cleanVoice === null || cleanSpeed === null) return null
+    const keys = headEnvKeys(head)
+    return [
+      ...(cleanVoice === undefined ? [] : [[keys.voice, cleanVoice]]),
+      ...(cleanSpeed === undefined ? [] : [[keys.speed, String(cleanSpeed)]]),
+    ]
+  })
+  return lines.includes(null) ? null : Object.fromEntries(lines.flatMap(l => l ?? []))
+}
+
+/** Sample line for the dashboard's Test button */
+export function headSampleLine(head: HeadId): string {
+  return `Hi, I'm ${HEADS[head].name}.`
+}

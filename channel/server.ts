@@ -42,7 +42,9 @@ import {
   TTS_BACKEND_LABELS,
 } from './lib/tts.ts'
 import type { TtsBackend } from './lib/tts.ts'
-import { cleanHead, DEFAULT_HEAD, HEAD_IDS, headsInstructions, headVoices, requestedHeadLine } from './lib/heads.ts'
+import {
+  cleanHead, cleanHeadUpdates, DEFAULT_HEAD, HEAD_IDS, headSampleLine, headsInstructions, headVoices, requestedHeadLine,
+} from './lib/heads.ts'
 import type { HeadId, HeadVoice } from './lib/heads.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
 
@@ -208,7 +210,7 @@ setInterval(() => {
 // (no certificate for LAN IPs) – access is protected by a token instead.
 // For access on the go: Tailscale/VPN instead of port forwarding on the router.
 const CSP_API = "default-src 'none'; frame-ancestors 'none'"
-const CSP_PAGE = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const CSP_PAGE = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 function secHeaders(extra: Readonly<Record<string, string>> = {}, csp: string = CSP_API): Headers {
   return new Headers({
@@ -918,8 +920,11 @@ async function handleTtsConfig({ req }: Ctx): Promise<Response> {
   if (voice !== undefined && !RX.VOICE_ID.test(voice)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid voice ID')
   const openaiUrl = optionalField(body, 'openai_url', cleanTtsUrl, 'Invalid TTS URL – use http(s)://host:port/v1/audio/speech')
   const openaiModel = optionalField(body, 'openai_model', cleanTtsModel, 'Invalid model name')
+  const headUpdates = body.heads === undefined ? {} : cleanHeadUpdates(body.heads)
+  if (headUpdates === null) throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid head voice – use a voice name like af_heart and a speed from 0.5 to 2')
   const nextBackend = backend ?? backendAfterKeyChange(key)
   const updates: Record<string, string | undefined> = {
+    ...headUpdates,
     TTS_BACKEND: nextBackend,
     ELEVENLABS_API_KEY: key,
     ELEVENLABS_VOICE_ID: voice,
@@ -938,8 +943,21 @@ async function handleTtsConfig({ req }: Ctx): Promise<Response> {
   tts.voice = voice ?? tts.voice
   tts.openaiUrl = openaiUrl ?? tts.openaiUrl
   tts.openaiModel = openaiModel ?? tts.openaiModel
+  tts.heads = headVoices({ ...Object.fromEntries(readEnvFile()), ...headUpdates })
   log(`🎙 Voice output: ${TTS_BACKEND_LABELS[tts.backend]} (active immediately)`)
   return json({ ok: true, ...ttsStatus() })
+}
+
+/** Dashboard Test button: speaks a sample line in a head's voice */
+async function handleTtsTest({ req }: Ctx): Promise<Response> {
+  const body = await readJson(req)
+  const head = cleanHead(body.head)
+  if (!head) throw new HttpError(C.HTTP_BAD_REQUEST, 'Unknown head')
+  if (!serverVoiceActive()) throw new HttpError(C.HTTP_BAD_REQUEST, 'Turn on a server voice first – the iPhone voice can only be heard on the phone')
+  const audioUrl = await generateTTS(headSampleLine(head), head)
+  if (!audioUrl) throw new HttpError(C.HTTP_BAD_GATEWAY, 'The voice server did not answer – is it running?')
+  const audio = readFileSync(join(OUTBOX_DIR, audioUrl.slice(FILES_PREFIX.length)))
+  return new Response(audio, { headers: secHeaders({ 'Content-Type': 'audio/mpeg' }) })
 }
 
 async function handleTestMessage({ req }: Ctx): Promise<Response> {
@@ -1021,6 +1039,7 @@ const ROUTES: Readonly<Record<string, Route>> = {
 
   // Settings (token + this PC)
   'POST /api/tts': { access: 'admin', handle: handleTtsConfig },
+  'POST /api/tts/test': { access: 'admin', handle: handleTtsTest },
   'POST /api/test-message': { access: 'admin', handle: handleTestMessage },
   'POST /api/send-imessage': { access: 'admin', handle: handleIMessage },
 }

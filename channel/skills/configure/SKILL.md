@@ -33,8 +33,15 @@ TTS_BACKEND=openai
 # Free local voice: any OpenAI-compatible /v1/audio/speech server, e.g. Kokoro-FastAPI
 #   docker run -d -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu
 OPENAI_TTS_URL=http://localhost:8880/v1/audio/speech
-OPENAI_TTS_VOICE=af_heart
 OPENAI_TTS_MODEL=kokoro
+
+# Hydra's heads: Kokoro voice and speed (0.5–2) per head (defaults shown)
+HEAD_ATLAS_VOICE=bm_george
+HEAD_ATLAS_SPEED=1
+HEAD_SAGE_VOICE=af_heart
+HEAD_SAGE_SPEED=0.95
+HEAD_ZIGGY_VOICE=am_puck
+HEAD_ZIGGY_SPEED=1.1
 
 # Different port (default 18790)
 RAYBANCLAUDE_PORT=18790
@@ -43,7 +50,7 @@ RAYBANCLAUDE_PORT=18790
 RAYBANCLAUDE_OPEN_DASHBOARD=0
 ```
 
-All voice settings (iPhone, ElevenLabs, local TTS) can also be set directly in the dashboard under *Voice output*.
+All voice settings (iPhone, ElevenLabs, local TTS with a voice per head) can also be set directly in the dashboard under *Voice output*.
 
 ## Reset the token
 

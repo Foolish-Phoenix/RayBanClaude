@@ -1,10 +1,11 @@
-// RayBan Claude – dashboard (runs on http://localhost only, see server.ts)
+// Hydra – dashboard (runs on http://localhost only, see server.ts)
 'use strict'
 
 const REFRESH_MS = 3000
 const COPY_FEEDBACK_MS = 1800
 const state = { token: '', port: 0, host: '', tailscale: '', ttsLoaded: false }
-const TTS_LABELS = { iphone: 'iPhone (free)', elevenlabs: 'ElevenLabs', openai: 'Local TTS' }
+const TTS_LABELS = { iphone: 'iPhone (free)', elevenlabs: 'ElevenLabs', openai: 'Local TTS (3 heads)' }
+const HEADS = ['atlas', 'sage', 'ziggy']
 const TTS_BACKENDS = Object.keys(TTS_LABELS)
 
 const $ = id => document.getElementById(id)
@@ -74,7 +75,11 @@ function renderBadges(status) {
   if (status.voice) $('eleven-voice').value = status.voice
   $('tts-backend').value = TTS_BACKENDS.includes(status.backend) ? status.backend : 'iphone'
   $('openai-url').value = status.openai_url || ''
-  $('openai-voice').value = status.openai_voice || ''
+  HEADS.forEach(head => {
+    const voice = (status.heads || {})[head] || {}
+    $('head-' + head + '-voice').value = voice.voice || ''
+    $('head-' + head + '-speed').value = voice.speed || ''
+  })
   $('openai-model').value = status.openai_model || ''
   showTtsRow()
 }
@@ -185,17 +190,36 @@ async function init() {
     saveTts({
       backend: 'openai',
       openai_url: $('openai-url').value.trim(),
-      openai_voice: optional('openai-voice'),
+      heads: Object.fromEntries(HEADS.map(head => {
+        const speed = optional('head-' + head + '-speed')
+        return [head, { voice: optional('head-' + head + '-voice'), speed: speed === undefined ? undefined : Number(speed) }]
+      })),
       openai_model: optional('openai-model'),
     })
   })
   $('btn-tts-off').addEventListener('click', () => saveTts({ key: '' }))
 
+  document.querySelectorAll('[data-test-head]').forEach(button => {
+    button.addEventListener('click', async () => {
+      const status = $('tts-status')
+      try {
+        const res = await fetch('/api/tts/test', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + state.token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ head: button.dataset.testHead }),
+        })
+        if (!res.ok) throw new Error((await res.json()).error || 'HTTP ' + res.status)
+        await new Audio(URL.createObjectURL(await res.blob())).play()
+        setStatus(status, 'Playing ' + button.dataset.testHead + ' ✓', 'ok')
+      } catch (e) { setStatus(status, e.message, 'bad') }
+    })
+  })
+
   $('btn-im').addEventListener('click', async () => {
     const status = $('im-status')
     try {
       const { link } = await api('/api/pair-link?host=' + encodeURIComponent(state.host))
-      const message = 'Pair RayBan Claude:\n' + link
+      const message = 'Pair Hydra:\n' + link
       await api('/api/send-imessage', { method: 'POST', body: JSON.stringify({ recipient: $('im-recipient').value, message }) })
       setStatus(status, 'Sent ✓ – tap the link on the iPhone', 'ok')
     } catch (e) { setStatus(status, e.message, 'bad') }
