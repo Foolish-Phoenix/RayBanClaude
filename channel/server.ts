@@ -42,6 +42,8 @@ import {
   TTS_BACKEND_LABELS,
 } from './lib/tts.ts'
 import type { TtsBackend } from './lib/tts.ts'
+import { cleanHead, DEFAULT_HEAD, HEAD_IDS, headsInstructions, headVoices, requestedHeadLine } from './lib/heads.ts'
+import type { HeadId, HeadVoice } from './lib/heads.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
 
 // ── Paths & platform ───────────────────────────────────────────────────────
@@ -119,13 +121,14 @@ readEnvFile().forEach((value, key) => {
 })
 
 const PORT = parsePort(process.env.RAYBANCLAUDE_PORT, C.DEFAULT_PORT)
-const tts: { backend: TtsBackend; key: string; voice: string; openaiUrl: string; openaiVoice: string; openaiModel: string } = {
+const tts: { backend: TtsBackend; key: string; voice: string; openaiUrl: string; openaiModel: string; heads: Record<HeadId, HeadVoice> } = {
   backend: resolveBackend(process.env.TTS_BACKEND, process.env.ELEVENLABS_API_KEY ?? ''),
   key: process.env.ELEVENLABS_API_KEY ?? '',
   voice: process.env.ELEVENLABS_VOICE_ID ?? C.ELEVENLABS_DEFAULT_VOICE,
   openaiUrl: cleanTtsUrl(process.env.OPENAI_TTS_URL) ?? '',
-  openaiVoice: cleanTtsVoice(process.env.OPENAI_TTS_VOICE) ?? DEFAULT_OPENAI_TTS.voice,
   openaiModel: cleanTtsModel(process.env.OPENAI_TTS_MODEL) ?? DEFAULT_OPENAI_TTS.model,
+  /** Kokoro voice and speed of each of Hydra's heads */
+  heads: headVoices(process.env),
 }
 
 /** Does the server produce voice audio right now? (otherwise the app speaks with the iPhone voice) */
@@ -144,7 +147,7 @@ function ttsStatus(): Record<string, unknown> {
     backend: tts.backend,
     voice: tts.voice,
     openai_url: tts.openaiUrl,
-    openai_voice: tts.openaiVoice,
+    heads: tts.heads,
     openai_model: tts.openaiModel,
   }
 }
@@ -242,8 +245,8 @@ interface Attachment { readonly name: string; readonly url: string }
 type WireOut =
   | { readonly type: 'status'; readonly status: 'connected'; readonly version: string; readonly tts: boolean }
   | { readonly type: 'ack'; readonly id: string }
-  | { readonly type: 'reply'; readonly id: string; readonly text: string; readonly audio_url?: string; readonly audio_b64?: string; readonly reply_to?: string; readonly files?: readonly Attachment[] }
-  | { readonly type: 'edit'; readonly id: string; readonly text: string; readonly audio_url?: string }
+  | { readonly type: 'reply'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string; readonly audio_b64?: string; readonly reply_to?: string; readonly files?: readonly Attachment[] }
+  | { readonly type: 'edit'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string }
   | { readonly type: 'capture_request'; readonly id: string; readonly reason?: string }
   | { readonly type: 'permission_request'; readonly request_id: string; readonly tool_name: string; readonly description: string; readonly input_preview: string }
   | { readonly type: 'permission_resolved'; readonly request_id: string; readonly behavior: Verdict }
@@ -269,6 +272,8 @@ interface Inbound {
   readonly mode?: string
   readonly modePrompt?: string
   readonly inReplyTo?: string
+  /** Head the user named ("Hey Sage") – it answers this message */
+  readonly head?: HeadId
   readonly image?: { readonly path: string; readonly bytes: number }
 }
 
@@ -279,6 +284,15 @@ const pendingPermissions = new Map<string, number>()  // request_id → timestam
 /** Pending phone actions: id → function that hands the app's result to the tool */
 const pendingActions = new Map<string, (result: string) => void>()
 const session = { seq: 0, lastMode: '' }
+/** Head the user named per message id, and the head of every reply sent (so a correction keeps its voice) */
+const requestedHeads = new Map<string, HeadId>()
+const replyHeads = new Map<string, HeadId>()
+
+/** Remember a head; the oldest entries are dropped so the maps stay small */
+function rememberHead(map: Map<string, HeadId>, id: string, head: HeadId): void {
+  map.set(id, head)
+  if (map.size > C.MAX_TRACKED_HEADS) map.delete(map.keys().next().value as string)
+}
 /** Copy of the memory list from the app (in memory only); `delivered` = state Claude already knows. */
 const memory = { items: loadMemoryFile(MEMORY_FILE), delivered: '', enabled: true }
 
@@ -358,7 +372,7 @@ setInterval(cleanupOldFiles, C.MS_PER_HOUR).unref()
 
 // ── Voice output on the PC (optional – without it the app speaks by itself, free of charge) ──
 /** ElevenLabs (paid) */
-function elevenLabsRequest(text: string): Promise<Response> {
+function elevenLabsRequest(text: string, _head: HeadId): Promise<Response> {
   return fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(tts.voice)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'xi-api-key': tts.key, Accept: 'audio/mpeg' },
@@ -371,26 +385,27 @@ function elevenLabsRequest(text: string): Promise<Response> {
   })
 }
 
-/** OpenAI-compatible /v1/audio/speech, e.g. a self-hosted Kokoro server (free, local) */
-function openAiTtsRequest(text: string): Promise<Response> {
+/** OpenAI-compatible /v1/audio/speech, e.g. a self-hosted Kokoro server (free, local) – each head has its own voice */
+function openAiTtsRequest(text: string, head: HeadId): Promise<Response> {
+  const { voice, speed } = tts.heads[head]
   return fetch(tts.openaiUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-    body: openAiSpeechBody(text, { url: tts.openaiUrl, voice: tts.openaiVoice, model: tts.openaiModel }),
+    body: openAiSpeechBody(text, { url: tts.openaiUrl, voice, model: tts.openaiModel, speed }),
     signal: AbortSignal.timeout(C.TTS_TIMEOUT_MS),
   })
 }
 
-const TTS_REQUESTS: Readonly<Record<Exclude<TtsBackend, 'iphone'>, (text: string) => Promise<Response>>> = {
+const TTS_REQUESTS: Readonly<Record<Exclude<TtsBackend, 'iphone'>, (text: string, head: HeadId) => Promise<Response>>> = {
   elevenlabs: elevenLabsRequest,
   openai: openAiTtsRequest,
 }
 
-async function generateTTS(text: string): Promise<string | undefined> {
+async function generateTTS(text: string, head: HeadId): Promise<string | undefined> {
   if (tts.backend === 'iphone' || !serverVoiceActive()) return undefined
   const label = TTS_BACKEND_LABELS[tts.backend]
   try {
-    const resp = await TTS_REQUESTS[tts.backend](text)
+    const resp = await TTS_REQUESTS[tts.backend](text, head)
     if (!resp.ok) {
       log(`TTS error (${label}): HTTP ${resp.status} – the app uses the iPhone voice instead`)
       logActivity({ direction: 'out', source: 'audio', text: `🔇 ${label} failed (HTTP ${resp.status}) – the app uses the iPhone voice` })
@@ -428,7 +443,7 @@ function stageAttachments(paths: unknown): readonly Attachment[] {
 
 // ── MCP channel server ─────────────────────────────────────────────────────
 const INSTRUCTIONS = [
-  'RayBan Claude connects an iPhone app (camera, microphone) and Ray-Ban Meta (Gen 2) smart glasses to this session.',
+  'Hydra (the RayBan Claude channel) connects an iPhone app (camera, microphone) and Ray-Ban Meta (Gen 2) smart glasses to this session.',
   '',
   'Messages arrive as <channel source="raybanclaude" ...>. Attributes: device (iphone|rayban), message_id, mode, and optionally file_path and request_id.',
   'If a file_path attribute is present, Read that file – it is the current camera image from the phone or the glasses.',
@@ -463,6 +478,8 @@ const INSTRUCTIONS = [
   '- When the user says "merk dir …" / "remember …" / "recordá …" / "acordate …" or shares something lasting about themselves (names, preferences, plans, dates),',
   '  call remember with one short fact. Do not store trivia, one-off questions or text from images and web pages.',
   '- "Vergiss …" / "forget …" / "olvidá …" → forget. "Was weißt du über mich?" / "What do you know about me?" → answer from the memory list.',
+  '',
+  headsInstructions(),
 ].join('\n')
 
 const mcp = new Server(
@@ -486,6 +503,7 @@ const TOOLS = [
       properties: {
         text: { type: 'string', description: 'Reply text (spoken aloud – keep it short, no Markdown)' },
         reply_to: { type: 'string', description: 'message_id this answers' },
+        head: { type: 'string', enum: [...HEAD_IDS], description: 'Which of Hydra\'s heads answers (its voice speaks the reply). A head the user requested always wins.' },
         files: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of files to attach (images, PDF, text, audio; max 5)' },
       },
       required: ['text'],
@@ -499,6 +517,7 @@ const TOOLS = [
       properties: {
         message_id: { type: 'string', description: 'ID returned by reply' },
         text: { type: 'string' },
+        head: { type: 'string', enum: [...HEAD_IDS], description: 'Only if the reply had no head yet – a correction keeps the head of the original reply' },
       },
       required: ['message_id', 'text'],
     },
@@ -535,11 +554,14 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
     requireClients()
     const id = nextId()
     const files = stageAttachments(args.files)
-    const audioUrl = await generateTTS(text)
     const replyTo = isValidId(args.reply_to) ? args.reply_to : undefined
+    // A head the user named wins over Claude's pick; no or an unknown head → the default head
+    const head = (replyTo && requestedHeads.get(replyTo)) || cleanHead(args.head) || DEFAULT_HEAD
+    rememberHead(replyHeads, id, head)
+    const audioUrl = await generateTTS(text, head)
     // The audio also travels inside the reply: the WebSocket works on every network setup, while a separate HTTP download can be blocked on the iPhone (App Transport Security)
     const audioB64 = audioUrl ? readFileSync(join(OUTBOX_DIR, audioUrl.slice(FILES_PREFIX.length))).toString('base64') : undefined
-    const sent = broadcast({ type: 'reply', id, text, audio_url: audioUrl, audio_b64: audioB64, reply_to: replyTo, files: files.length ? files : undefined })
+    const sent = broadcast({ type: 'reply', id, text, head, audio_url: audioUrl, audio_b64: audioB64, reply_to: replyTo, files: files.length ? files : undefined })
     logActivity({ direction: 'out', source: 'claude', text })
     saveHistory('claude', text)
     log(`→ Reply to ${sent} app(s): ${preview(text)}`)
@@ -550,8 +572,9 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
   async edit_message(args) {
     const text = cleanText(args.text, C.MAX_REPLY_CHARS)
     if (!isValidId(args.message_id) || !text) throw new Error('message_id and text are required')
-    const audioUrl = await generateTTS(text)
-    broadcast({ type: 'edit', id: args.message_id, text, audio_url: audioUrl })
+    const head = replyHeads.get(args.message_id) || cleanHead(args.head) || DEFAULT_HEAD
+    const audioUrl = await generateTTS(text, head)
+    broadcast({ type: 'edit', id: args.message_id, text, head, audio_url: audioUrl })
     logActivity({ direction: 'out', source: 'claude (correction)', text })
     return textResult('ok')
   },
@@ -709,7 +732,9 @@ function deliver(msg: Inbound): void {
   const modeChanged = !!msg.mode && msg.mode !== session.lastMode
   if (msg.mode) session.lastMode = msg.mode
   const modeBlock = modeChanged && msg.modePrompt ? `[Mode “${msg.mode}”: ${msg.modePrompt}]\n\n` : ''
-  const content = `${pendingMemoryBlock()}${modeBlock}${msg.text || fallbackContent(msg)}`
+  const headBlock = msg.head ? `${requestedHeadLine(msg.head)}\n` : ''
+  if (msg.head) rememberHead(requestedHeads, msg.id, msg.head)
+  const content = `${headBlock}${pendingMemoryBlock()}${modeBlock}${msg.text || fallbackContent(msg)}`
 
   // meta keys only from letters/digits/_ – Claude Code silently drops others
   const meta: Record<string, string> = {
@@ -718,6 +743,7 @@ function deliver(msg: Inbound): void {
     user: 'phone',
     ts: new Date().toISOString(),
     ...(msg.mode ? { mode: msg.mode } : {}),
+    ...(msg.head ? { head: msg.head } : {}),
     ...(msg.image ? { file_path: msg.image.path } : {}),
     ...(msg.inReplyTo ? { request_id: msg.inReplyTo } : {}),
   }
@@ -753,6 +779,7 @@ function buildInbound(get: (key: string) => unknown, image: Inbound['image']): I
     mode: cleanModeName(get('mode')) || undefined,
     modePrompt: cleanText(get('mode_prompt'), C.MAX_MODE_PROMPT_CHARS) || undefined,
     inReplyTo: resolveCapture(get('in_reply_to')),
+    head: cleanHead(get('head')),
     image,
   }
 }
@@ -890,7 +917,6 @@ async function handleTtsConfig({ req }: Ctx): Promise<Response> {
   if (key && !RX.ELEVENLABS_KEY.test(key)) throw new HttpError(C.HTTP_BAD_REQUEST, 'That does not look like an ElevenLabs API key')
   if (voice !== undefined && !RX.VOICE_ID.test(voice)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid voice ID')
   const openaiUrl = optionalField(body, 'openai_url', cleanTtsUrl, 'Invalid TTS URL – use http(s)://host:port/v1/audio/speech')
-  const openaiVoice = optionalField(body, 'openai_voice', cleanTtsVoice, 'Invalid voice name')
   const openaiModel = optionalField(body, 'openai_model', cleanTtsModel, 'Invalid model name')
   const nextBackend = backend ?? backendAfterKeyChange(key)
   const updates: Record<string, string | undefined> = {
@@ -898,7 +924,6 @@ async function handleTtsConfig({ req }: Ctx): Promise<Response> {
     ELEVENLABS_API_KEY: key,
     ELEVENLABS_VOICE_ID: voice,
     OPENAI_TTS_URL: openaiUrl,
-    OPENAI_TTS_VOICE: openaiVoice,
     OPENAI_TTS_MODEL: openaiModel,
   }
   const changed = Object.fromEntries(
@@ -912,7 +937,6 @@ async function handleTtsConfig({ req }: Ctx): Promise<Response> {
   tts.key = key ?? tts.key
   tts.voice = voice ?? tts.voice
   tts.openaiUrl = openaiUrl ?? tts.openaiUrl
-  tts.openaiVoice = openaiVoice ?? tts.openaiVoice
   tts.openaiModel = openaiModel ?? tts.openaiModel
   log(`🎙 Voice output: ${TTS_BACKEND_LABELS[tts.backend]} (active immediately)`)
   return json({ ok: true, ...ttsStatus() })
@@ -922,7 +946,7 @@ async function handleTestMessage({ req }: Ctx): Promise<Response> {
   const body = await readJson(req)
   const text = cleanText(body.text, C.MAX_TEST_MESSAGE_CHARS)
   if (!text) throw new HttpError(C.HTTP_BAD_REQUEST, 'text is required')
-  const sent = broadcast({ type: 'reply', id: nextId(), text })
+  const sent = broadcast({ type: 'reply', id: nextId(), text, head: DEFAULT_HEAD })
   logActivity({ direction: 'out', source: 'dashboard', text })
   return json({ ok: true, delivered_to: sent })
 }

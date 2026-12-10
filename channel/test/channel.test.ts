@@ -222,7 +222,7 @@ describe('Message flow app ↔ Claude', () => {
       authed('/api/tts', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
     try {
       expect((await save({ backend: 'openai', openai_url: 'file:///etc/passwd' })).status).toBe(HTTP_BAD_REQUEST)
-      expect((await save({ backend: 'openai', openai_url: `http://127.0.0.1:${kokoro.port}/v1/audio/speech`, openai_voice: 'af_bella+af_sky' })).status).toBe(HTTP_OK)
+      expect((await save({ backend: 'openai', openai_url: `http://127.0.0.1:${kokoro.port}/v1/audio/speech` })).status).toBe(HTTP_OK)
       const status = (await (await authed('/api/status')).json()) as Record<string, unknown> // shape of /api/status
       expect(status.tts).toBe(true)
       expect(status.backend).toBe('openai')
@@ -232,9 +232,66 @@ describe('Message flow app ↔ Claude', () => {
       const reply = await waitFor(() => inbox.find(m => m.type === 'reply' && m.text === 'Hello from Kokoro.'), 'reply with audio')
       expect(String(reply.audio_url)).toStartWith('/files/tts-')
       expect(reply.audio_b64).toBe(Buffer.from(fakeMp3).toString('base64'))
-      expect(speechRequests[0]).toEqual({ model: 'kokoro', voice: 'af_bella+af_sky', input: 'Hello from Kokoro.', response_format: 'mp3' })
+      // No head named → Sage's voice
+      expect(speechRequests[0]).toEqual({ model: 'kokoro', voice: 'af_heart', input: 'Hello from Kokoro.', response_format: 'mp3', speed: 0.95 })
       ws.close()
     } finally {
+      expect((await save({ backend: 'iphone' })).status).toBe(HTTP_OK)
+      kokoro.stop(true)
+    }
+  })
+
+  test('heads: requested head reaches Claude and wins; Claude\'s pick, fallback and edits use the right voice', async () => {
+    const speech: Record<string, unknown>[] = []
+    const kokoro = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        speech.push((await req.json()) as Record<string, unknown>)
+        return new Response(new Uint8Array([0x49, 0x44, 0x33]), { headers: { 'Content-Type': 'audio/mpeg' } }) // eslint-disable-line ts-patterns/no-magic-numbers -- "ID3"
+      },
+    })
+    const save = (body: Record<string, unknown>) =>
+      authed('/api/tts', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
+    const lastSpeech = () => speech[speech.length - 1] ?? {}
+    const { ws, inbox } = await openSocket()
+    const replyFor = (text: string) => waitFor(() => inbox.find(m => m.type === 'reply' && m.text === text), text)
+    try {
+      expect((await save({ backend: 'openai', openai_url: `http://127.0.0.1:${kokoro.port}/v1/audio/speech` })).status).toBe(HTTP_OK)
+
+      // The user said "Hey Sage": Claude is told, and Sage answers even if Claude picks Atlas
+      ws.send(JSON.stringify({ id: 'ios-h1', text: 'Fix my faucet', source: 'iphone', head: 'sage' }))
+      const params = await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.message_id === 'ios-h1')
+      expect(String(params.content)).toStartWith('[Head: Sage – requested by the user]')
+      expect((params.meta as Record<string, string>).head).toBe('sage')
+      await rpc('tools/call', { name: 'reply', arguments: { text: 'Turn the valve.', reply_to: 'ios-h1', head: 'atlas' } })
+      expect((await replyFor('Turn the valve.')).head).toBe('sage')
+      expect(lastSpeech()).toMatchObject({ voice: 'af_heart', speed: 0.95 })
+
+      // Claude's own pick
+      await rpc('tools/call', { name: 'reply', arguments: { text: 'Once upon a time.', head: 'ziggy' } })
+      const ziggy = await replyFor('Once upon a time.')
+      expect(ziggy.head).toBe('ziggy')
+      expect(lastSpeech()).toMatchObject({ voice: 'am_puck', speed: 1.1 })
+
+      // Unknown head → Sage, not an error
+      const unknown = await rpc('tools/call', { name: 'reply', arguments: { text: 'Hi.', head: 'hydra' } })
+      expect(unknown.isError).toBeFalsy()
+      expect((await replyFor('Hi.')).head).toBe('sage')
+
+      // A correction keeps the head of the reply it corrects
+      await rpc('tools/call', { name: 'edit_message', arguments: { message_id: ziggy.id, text: 'Once upon a rhyme.' } })
+      const edit = await waitFor(() => inbox.find(m => m.type === 'edit' && m.id === ziggy.id), 'edit')
+      expect(edit.head).toBe('ziggy')
+      expect(lastSpeech()).toMatchObject({ voice: 'am_puck', input: 'Once upon a rhyme.' })
+
+      // Without a server voice the head still reaches the app (it speaks with the head's iPhone voice)
+      expect((await save({ backend: 'iphone' })).status).toBe(HTTP_OK)
+      await rpc('tools/call', { name: 'reply', arguments: { text: 'Check the breaker.', head: 'atlas' } })
+      const plain = await replyFor('Check the breaker.')
+      expect(plain.head).toBe('atlas')
+      expect(plain.audio_b64).toBeUndefined()
+    } finally {
+      ws.close()
       expect((await save({ backend: 'iphone' })).status).toBe(HTTP_OK)
       kokoro.stop(true)
     }

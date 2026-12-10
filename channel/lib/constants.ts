@@ -101,6 +101,8 @@ export const HEAD_ZIGGY_DEFAULT_VOICE = 'am_puck'   // bright, playful
 export const HEAD_ZIGGY_DEFAULT_SPEED = 1.1
 export const HEAD_MIN_SPEED = 0.5
 export const HEAD_MAX_SPEED = 2
+/** How many message → head entries the server keeps (requested heads, heads of sent replies) */
+export const MAX_TRACKED_HEADS = 200
 
 // ── Image formats (magic bytes) ──────────────────────────────────────────────
 export const JPEG_MAGIC_HEX = 'ffd8ff'
