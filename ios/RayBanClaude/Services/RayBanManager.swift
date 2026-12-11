@@ -34,6 +34,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     @Published private(set) var isRunning: Bool = false
     @Published private(set) var connectionStatus: FrameSourceStatus = .disconnected
     @Published private(set) var frameCount: Int = 0
+    /// What the last photo attempt did, in one line – shown in the transcript to find out why photos fail
+    private(set) var lastCaptureReport = ""
     let sourceType: FrameSourceType = .rayBan
 
     // MARK: Device status
@@ -258,30 +260,53 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     /// Trigger a photo directly on the glasses (sharper than a video frame). Starts the camera on
     /// demand and switches it off again after a short grace period.
     func capturePhoto() async -> Data? {
-        guard isArmed else { return nil }
+        guard isArmed else {
+            lastCaptureReport = "glasses not selected"
+            return nil
+        }
+        var steps: [String] = []
+        let started = Date()
+        let framesBefore = frameCount
         if !isRunning {
             guard await bringUpCamera() else {
+                lastCaptureReport = "camera did not start (\(connectionStatus.label))"
                 scheduleIdleStop()
                 return nil
             }
+            steps.append(String(format: "camera on after %.1f s", Date().timeIntervalSince(started)))
             try? await Task.sleep(nanoseconds: exposureSettleDelay)
         }
         idleStopTask?.cancel()
-        var photo = await takePhoto()
-        var attempt = 0
-        while let data = photo, Self.isNearlyBlack(data), attempt < blackPhotoRetries {
-            attempt += 1
-            print("[Glasses] Photo is black (\(data.count) bytes) – retry \(attempt)/\(blackPhotoRetries)")
-            try? await Task.sleep(nanoseconds: blackRetryDelay)
-            photo = await takePhoto()
+        var best: Data?
+        var bestLuminance = -1
+        for attempt in 0...blackPhotoRetries {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: blackRetryDelay) }
+            let shot = await takePhoto()
+            guard let data = shot.data else {
+                steps.append("shot \(attempt + 1): nothing")
+                continue
+            }
+            let luminance = Self.averageLuminance(data) ?? Self.unknownLuminance
+            steps.append("shot \(attempt + 1): \(shot.fromPhoto ? "photo" : "video frame") \(data.count / 1024) KB, brightness \(luminance)")
+            if luminance > bestLuminance {
+                best = data
+                bestLuminance = luminance
+            }
+            if luminance >= Self.blackLuminanceThreshold { break }
         }
+        steps.append("\(frameCount - framesBefore) video frames")
+        lastCaptureReport = steps.joined(separator: " · ")
+        print("[Glasses] \(lastCaptureReport)")
         scheduleIdleStop()
-        return photo
+        return best
     }
 
-    /// True if the JPEG is (almost) completely black. Undecodable data counts as not black.
-    private static func isNearlyBlack(_ data: Data) -> Bool {
-        guard let cgImage = UIImage(data: data)?.cgImage else { return false }
+    /// Brightness that undecodable data reports – counts as bright enough, so the photo is kept
+    private static let unknownLuminance = 255
+
+    /// Average brightness (0–255) of the JPEG, or nil if it cannot be decoded
+    private static func averageLuminance(_ data: Data) -> Int? {
+        guard let cgImage = UIImage(data: data)?.cgImage else { return nil }
         let side = luminanceProbeSize
         var pixels = [UInt8](repeating: 0, count: side * side)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
@@ -294,9 +319,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
             return true
         }
-        guard drawn else { return false }
-        let average = pixels.reduce(0) { $0 + Int($1) } / pixels.count
-        return average < blackLuminanceThreshold
+        guard drawn else { return nil }
+        return pixels.reduce(0) { $0 + Int($1) } / pixels.count
     }
 
     /// Start the camera and wait for the stream. If it doesn't restart on the continuing session
@@ -346,8 +370,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         }
     }
 
-    private func takePhoto() async -> Data? {
-        guard let stream = camera?.stream, stream.state == .streaming else { return latestFrame }
+    private func takePhoto() async -> (data: Data?, fromPhoto: Bool) {
+        guard let stream = camera?.stream, stream.state == .streaming else { return (latestFrame, false) }
         photoWaiter?.resume(returning: nil)
         let photo: Data? = await withCheckedContinuation { continuation in
             photoWaiter = continuation
@@ -361,7 +385,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             }
         }
         // A photo from the glasses wins; the video frame is only the fallback
-        return photo ?? latestFrame
+        if let photo { return (photo, true) }
+        return (latestFrame, false)
     }
 
     private func resolvePhoto(_ data: Data?) {

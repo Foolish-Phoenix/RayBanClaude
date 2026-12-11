@@ -817,6 +817,10 @@ final class SessionViewModel: ObservableObject {
     /// the iPhone camera steps in (if the app is open).
     private func takePhoto() async -> Data? {
         var captured = await activeSource.capturePhoto()
+        if activeFrameSource == .rayBan, !rayBanManager.lastCaptureReport.isEmpty {
+            // Shows why glasses photos fail (dark, none, camera off) – remove once photos work on the hardware
+            transcript.append(TranscriptMessage(role: .system, text: "👓 \(rayBanManager.lastCaptureReport)"))
+        }
         if captured == nil, activeFrameSource == .rayBan, let fallback = await iPhoneFallbackPhoto() {
             notice = "Glasses not ready – photo with the iPhone camera"
             captured = fallback
