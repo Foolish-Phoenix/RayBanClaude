@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { resolve } from 'node:path'
 import { photoFileName, photosRoot } from '../lib/photos.ts'
 
 describe('photos sent to the server', () => {
@@ -9,7 +10,8 @@ describe('photos sent to the server', () => {
   })
 
   test('folder comes from PHOTOS_DIR', () => {
-    expect(photosRoot({ PHOTOS_DIR: '/srv/photos/glasses' })).toBe('/srv/photos/glasses')
+    // resolve(): on Windows the same folder is D:\\srv\\photos\\glasses
+    expect(photosRoot({ PHOTOS_DIR: '/srv/photos/glasses' })).toBe(resolve('/srv/photos/glasses'))
     expect(photosRoot({})).toContain('Balaur Photos')
   })
 })
