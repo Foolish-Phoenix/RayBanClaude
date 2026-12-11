@@ -72,7 +72,7 @@ answers in its voice; the transcript shows the head's name and color.
 |---|---|---|---|---|
 | **Atlas** 🟡 | The know-it-all: confident, precise, explains the why | Baking, electrical, plumbing, HVAC, cars, documents | "Hey Atlas" | `bm_george` |
 | **Sage** 🔵 | Calm and collected: short, steady answers | Everyday questions, search, translation, timers and calls | "Hey Sage" | `af_heart` |
-| **Ziggy** 🟣 | Whimsical: playful and full of ideas | Stories, recipes, names, gift ideas, brainstorming | "Hey Ziggy" | `am_puck` |
+| **Ziggy** 🟣 | Whimsical: playful and full of ideas | Stories, recipes, names, gift ideas, brainstorming | "Hey Ziggy" | `af_bella` |
 
 - **"Hey Hecate"** – Claude chooses. **"Hey Atlas / Sage / Ziggy"** – that head answers, follow-ups included.
 - An active expert mode (e.g. the new **Baking** mode) leans to Atlas. Safety warnings are said plainly by every head.

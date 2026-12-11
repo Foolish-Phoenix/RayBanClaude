@@ -271,7 +271,7 @@ describe('Message flow app ↔ Claude', () => {
       await rpc('tools/call', { name: 'reply', arguments: { text: 'Once upon a time.', head: 'ziggy' } })
       const ziggy = await replyFor('Once upon a time.')
       expect(ziggy.head).toBe('ziggy')
-      expect(lastSpeech()).toMatchObject({ voice: 'am_puck', speed: 1.1 })
+      expect(lastSpeech()).toMatchObject({ voice: 'af_bella', speed: 1.05 })
 
       // Unknown head → Sage, not an error
       const unknown = await rpc('tools/call', { name: 'reply', arguments: { text: 'Hi.', head: 'hecate' } })
@@ -282,7 +282,7 @@ describe('Message flow app ↔ Claude', () => {
       await rpc('tools/call', { name: 'edit_message', arguments: { message_id: ziggy.id, text: 'Once upon a rhyme.' } })
       const edit = await waitFor(() => inbox.find(m => m.type === 'edit' && m.id === ziggy.id), 'edit')
       expect(edit.head).toBe('ziggy')
-      expect(lastSpeech()).toMatchObject({ voice: 'am_puck', input: 'Once upon a rhyme.' })
+      expect(lastSpeech()).toMatchObject({ voice: 'af_bella', input: 'Once upon a rhyme.' })
 
       // Without a server voice the head still reaches the app (it speaks with the head's iPhone voice)
       expect((await save({ backend: 'iphone' })).status).toBe(HTTP_OK)

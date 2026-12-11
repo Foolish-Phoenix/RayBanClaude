@@ -17,7 +17,7 @@ describe('heads', () => {
     expect(headVoices({})).toEqual({
       atlas: { voice: 'bm_george', speed: 1 },
       sage: { voice: 'af_heart', speed: 0.95 },
-      ziggy: { voice: 'am_puck', speed: 1.1 },
+      ziggy: { voice: 'af_bella', speed: 1.05 },
     })
   })
 

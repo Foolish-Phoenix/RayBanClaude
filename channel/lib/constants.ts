@@ -97,8 +97,8 @@ export const HEAD_ATLAS_DEFAULT_VOICE = 'bm_george' // British male, authoritati
 export const HEAD_ATLAS_DEFAULT_SPEED = 1
 export const HEAD_SAGE_DEFAULT_VOICE = 'af_heart'   // warm, even
 export const HEAD_SAGE_DEFAULT_SPEED = 0.95
-export const HEAD_ZIGGY_DEFAULT_VOICE = 'am_puck'   // bright, playful
-export const HEAD_ZIGGY_DEFAULT_SPEED = 1.1
+export const HEAD_ZIGGY_DEFAULT_VOICE = 'af_bella'  // bright, expressive
+export const HEAD_ZIGGY_DEFAULT_SPEED = 1.05
 export const HEAD_MIN_SPEED = 0.5
 export const HEAD_MAX_SPEED = 2
 /** How many message → head entries the server keeps (requested heads, heads of sent replies) */

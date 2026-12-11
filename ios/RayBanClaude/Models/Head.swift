@@ -82,8 +82,8 @@ enum Head: String, CaseIterable, Identifiable, Codable {
 
     var preferredGender: AVSpeechSynthesisVoiceGender {
         switch self {
-        case .atlas, .ziggy: return .male
-        case .sage: return .female
+        case .atlas: return .male
+        case .sage, .ziggy: return .female
         }
     }
 }
