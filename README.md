@@ -147,6 +147,9 @@ conversation instead of resuming the last one, use `start.cmd -Neu` (`./start.sh
   <br><sub>The dashboard at <code>http://localhost:18790</code> – reachable only from the PC itself.</sub>
 </p>
 
+**Speed:** `start.sh`/`start.cmd` run Claude with a fast model at low effort (`sonnet`, `low`) so spoken answers come
+quickly. Want deeper answers? Set `RAYBANCLAUDE_MODEL=opus` and/or `RAYBANCLAUDE_EFFORT=high` before starting.
+
 ## 🔄 Updates without your PC
 
 - **App:** install [AltStore](https://altstore.io) instead of Sideloadly and add the source

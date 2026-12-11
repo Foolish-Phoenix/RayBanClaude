@@ -27,6 +27,14 @@ if [[ "${1:-}" != "--neu" ]] && compgen -G "$session_dir/*.jsonl" > /dev/null; t
   resume=(--continue)
   echo "  Resuming the last conversation (new conversation: ./start.sh --neu)"
 fi
-exec claude "${resume[@]}" --dangerously-load-development-channels server:raybanclaude \
+# Spoken answers should come fast: a quick model at low effort. Override with RAYBANCLAUDE_MODEL /
+# RAYBANCLAUDE_EFFORT (e.g. opus / high); set one to "" to use Claude Code's own default.
+speed=()
+model="${RAYBANCLAUDE_MODEL-sonnet}"
+effort="${RAYBANCLAUDE_EFFORT-low}"
+[[ -n "$model" ]] && speed+=(--model "$model")
+[[ -n "$effort" ]] && speed+=(--effort "$effort")
+echo "  Model: ${model:-default} · effort: ${effort:-default}"
+exec claude "${resume[@]}" "${speed[@]}" --dangerously-load-development-channels server:raybanclaude \
   --allowedTools "mcp__raybanclaude__reply" "mcp__raybanclaude__edit_message" "mcp__raybanclaude__request_photo" \
                  "mcp__raybanclaude__phone_action" "mcp__raybanclaude__remember" "mcp__raybanclaude__forget"
