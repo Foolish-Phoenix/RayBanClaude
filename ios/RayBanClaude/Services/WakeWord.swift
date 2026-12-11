@@ -26,7 +26,7 @@ enum WakeWord {
     static let names: [(phrase: String, head: Head?)] = [
         ("hecate", nil), ("hekate", nil), ("hecati", nil), ("hekati", nil), ("hecatee", nil), ("heckety", nil),
         ("hecuti", nil), ("heckaty", nil), ("hecka tee", nil), ("hecka tea", nil), ("heck a tee", nil),
-        ("heck a tea", nil), ("heck at e", nil), ("hack a tee", nil), ("hack a tea", nil), ("heckle tea", nil),
+        ("heck a tea", nil), ("heck at e", nil), ("hack a tee", nil), ("hack a tea", nil), ("heckle tea", nil), ("hector", nil), ("hecktor", nil),
         ("atlas", .atlas), ("atlus", .atlas), ("atles", .atlas),
         ("sage", .sage), ("saige", .sage), ("saje", .sage),
         ("bella", .bella), ("bela", .bella), ("bellah", .bella), ("belah", .bella), ("vella", .bella),
@@ -74,6 +74,7 @@ enum WakeWord {
             ("Hey Sage, what's the time?", true, .sage),
             ("Ok Hecate what do you see", true, nil),
             ("Hey heck a tee, what's this?", true, nil),
+            ("Hey Hector, what am I looking at?", true, nil),
             ("hey hekate turn it off", true, nil),
             ("I said hey atlas earlier", true, .atlas),
             ("Okay, sage ich dir morgen", false, nil),
