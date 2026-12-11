@@ -81,6 +81,11 @@ function renderBadges(status) {
     $('head-' + head + '-speed').value = voice.speed || ''
   })
   $('openai-model').value = status.openai_model || ''
+  HEADS.forEach(head => {
+    const profile = (status.head_profiles || {})[head] || {}
+    $('head-' + head + '-name').value = profile.name || ''
+    $('head-' + head + '-personality').value = profile.personality || ''
+  })
   showTtsRow()
 }
 
@@ -198,6 +203,18 @@ async function init() {
     })
   })
   $('btn-tts-off').addEventListener('click', () => saveTts({ key: '' }))
+  $('btn-heads').addEventListener('click', async () => {
+    const status = $('heads-status')
+    try {
+      await api('/api/tts', { method: 'POST', body: JSON.stringify({
+        heads: Object.fromEntries(HEADS.map(head => [head, {
+          name: $('head-' + head + '-name').value.trim() || undefined,
+          personality: $('head-' + head + '-personality').value.trim() || undefined,
+        }])),
+      }) })
+      setStatus(status, 'Saved ✓ – restart Balaur so Claude learns the change', 'ok')
+    } catch (e) { setStatus(status, e.message, 'bad') }
+  })
 
   document.querySelectorAll('[data-test-head]').forEach(button => {
     button.addEventListener('click', async () => {

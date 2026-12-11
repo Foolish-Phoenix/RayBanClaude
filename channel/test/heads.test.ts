@@ -51,3 +51,19 @@ describe('heads', () => {
     expect(text).not.toContain('also its follow-ups')
   })
 })
+
+describe('editable names and personalities', () => {
+  test('dashboard edits override the defaults', async () => {
+    const { headProfiles, cleanHeadUpdates } = await import('../lib/heads.ts')
+    const profiles = headProfiles({ HEAD_BELLA_NAME: 'Zoë', HEAD_BELLA_PERSONALITY: 'a cheerful storyteller' })
+    expect(profiles.bella).toEqual({ name: 'Zoë', personality: 'a cheerful storyteller' })
+    expect(profiles.atlas.name).toBe('Atlas')
+    expect(cleanHeadUpdates({ bella: { name: 'Zoë', personality: 'fun' } })).toEqual({ HEAD_BELLA_NAME: 'Zoë', HEAD_BELLA_PERSONALITY: 'fun' })
+  })
+
+  test('invalid names are refused', async () => {
+    const { headProfiles, cleanHeadUpdates } = await import('../lib/heads.ts')
+    expect(headProfiles({ HEAD_SAGE_NAME: '<script>' }).sage.name).toBe('Sage')
+    expect(cleanHeadUpdates({ sage: { name: 'Sage!' } })).toBeNull()
+  })
+})

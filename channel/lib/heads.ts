@@ -5,9 +5,11 @@
 
 import {
   HEAD_ATLAS_DEFAULT_SPEED, HEAD_ATLAS_DEFAULT_VOICE, HEAD_MAX_SPEED, HEAD_MIN_SPEED, HEAD_SAGE_DEFAULT_SPEED,
-  HEAD_SAGE_DEFAULT_VOICE, HEAD_BELLA_DEFAULT_SPEED, HEAD_BELLA_DEFAULT_VOICE,
+  HEAD_SAGE_DEFAULT_VOICE, HEAD_BELLA_DEFAULT_SPEED, HEAD_BELLA_DEFAULT_VOICE, MAX_HEAD_PERSONALITY_CHARS,
 } from './constants.ts'
+import { HEAD_NAME } from './patterns.ts'
 import { cleanTtsVoice } from './tts.ts'
+import { cleanText } from './validate.ts'
 
 export const HEAD_IDS = ['atlas', 'sage', 'bella'] as const
 export type HeadId = (typeof HEAD_IDS)[number]
@@ -58,10 +60,32 @@ export function cleanHeadSpeed(raw: unknown): number | null {
   return Number.isFinite(speed) && speed >= HEAD_MIN_SPEED && speed <= HEAD_MAX_SPEED ? speed : null
 }
 
-/** .env keys of a head, e.g. HEAD_BELLA_VOICE / HEAD_BELLA_SPEED */
-export function headEnvKeys(head: HeadId): { readonly voice: string; readonly speed: string } {
+/** .env keys of a head, e.g. HEAD_BELLA_VOICE / HEAD_BELLA_SPEED / HEAD_BELLA_NAME / HEAD_BELLA_PERSONALITY */
+export function headEnvKeys(head: HeadId): { readonly voice: string; readonly speed: string; readonly name: string; readonly personality: string } {
   const prefix = `HEAD_${head.toUpperCase()}`
-  return { voice: `${prefix}_VOICE`, speed: `${prefix}_SPEED` }
+  return { voice: `${prefix}_VOICE`, speed: `${prefix}_SPEED`, name: `${prefix}_NAME`, personality: `${prefix}_PERSONALITY` }
+}
+
+/** Display name, or null. Example: "Mary Jo" ok; "Atlas!" → null. */
+export function cleanHeadName(raw: unknown): string | null {
+  const name = typeof raw === 'string' ? raw.trim() : ''
+  return HEAD_NAME.test(name) ? name : null
+}
+
+export function cleanHeadPersonality(raw: unknown): string | null {
+  return cleanText(raw, MAX_HEAD_PERSONALITY_CHARS) || null
+}
+
+/** Names and personalities edited in the dashboard; anything missing or invalid keeps the default */
+export function headProfiles(env: Readonly<Record<string, string | undefined>>): Record<HeadId, Head> {
+  const entries = HEAD_IDS.map(head => {
+    const keys = headEnvKeys(head)
+    return [head, {
+      name: cleanHeadName(env[keys.name]) ?? HEADS[head].name,
+      personality: cleanHeadPersonality(env[keys.personality]) ?? HEADS[head].personality,
+    }] as const
+  })
+  return Object.fromEntries(entries) as Record<HeadId, Head>
 }
 
 /** Kokoro voice and speed per head from the .env; invalid values fall back to the defaults */
@@ -77,13 +101,13 @@ export function headVoices(env: Readonly<Record<string, string | undefined>>): R
 }
 
 /** Prefix the server puts in front of a message whose head the user named */
-export function requestedHeadLine(head: HeadId): string {
-  return `[Head: ${HEADS[head].name} – requested by the user]`
+export function requestedHeadLine(head: HeadId, profiles: Readonly<Record<HeadId, Head>> = HEADS): string {
+  return `[Head: ${profiles[head].name} – requested by the user]`
 }
 
 /** Part of the channel instructions: who the heads are and how Claude picks one */
-export function headsInstructions(): string {
-  const list = HEAD_IDS.map(id => `- ${HEADS[id].name} (head: "${id}"): ${HEADS[id].personality}`)
+export function headsInstructions(profiles: Readonly<Record<HeadId, Head>> = HEADS): string {
+  const list = HEAD_IDS.map(id => `- ${profiles[id].name} (head: "${id}"): ${profiles[id].personality}`)
   return [
     'HEADS: You are Balaur, one assistant with three heads. Every answer comes from exactly one head:',
     ...list,
@@ -106,20 +130,25 @@ export function cleanHeadUpdates(raw: unknown): Record<string, string> | null {
   const lines = entries.map(([key, value]) => {
     const head = cleanHead(key)
     if (!head || !value || typeof value !== 'object') return null
-    const { voice, speed } = value as Record<string, unknown>
+    const { voice, speed, name, personality } = value as Record<string, unknown>
     const cleanVoice = voice === undefined ? undefined : cleanTtsVoice(voice)
     const cleanSpeed = speed === undefined ? undefined : cleanHeadSpeed(speed)
-    if (cleanVoice === null || cleanSpeed === null) return null
+    const cleanName = name === undefined ? undefined : cleanHeadName(name)
+    const cleanPersonality = personality === undefined ? undefined : cleanHeadPersonality(personality)
+    if (cleanVoice === null || cleanSpeed === null || cleanName === null || cleanPersonality === null) return null
     const keys = headEnvKeys(head)
     return [
       ...(cleanVoice === undefined ? [] : [[keys.voice, cleanVoice]]),
       ...(cleanSpeed === undefined ? [] : [[keys.speed, String(cleanSpeed)]]),
+      ...(cleanName === undefined ? [] : [[keys.name, cleanName]]),
+      // One line in the .env: no line breaks
+      ...(cleanPersonality === undefined ? [] : [[keys.personality, cleanPersonality.split('\n').join(' ')]]),
     ]
   })
   return lines.includes(null) ? null : Object.fromEntries(lines.flatMap(l => l ?? []))
 }
 
 /** Sample line for the dashboard's Test button */
-export function headSampleLine(head: HeadId): string {
-  return `Hi, I'm ${HEADS[head].name}.`
+export function headSampleLine(head: HeadId, profiles: Readonly<Record<HeadId, Head>> = HEADS): string {
+  return `Hi, I'm ${profiles[head].name}.`
 }

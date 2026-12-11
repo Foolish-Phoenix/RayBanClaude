@@ -4,7 +4,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, readdirSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type { Subprocess } from 'bun'
@@ -128,13 +128,16 @@ afterAll(() => {
 })
 
 describe('MCP side', () => {
-  test('reports channel and permission capabilities as well as six tools', async () => {
+  test('reports channel and permission capabilities as well as all tools', async () => {
     const init = received.find(m => m.id === 1)?.result ?? {}
     const caps = (init.capabilities ?? {}) as Record<string, Record<string, unknown>>
     expect(caps.experimental?.['claude/channel']).toEqual({})
     expect(caps.experimental?.['claude/channel/permission']).toEqual({})
     const tools = (await rpc('tools/list')).tools as { name: string }[]
-    expect(tools.map(t => t.name).sort()).toEqual(['edit_message', 'forget', 'phone_action', 'remember', 'reply', 'request_photo'])
+    expect(tools.map(t => t.name).sort()).toEqual([
+      'edit_message', 'forget', 'home_control', 'home_find', 'list_add', 'list_check', 'list_items', 'list_remove',
+      'note_read', 'note_save', 'notes_list', 'phone_action', 'remember', 'reply', 'request_photo',
+    ])
   })
 })
 
@@ -206,6 +209,51 @@ describe('Message flow app ↔ Claude', () => {
     expect(reply.text).toBe('Ein roter Apfel.')
     expect(reply.reply_to).toBe('ios-1')
     ws.close()
+  })
+
+  test('pin & compare and the small-text crop reach Claude as extra file paths', async () => {
+    const { ws } = await openSocket()
+    const jpeg = Buffer.from(FAKE_JPEG).toString('base64')
+    ws.send(JSON.stringify({ id: 'ios-cmp', text: '[Compare with the pinned photo]', source: 'rayban', image: jpeg, reference_image: jpeg, crop_image: jpeg }))
+    const params = await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.message_id === 'ios-cmp')
+    const meta = params.meta as Record<string, string>
+    expect(meta.reference_path).toContain('.jpg')
+    expect(meta.crop_path).toContain('.jpg')
+    ws.close()
+  })
+
+  test('"send to server" saves the photo in the photos folder; notes are listed for the app', async () => {
+    const { ws, inbox } = await openSocket()
+    ws.send(JSON.stringify({ type: 'save_photo', id: 'ios-save', image: Buffer.from(FAKE_JPEG).toString('base64'), caption: 'Oak boards' }))
+    const saved = await waitFor(() => inbox.find(m => m.type === 'photo_saved'), 'photo_saved')
+    expect(saved.ok).toBe(true)
+    expect(readdirSync(join(home, 'Balaur Photos')).some(f => f.includes('Oak boards'))).toBe(true)
+    const note = await rpc('tools/call', { name: 'note_save', arguments: { name: 'Screws', text: 'Buy 3/4 inch screws' } })
+    expect(note.isError).toBeFalsy()
+    ws.send(JSON.stringify({ type: 'notes_list' }))
+    const notes = await waitFor(() => inbox.find(m => m.type === 'notes'), 'notes')
+    expect(JSON.stringify(notes.notes)).toContain('Screws')
+    ws.close()
+  })
+
+  test('reply extras (buttons, guide, caption, chime) reach the app; invalid ones are dropped', async () => {
+    const { ws, inbox } = await openSocket()
+    await rpc('tools/call', { name: 'reply', arguments: {
+      text: 'Step two.', caption: 'Furnace control board', chime: true,
+      actions: [{ type: 'copy', label: 'Copy', value: 'R-410A' }, { type: 'nuke', label: 'x' }],
+      guide: { title: 'Igniter check', kind: 'steps', step: 2, total: 4, text: 'Check 24 V.' },
+    } })
+    const reply = await waitFor(() => inbox.find(m => m.type === 'reply' && m.text === 'Step two.'), 'reply')
+    expect(reply.caption).toBe('Furnace control board')
+    expect(reply.chime).toBe(true)
+    expect(reply.actions).toEqual([{ type: 'copy', label: 'Copy', value: 'R-410A' }])
+    expect(reply.guide).toEqual({ title: 'Igniter check', kind: 'steps', step: 2, total: 4, text: 'Check 24 V.' })
+    ws.close()
+  })
+
+  test('Home Assistant tools explain the setup when it is not configured', async () => {
+    const result = await rpc('tools/call', { name: 'home_find', arguments: {} })
+    expect(JSON.stringify(result.content)).toContain('HA_URL')
   })
 
   test('local OpenAI-compatible TTS speaks the reply; back to the iPhone voice afterwards', async () => {

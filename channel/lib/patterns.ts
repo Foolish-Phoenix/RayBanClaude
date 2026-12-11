@@ -131,3 +131,55 @@ export const WIFI_IFACE = /wi-?fi|wlan|wireless|en0/i
 // Whitespace after the end of a sentence (. ! ? …) – where an answer is split for faster speech. Matches: "Sure. The pie" → split after "Sure."; rejects: "3.50 dollars" (no space after the dot).
 // https://regex101.com/?flavor=javascript&regex=%28%3F%3C%3D%5B.%21%3F%E2%80%A6%5D%29%5Cs%2B&flags=gu&testString=Sure.%20The%20pie%20bakes%20for%2045%20minutes%21%20Ready%3F%0AIt%20costs%203.50%20dollars
 export const SENTENCE_GAP = /(?<=[.!?…])\s+/u
+
+// Characters not allowed in a note name (everything except letters, digits, space, _ and -). Matches: "!" in "Cut list!", "/" in "3/4"; rejects: "Oak shelf 2".
+// https://regex101.com/?flavor=javascript&regex=%5B%5E%5Cp%7BL%7D%5Cp%7BN%7D%20_-%5D&flags=gu&testString=Cut%20list%21%0A3%2F4%22%20screws%0AOak%20shelf%202
+export const NOTE_NAME_DISALLOWED = /[^\p{L}\p{N} _-]/gu
+
+// Runs of spaces (collapsed to one in note names). Matches: "  " in "Oak  shelf"; rejects: "Oak shelf".
+// https://regex101.com/?flavor=javascript&regex=%5Cs%7B2%2C%7D&flags=g&testString=Oak%20%20shelf%0AOak%20shelf
+export const MULTI_SPACE = /\s{2,}/g
+
+// One folder segment of a notes path. Matches: "garage", "Job_site-2"; rejects: "..", ".hidden", "" (empty).
+// https://regex101.com/?flavor=javascript&regex=%5E%5BA-Za-z0-9%5D%5BA-Za-z0-9%20_-%5D%7B0%2C39%7D%24&flags=m&testString=garage%0AJob_site-2%0A..%0A.hidden
+export const NOTE_FOLDER_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$/
+
+// A note file. Matches: "Screws.md"; rejects: "photo.jpg", "notes.txt".
+// https://regex101.com/?flavor=javascript&regex=%5C.md%24&flags=im&testString=Screws.md%0Aphoto.jpg%0Anotes.txt
+export const NOTE_FILE = /\.md$/i
+
+// Path separators in a relative path as returned by readdir (both / and \ on Windows). Matches: "/" in "garage/Screws.md", "\" in "garage\Screws.md".
+// https://regex101.com/?flavor=javascript&regex=%5B%5C%5C%2F%5D&flags=g&testString=garage%2FScrews.md%0Agarage%5CScrews.md
+export const PATH_SEPARATOR = /[\\/]/g
+
+// Home Assistant entity ID (domain.object_id). Matches: "light.garage", "todo.alexa_shopping_list"; rejects: "Light.Garage", "light/garage", "garage".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Ba-z_%5D%2B%5C.%5Ba-z0-9_%5D%2B%24&flags=m&testString=light.garage%0Atodo.alexa_shopping_list%0ALight.Garage%0Alight%2Fgarage%0Agarage
+export const HA_ENTITY_ID = /^[a-z_]+\.[a-z0-9_]+$/
+
+// Base URL of Home Assistant (no path). Matches: "http://192.168.1.190:8123", "https://ha.local"; rejects: "ftp://ha", "http://ha:8123/api".
+// https://regex101.com/?flavor=javascript&regex=%5Ehttps%3F%3A%5C%2F%5C%2F%5BA-Za-z0-9.-%5D%2B%28%3A%5Cd%7B1%2C5%7D%29%3F%5C%2F%3F%24&flags=m&testString=http%3A%2F%2F192.168.1.190%3A8123%0Ahttps%3A%2F%2Fha.local%0Aftp%3A%2F%2Fha%0Ahttp%3A%2F%2Fha%3A8123%2Fapi
+export const HA_BASE_URL = /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\/?$/
+
+// Trailing slash of a URL. Matches: "/" at the end of "http://ha:8123/"; rejects: "http://ha:8123".
+// https://regex101.com/?flavor=javascript&regex=%5C%2F%24&flags=m&testString=http%3A%2F%2Fha%3A8123%2F%0Ahttp%3A%2F%2Fha%3A8123
+export const TRAILING_SLASH = /\/$/
+
+// Long-lived Home Assistant access token (a JWT: three Base64URL parts). Matches: "eyJhbGciOi.eyJpc3Mi.abc-_1"; rejects: "my token", "abc".
+// https://regex101.com/?flavor=javascript&regex=%5E%5BA-Za-z0-9_-%5D%2B%5C.%5BA-Za-z0-9_-%5D%2B%5C.%5BA-Za-z0-9_-%5D%2B%24&flags=m&testString=eyJhbGciOi.eyJpc3Mi.abc-_1%0Amy%20token%0Aabc
+export const HA_TOKEN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
+
+// Whitespace between words (to split a search into words). Matches: " " in "garage light"; rejects: "garage".
+// https://regex101.com/?flavor=javascript&regex=%5Cs%2B&flags=gu&testString=garage%20light%0Agarage
+export const WHITESPACE_RUN = /\s+/u
+
+// Phone number for a contact button. Matches: "+1 555 0100", "(555) 010-0199"; rejects: "call me", "12".
+// https://regex101.com/?flavor=javascript&regex=%5E%5C%2B%3F%5B%5Cd%20%28%29.-%5D%7B6%2C20%7D%24&flags=m&testString=%2B1%20555%200100%0A%28555%29%20010-0199%0Acall%20me%0A12
+export const CONTACT_PHONE = /^\+?[\d ().-]{6,20}$/
+
+// E-mail address for a contact button (simple form). Matches: "john@example.com"; rejects: "john@", "john example.com".
+// https://regex101.com/?flavor=javascript&regex=%5E%5B%5E%5Cs%40%5D%2B%40%5B%5E%5Cs%40%5D%2B%5C.%5B%5E%5Cs%40%5D%2B%24&flags=m&testString=john%40example.com%0Ajohn%40%0Ajohn%20example.com
+export const CONTACT_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+// A head's display name (dashboard). Matches: "Atlas", "Mary Jo", "Zoë"; rejects: "Atlas!", "" (empty), "<b>".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Cp%7BL%7D%5B%5Cp%7BL%7D%20%27-%5D%7B0%2C19%7D%24&flags=mu&testString=Atlas%0AMary%20Jo%0AZo%C3%AB%0AAtlas%21%0A%3Cb%3E
+export const HEAD_NAME = /^\p{L}[\p{L} '-]{0,19}$/u

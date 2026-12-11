@@ -23,12 +23,34 @@ export PATH="$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
+# How long to watch a fresh session for Claude Code's "development channels" question, and how often
+DEV_PROMPT_WAIT=90
+DEV_PROMPT_POLL=2
+DEV_PROMPT_TEXT="I am using this for local development"
+
+# Claude Code asks once per start whether the development channel is meant for local development.
+# Nobody is at the keyboard after an update or a reboot, so answer it (option 1 is already selected).
+accept_dev_prompt() {
+  local waited=0
+  while (( waited < DEV_PROMPT_WAIT )); do
+    sleep "$DEV_PROMPT_POLL"
+    waited=$(( waited + DEV_PROMPT_POLL ))
+    tmux has-session -t "$SESSION" 2>/dev/null || return 0
+    if tmux capture-pane -pt "$SESSION" 2>/dev/null | grep -qF "$DEV_PROMPT_TEXT"; then
+      tmux send-keys -t "$SESSION" Enter
+      log "answered the development channel question"
+      return 0
+    fi
+  done
+}
+
 # Claude Code with the channel in tmux. A pane that ends stays open, so `tmux attach -t raybanclaude`
 # shows why it stopped instead of a bare "[exited]".
 start_session() {
   # --neu: a fresh conversation – a long one makes every answer slower
   tmux new-session -d -s "$SESSION" -c "$DIR" "./start.sh --neu"
   tmux set-option -t "$SESSION" remain-on-exit on >/dev/null
+  accept_dev_prompt
 }
 
 # Start again by itself after every reboot (added once; older installs get it on their next check)

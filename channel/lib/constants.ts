@@ -129,3 +129,38 @@ export const HTTP_NOT_IMPLEMENTED = 501
 
 /** WebSocket readyState "open" (see WHATWG specification). */
 export const WS_OPEN = 1
+
+// ── Voice notes on the server ───────────────────────────────────────────────
+export const MAX_NOTE_NAME_CHARS = 60
+export const MAX_NOTE_FOLDER_DEPTH = 3
+export const MAX_NOTE_TEXT_CHARS = 20_000
+/** Read back at most this much of a note (it is spoken aloud) */
+export const MAX_NOTE_READ_CHARS = 4_000
+export const NOTE_SUMMARY_CHARS = 90
+export const MAX_NOTES_LISTED = 50
+/** "Gift ideas 2", "Gift ideas 3" … when a name is taken */
+export const FIRST_DUPLICATE_NUMBER = 2
+export const MAX_DUPLICATE_NUMBER = 99
+
+// ── Home Assistant ──────────────────────────────────────────────────────────
+export const HA_TIMEOUT_MS = 8_000
+export const MAX_HA_ENTITIES_LISTED = 40
+export const MAX_HA_LIST_ITEMS = 100
+export const HA_MIN_BRIGHTNESS = 0
+export const HA_MAX_BRIGHTNESS = 100
+export const HA_MIN_TEMPERATURE = 5
+export const HA_MAX_TEMPERATURE = 35
+
+// ── Extras of a reply (one-tap buttons, guide card, caption) ─────────────────
+export const MAX_REPLY_ACTIONS = 3
+export const MAX_ACTION_LABEL_CHARS = 40
+export const MAX_ACTION_VALUE_CHARS = 300
+export const MAX_CAPTION_CHARS = 120
+export const MAX_GUIDE_TITLE_CHARS = 60
+export const MAX_GUIDE_TEXT_CHARS = 400
+export const MAX_GUIDE_STEPS = 100
+/** Editable head names and personalities (dashboard) */
+export const MAX_HEAD_NAME_CHARS = 20
+export const MAX_HEAD_PERSONALITY_CHARS = 400
+/** How much of the caption goes into a saved photo's file name */
+export const MAX_PHOTO_NAME_CAPTION_CHARS = 50
