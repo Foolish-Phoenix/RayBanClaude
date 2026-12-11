@@ -4,7 +4,7 @@ import AVFoundation
 /// Hecate's three heads: one assistant (Claude), three personalities with their own voices.
 /// Claude picks the head per answer; a head named in the wake word ("Hey Sage") always wins.
 enum Head: String, CaseIterable, Identifiable, Codable {
-    case atlas, sage, ziggy
+    case atlas, sage, bella
 
     /// Used when Claude names no head or an unknown one
     static let fallback: Head = .sage
@@ -20,7 +20,7 @@ enum Head: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .atlas: return "Atlas"
         case .sage: return "Sage"
-        case .ziggy: return "Ziggy"
+        case .bella: return "Bella"
         }
     }
 
@@ -29,7 +29,7 @@ enum Head: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .atlas: return "The know-it-all – baking, electrical, plumbing, cars and other specialty work"
         case .sage: return "Calm and collected – everyday questions, search and phone tasks"
-        case .ziggy: return "Whimsical – stories, recipes, names, gift ideas and other things to make"
+        case .bella: return "Whimsical – stories, recipes, names, gift ideas and other things to make"
         }
     }
 
@@ -37,7 +37,7 @@ enum Head: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .atlas: return .hudGold
         case .sage: return .hudCyan
-        case .ziggy: return .hudMagenta
+        case .bella: return .hudMagenta
         }
     }
 
@@ -45,7 +45,7 @@ enum Head: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .atlas: return "graduationcap.fill"
         case .sage: return "leaf.fill"
-        case .ziggy: return "sparkles"
+        case .bella: return "sparkles"
         }
     }
 
@@ -54,7 +54,7 @@ enum Head: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .atlas: return "the know-it-all: confident, precise, loves the details and explains the why. For specialty work – baking, electrical, plumbing, HVAC, cars, workplace safety, documents."
         case .sage: return "calm and collected: short, steady, reassuring answers, no fuss. For general questions, search, surroundings, translation and phone tasks (timers, reminders, calls)."
-        case .ziggy: return "whimsical: playful, curious, full of ideas – a little silly but still useful. For creating – stories, recipes, names, gift ideas, plans, brainstorming."
+        case .bella: return "whimsical: playful, curious, full of ideas – a little silly but still useful. For creating – stories, recipes, names, gift ideas, plans, brainstorming."
         }
     }
 
@@ -67,7 +67,7 @@ enum Head: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .atlas: return 0.85
         case .sage: return 1.0
-        case .ziggy: return 1.2
+        case .bella: return 1.2
         }
     }
 
@@ -76,14 +76,14 @@ enum Head: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .atlas: return 1.0
         case .sage: return 0.95
-        case .ziggy: return 1.08
+        case .bella: return 1.08
         }
     }
 
     var preferredGender: AVSpeechSynthesisVoiceGender {
         switch self {
         case .atlas: return .male
-        case .sage, .ziggy: return .female
+        case .sage, .bella: return .female
         }
     }
 }

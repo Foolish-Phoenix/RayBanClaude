@@ -25,7 +25,7 @@ extension Color {
     static let hudCyan = Color(rgb: 0x49E2FF)
     /// Gold – secondary color (user, timer, follow-up questions)
     static let hudGold = Color(rgb: 0xFFB648)
-    /// Ziggy, the whimsical head
+    /// Bella, the whimsical head
     static let hudMagenta = Color(rgb: 0xFF5FD2)
     /// Hairlines
     static let hudLine = Color(rgb: 0x133447)

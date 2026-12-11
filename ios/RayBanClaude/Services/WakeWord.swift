@@ -1,7 +1,7 @@
 import Foundation
 import AVFoundation
 
-/// Detects the wake word ("Hey Hecate", or a head: "Hey Atlas" / "Hey Sage" / "Hey Ziggy") in the speech
+/// Detects the wake word ("Hey Hecate", or a head: "Hey Atlas" / "Hey Sage" / "Hey Bella") in the speech
 /// recognition text and returns the rest of the sentence as the command.
 ///
 /// A name alone is deliberately not enough – "sage" or "atlas" are ordinary words, and every conversation
@@ -29,14 +29,14 @@ enum WakeWord {
         ("heck a tea", nil), ("heck at e", nil), ("hack a tee", nil), ("hack a tea", nil), ("heckle tea", nil),
         ("atlas", .atlas), ("atlus", .atlas), ("atles", .atlas),
         ("sage", .sage), ("saige", .sage), ("saje", .sage),
-        ("ziggy", .ziggy), ("ziggie", .ziggy), ("siggy", .ziggy), ("zigi", .ziggy), ("ziggi", .ziggy),
+        ("bella", .bella), ("bela", .bella), ("bellah", .bella), ("belah", .bella), ("vella", .bella),
     ]
 
     /// Helps the speech recognizer spell these words correctly
-    static let contextualStrings = ["Hey Hecate", "Hecate", "Hey Atlas", "Hey Sage", "Hey Ziggy", "Atlas", "Sage", "Ziggy"]
+    static let contextualStrings = ["Hey Hecate", "Hecate", "Hey Atlas", "Hey Sage", "Hey Bella", "Atlas", "Sage", "Bella"]
 
     /// Display text in the app
-    static let displayName = "“Hey Hecate” – or a head: “Hey Atlas”, “Hey Sage”, “Hey Ziggy”"
+    static let displayName = "“Hey Hecate” – or a head: “Hey Atlas”, “Hey Sage”, “Hey Bella”"
 
     static func normalize(_ word: String) -> String {
         word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US")).lowercased()

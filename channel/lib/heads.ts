@@ -5,11 +5,11 @@
 
 import {
   HEAD_ATLAS_DEFAULT_SPEED, HEAD_ATLAS_DEFAULT_VOICE, HEAD_MAX_SPEED, HEAD_MIN_SPEED, HEAD_SAGE_DEFAULT_SPEED,
-  HEAD_SAGE_DEFAULT_VOICE, HEAD_ZIGGY_DEFAULT_SPEED, HEAD_ZIGGY_DEFAULT_VOICE,
+  HEAD_SAGE_DEFAULT_VOICE, HEAD_BELLA_DEFAULT_SPEED, HEAD_BELLA_DEFAULT_VOICE,
 } from './constants.ts'
 import { cleanTtsVoice } from './tts.ts'
 
-export const HEAD_IDS = ['atlas', 'sage', 'ziggy'] as const
+export const HEAD_IDS = ['atlas', 'sage', 'bella'] as const
 export type HeadId = (typeof HEAD_IDS)[number]
 
 /** Used when Claude names no head or an unknown one */
@@ -29,8 +29,8 @@ export const HEADS: Readonly<Record<HeadId, Head>> = {
     name: 'Sage',
     personality: 'calm and collected: short, steady, reassuring answers, no fuss. For general questions, search, surroundings, translation and phone tasks (timers, reminders, calls).',
   },
-  ziggy: {
-    name: 'Ziggy',
+  bella: {
+    name: 'Bella',
     personality: 'whimsical: playful, curious, full of ideas – a little silly but still useful. For creating – stories, recipes, names, gift ideas, plans, brainstorming.',
   },
 }
@@ -43,7 +43,7 @@ export interface HeadVoice {
 const DEFAULT_VOICES: Readonly<Record<HeadId, HeadVoice>> = {
   atlas: { voice: HEAD_ATLAS_DEFAULT_VOICE, speed: HEAD_ATLAS_DEFAULT_SPEED },
   sage: { voice: HEAD_SAGE_DEFAULT_VOICE, speed: HEAD_SAGE_DEFAULT_SPEED },
-  ziggy: { voice: HEAD_ZIGGY_DEFAULT_VOICE, speed: HEAD_ZIGGY_DEFAULT_SPEED },
+  bella: { voice: HEAD_BELLA_DEFAULT_VOICE, speed: HEAD_BELLA_DEFAULT_SPEED },
 }
 
 export function cleanHead(raw: unknown): HeadId | undefined {
@@ -58,7 +58,7 @@ export function cleanHeadSpeed(raw: unknown): number | null {
   return Number.isFinite(speed) && speed >= HEAD_MIN_SPEED && speed <= HEAD_MAX_SPEED ? speed : null
 }
 
-/** .env keys of a head, e.g. HEAD_ZIGGY_VOICE / HEAD_ZIGGY_SPEED */
+/** .env keys of a head, e.g. HEAD_BELLA_VOICE / HEAD_BELLA_SPEED */
 export function headEnvKeys(head: HeadId): { readonly voice: string; readonly speed: string } {
   const prefix = `HEAD_${head.toUpperCase()}`
   return { voice: `${prefix}_VOICE`, speed: `${prefix}_SPEED` }
@@ -92,12 +92,12 @@ export function headsInstructions(): string {
     '- A message starting with "[Head: X – requested by the user]" must be answered by head X. This binds only the message that carries this line:',
     '  the app repeats it on every follow-up while the user wants that head, so a message without it is your pick again.',
     '- An active expert mode ([Mode …]) leans to Atlas unless the user named a head.',
-    '- Safety first in every head: warnings about electricity, gas, water damage or health are said plainly, even by Ziggy.',
+    '- Safety first in every head: warnings about electricity, gas, water damage or health are said plainly, even by Bella.',
   ].join('\n')
 }
 
 /**
- * Per-head voice settings from the dashboard, e.g. `{ ziggy: { voice: 'af_bella', speed: 1.2 } }`.
+ * Per-head voice settings from the dashboard, e.g. `{ bella: { voice: 'af_bella', speed: 1.2 } }`.
  * Returns the .env lines to write, or null if anything is invalid (unknown head, bad voice, speed out of range).
  */
 export function cleanHeadUpdates(raw: unknown): Record<string, string> | null {

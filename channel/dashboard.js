@@ -5,7 +5,7 @@ const REFRESH_MS = 3000
 const COPY_FEEDBACK_MS = 1800
 const state = { token: '', port: 0, host: '', tailscale: '', ttsLoaded: false }
 const TTS_LABELS = { iphone: 'iPhone (free)', elevenlabs: 'ElevenLabs', openai: 'Local TTS (3 heads)' }
-const HEADS = ['atlas', 'sage', 'ziggy']
+const HEADS = ['atlas', 'sage', 'bella']
 const TTS_BACKENDS = Object.keys(TTS_LABELS)
 
 const $ = id => document.getElementById(id)

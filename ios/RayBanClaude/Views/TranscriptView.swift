@@ -47,7 +47,7 @@ struct MessageBubble: View {
 
     private var isUser: Bool { message.role == .user }
 
-    /// You in gold; Claude in the color of the head that answered (Atlas gold, Sage cyan, Ziggy magenta)
+    /// You in gold; Claude in the color of the head that answered (Atlas gold, Sage cyan, Bella magenta)
     private var roleColor: Color { isUser ? .hudGold : (message.head ?? .fallback).color }
 
     /// "You", or the name of the head that answered

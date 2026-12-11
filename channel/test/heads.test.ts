@@ -8,7 +8,7 @@ import { cleanHead, headsInstructions, headVoices } from '../lib/heads.ts'
 describe('heads', () => {
   test('head ids are cleaned case-insensitively; anything else is no head', () => {
     expect(cleanHead(' Atlas ')).toBe('atlas')
-    expect(cleanHead('ZIGGY')).toBe('ziggy')
+    expect(cleanHead('BELLA')).toBe('bella')
     expect(cleanHead('hecate')).toBeUndefined()
     expect(cleanHead(3)).toBeUndefined()
   })
@@ -17,19 +17,19 @@ describe('heads', () => {
     expect(headVoices({})).toEqual({
       atlas: { voice: 'bm_george', speed: 1 },
       sage: { voice: 'af_heart', speed: 0.95 },
-      ziggy: { voice: 'af_bella', speed: 1.05 },
+      bella: { voice: 'af_bella', speed: 1.05 },
     })
   })
 
   test('voices and speeds from the .env, invalid values fall back to the defaults', () => {
     const voices = headVoices({
-      HEAD_ZIGGY_VOICE: 'af_bella+af_sky',
-      HEAD_ZIGGY_SPEED: '1.3',
+      HEAD_BELLA_VOICE: 'af_bella+af_sky',
+      HEAD_BELLA_SPEED: '1.3',
       HEAD_SAGE_SPEED: 'fast',
       HEAD_ATLAS_VOICE: 'bad voice',
       HEAD_ATLAS_SPEED: '3',
     })
-    expect(voices.ziggy).toEqual({ voice: 'af_bella+af_sky', speed: 1.3 })
+    expect(voices.bella).toEqual({ voice: 'af_bella+af_sky', speed: 1.3 })
     expect(voices.sage).toEqual({ voice: 'af_heart', speed: 0.95 })
     expect(voices.atlas).toEqual({ voice: 'bm_george', speed: 1 })
   })
@@ -38,7 +38,7 @@ describe('heads', () => {
     const text = headsInstructions()
     expect(text).toContain('Atlas')
     expect(text).toContain('Sage')
-    expect(text).toContain('Ziggy')
+    expect(text).toContain('Bella')
     expect(text).toContain('[Head: ')
     expect(text).toContain('requested by the user')
   })

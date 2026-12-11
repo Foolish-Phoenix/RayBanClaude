@@ -268,9 +268,9 @@ describe('Message flow app ↔ Claude', () => {
       expect(lastSpeech()).toMatchObject({ voice: 'af_heart', speed: 0.95 })
 
       // Claude's own pick
-      await rpc('tools/call', { name: 'reply', arguments: { text: 'Once upon a time.', head: 'ziggy' } })
-      const ziggy = await replyFor('Once upon a time.')
-      expect(ziggy.head).toBe('ziggy')
+      await rpc('tools/call', { name: 'reply', arguments: { text: 'Once upon a time.', head: 'bella' } })
+      const bella = await replyFor('Once upon a time.')
+      expect(bella.head).toBe('bella')
       expect(lastSpeech()).toMatchObject({ voice: 'af_bella', speed: 1.05 })
 
       // Unknown head → Sage, not an error
@@ -279,9 +279,9 @@ describe('Message flow app ↔ Claude', () => {
       expect((await replyFor('Hi.')).head).toBe('sage')
 
       // A correction keeps the head of the reply it corrects
-      await rpc('tools/call', { name: 'edit_message', arguments: { message_id: ziggy.id, text: 'Once upon a rhyme.' } })
-      const edit = await waitFor(() => inbox.find(m => m.type === 'edit' && m.id === ziggy.id), 'edit')
-      expect(edit.head).toBe('ziggy')
+      await rpc('tools/call', { name: 'edit_message', arguments: { message_id: bella.id, text: 'Once upon a rhyme.' } })
+      const edit = await waitFor(() => inbox.find(m => m.type === 'edit' && m.id === bella.id), 'edit')
+      expect(edit.head).toBe('bella')
       expect(lastSpeech()).toMatchObject({ voice: 'af_bella', input: 'Once upon a rhyme.' })
 
       // Without a server voice the head still reaches the app (it speaks with the head's iPhone voice)
@@ -310,30 +310,30 @@ describe('Message flow app ↔ Claude', () => {
       authed(path, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
     try {
       expect((await post('/api/tts', { heads: { atlas: { voice: 'bad voice' } } })).status).toBe(HTTP_BAD_REQUEST)
-      expect((await post('/api/tts', { heads: { ziggy: { speed: 9 } } })).status).toBe(HTTP_BAD_REQUEST)
+      expect((await post('/api/tts', { heads: { bella: { speed: 9 } } })).status).toBe(HTTP_BAD_REQUEST)
       // Without a server voice there is nothing to test
       expect((await post('/api/tts/test', { head: 'sage' })).status).toBe(HTTP_BAD_REQUEST)
 
       const saved = await post('/api/tts', {
         backend: 'openai',
         openai_url: `http://127.0.0.1:${kokoro.port}/v1/audio/speech`,
-        heads: { ziggy: { voice: 'af_bella', speed: 1.2 } },
+        heads: { bella: { voice: 'af_bella', speed: 1.2 } },
       })
       expect(saved.status).toBe(HTTP_OK)
       const status = (await (await authed('/api/status')).json()) as { heads: Record<string, { voice: string; speed: number }> } // shape of /api/status
-      expect(status.heads.ziggy).toEqual({ voice: 'af_bella', speed: 1.2 })
+      expect(status.heads.bella).toEqual({ voice: 'af_bella', speed: 1.2 })
       expect(status.heads.atlas).toEqual({ voice: 'bm_george', speed: 1 })
       const env = await Bun.file(join(home, '.claude', 'channels', 'raybanclaude', '.env')).text()
-      expect(env).toContain('HEAD_ZIGGY_VOICE=af_bella')
-      expect(env).toContain('HEAD_ZIGGY_SPEED=1.2')
+      expect(env).toContain('HEAD_BELLA_VOICE=af_bella')
+      expect(env).toContain('HEAD_BELLA_SPEED=1.2')
 
-      const sample = await post('/api/tts/test', { head: 'ziggy' })
+      const sample = await post('/api/tts/test', { head: 'bella' })
       expect(sample.status).toBe(HTTP_OK)
       expect(sample.headers.get('Content-Type')).toBe('audio/mpeg')
-      expect(speech[speech.length - 1]).toMatchObject({ voice: 'af_bella', speed: 1.2, input: "Hi, I'm Ziggy." })
+      expect(speech[speech.length - 1]).toMatchObject({ voice: 'af_bella', speed: 1.2, input: "Hi, I'm Bella." })
       expect((await post('/api/tts/test', { head: 'hecate' })).status).toBe(HTTP_BAD_REQUEST)
     } finally {
-      expect((await post('/api/tts', { backend: 'iphone', heads: { ziggy: { voice: 'am_puck', speed: 1.1 } } })).status).toBe(HTTP_OK)
+      expect((await post('/api/tts', { backend: 'iphone', heads: { bella: { voice: 'am_puck', speed: 1.1 } } })).status).toBe(HTTP_OK)
       kokoro.stop(true)
     }
   })

@@ -72,9 +72,9 @@ answers in its voice; the transcript shows the head's name and color.
 |---|---|---|---|---|
 | **Atlas** 🟡 | The know-it-all: confident, precise, explains the why | Baking, electrical, plumbing, HVAC, cars, documents | "Hey Atlas" | `bm_george` |
 | **Sage** 🔵 | Calm and collected: short, steady answers | Everyday questions, search, translation, timers and calls | "Hey Sage" | `af_heart` |
-| **Ziggy** 🟣 | Whimsical: playful and full of ideas | Stories, recipes, names, gift ideas, brainstorming | "Hey Ziggy" | `af_bella` |
+| **Bella** 🟣 | Whimsical: playful and full of ideas | Stories, recipes, names, gift ideas, brainstorming | "Hey Bella" | `af_bella` |
 
-- **"Hey Hecate"** – Claude chooses. **"Hey Atlas / Sage / Ziggy"** – that head answers, follow-ups included.
+- **"Hey Hecate"** – Claude chooses. **"Hey Atlas / Sage / Bella"** – that head answers, follow-ups included.
 - An active expert mode (e.g. the new **Baking** mode) leans to Atlas. Safety warnings are said plainly by every head.
 - **Voices:** run a local [Kokoro](https://github.com/remsky/Kokoro-FastAPI) server (free, OpenAI-compatible,
   `http://localhost:8880/v1/audio/speech`) and choose *Local TTS* in the dashboard under *Voice output*. There you set
@@ -190,7 +190,7 @@ the Claude app, and you paste its answer back in.
 
 | Meta AI on the glasses | RayBan Claude | |
 |---|---|---|
-| "Hey Meta" | "Hey Hecate" (or "Hey Atlas / Sage / Ziggy") – recognized by the iPhone through the glasses' microphone, even when locked | ✅ |
+| "Hey Meta" | "Hey Hecate" (or "Hey Atlas / Sage / Bella") – recognized by the iPhone through the glasses' microphone, even when locked | ✅ |
 | "Look, what is this?" | Photo only when needed, Claude describes, reads, translates | ✅ |
 | Double-tap on the touchpad | Claude listens right away – without a wake word, even in the middle of an answer | 🧪 |
 | Press the Capture button briefly | Photo with the glasses, Claude tells you what you see | 🧪 |

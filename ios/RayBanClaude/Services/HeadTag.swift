@@ -38,7 +38,7 @@ enum HeadTag {
     static func selfCheck() {
         let cases: [(String, Head, String)] = [
             ("[atlas] Knead it.", .atlas, "Knead it."),
-            ("[ Ziggy ]Once", .ziggy, "Once"),
+            ("[ Bella ]Once", .bella, "Once"),
             ("Hello", .sage, "Hello"),
             ("[hecate] Hi", .sage, "[hecate] Hi"),
             ("[sage] Setting it. [sage] Timer is running.", .sage, "Setting it. Timer is running."),
