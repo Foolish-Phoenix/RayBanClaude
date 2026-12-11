@@ -940,11 +940,14 @@ async function handleUpload({ req }: Ctx): Promise<Response> {
     throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid form data')
   })
   const source = cleanSource(form.get('source'))
-  const file = form.get('image') ?? form.get('file')
-  const image = file instanceof Blob && file.size
-    ? saveImage(new Uint8Array(await file.arrayBuffer()), source)
-    : undefined
-  const msg = buildInbound(key => form.get(key), image)
+  const save = async (file: unknown): Promise<Inbound['image']> =>
+    file instanceof Blob && file.size ? saveImage(new Uint8Array(await file.arrayBuffer()), source) : undefined
+  const image = await save(form.get('image') ?? form.get('file'))
+  const msg = {
+    ...buildInbound(key => form.get(key), image),
+    reference: await save(form.get('reference_image')),
+    crop: await save(form.get('crop_image')),
+  }
   if (!msg.text && !image) throw new HttpError(C.HTTP_BAD_REQUEST, 'Text or image required')
   deliver(msg)
   return json({ ok: true, id: msg.id }, C.HTTP_ACCEPTED)

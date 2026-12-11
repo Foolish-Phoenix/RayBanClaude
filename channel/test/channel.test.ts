@@ -222,6 +222,21 @@ describe('Message flow app ↔ Claude', () => {
     ws.close()
   })
 
+  test('a large upload carries the pinned and cropped photos too', async () => {
+    const form = new FormData()
+    form.set('id', 'ios-upcmp')
+    form.set('text', '[Compare with the pinned photo]')
+    form.set('source', 'rayban')
+    form.set('image', new Blob([FAKE_JPEG], { type: 'image/jpeg' }), 'photo.jpg')
+    form.set('reference_image', new Blob([FAKE_JPEG], { type: 'image/jpeg' }), 'pinned.jpg')
+    form.set('crop_image', new Blob([FAKE_JPEG], { type: 'image/jpeg' }), 'crop.jpg')
+    expect((await authed('/upload', { method: 'POST', body: form })).status).toBe(HTTP_ACCEPTED)
+    const params = await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.message_id === 'ios-upcmp')
+    const meta = params.meta as Record<string, string>
+    expect(meta.reference_path).toContain('.jpg')
+    expect(meta.crop_path).toContain('.jpg')
+  })
+
   test('"send to server" saves the photo in the photos folder; notes are listed for the app', async () => {
     const { ws, inbox } = await openSocket()
     ws.send(JSON.stringify({ type: 'save_photo', id: 'ios-save', image: Buffer.from(FAKE_JPEG).toString('base64'), caption: 'Oak boards' }))
