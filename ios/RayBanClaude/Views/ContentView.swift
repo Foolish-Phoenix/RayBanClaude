@@ -159,7 +159,7 @@ struct ContentView: View {
     private var pairingMessage: String {
         let host = viewModel.pendingPairing?.host ?? ""
         let port = viewModel.pendingPairing.map { String($0.port) } ?? ""
-        return "Hydra will connect to \(host):\(port). Only confirm if you just scanned the QR code in your own dashboard."
+        return "Hecate will connect to \(host):\(port). Only confirm if you just scanned the QR code in your own dashboard."
     }
 
     private func hideNoticeLater(_ notice: String?) {
@@ -325,7 +325,7 @@ struct ContentView: View {
         .foregroundStyle(Color.hudInk)
     }
 
-    /// Status chip; with the wake word on, tapping it pauses "Hey Hydra" so the microphone is free
+    /// Status chip; with the wake word on, tapping it pauses "Hey Hecate" so the microphone is free
     @ViewBuilder
     private var stateChip: some View {
         let chip = HStack(spacing: 6) {
@@ -599,7 +599,7 @@ struct ContentView: View {
         .padding(.horizontal, 12)
     }
 
-    /// Microphone button; in standby ("Say 'Hey Hydra'") reactor rings rotate around it
+    /// Microphone button; in standby ("Say 'Hey Hecate'") reactor rings rotate around it
     private var micButton: some View {
         Button {
             haptic(viewModel.state == .speaking ? .rigid : .medium)
@@ -712,7 +712,7 @@ struct ContentView: View {
         case .listening: return "Stop listening"
         case .speaking: return "Interrupt speech"
         case .disconnected: return "Connect"
-        case .standby: return "Speak – or just say \"Hey Hydra\""
+        case .standby: return "Speak – or just say \"Hey Hecate\""
         default: return "Speak"
         }
     }

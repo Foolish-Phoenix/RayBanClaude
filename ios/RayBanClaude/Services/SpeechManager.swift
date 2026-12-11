@@ -105,7 +105,7 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
 
 // MARK: - Speech input and output
 
-/// Listening mode: standby (waits for “Hey Hydra” or a head’s name) or command (records the sentence).
+/// Listening mode: standby (waits for “Hey Hecate” or a head’s name) or command (records the sentence).
 enum ListenMode: Equatable {
     case standby
     case command
@@ -121,7 +121,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Recognized command after a speech pause
     var onSpeechPause: ((String) -> Void)?
-    /// Wake word recognized – the command is now being recorded. The head the user named, or nil for "Hey Hydra".
+    /// Wake word recognized – the command is now being recorded. The head the user named, or nil for "Hey Hecate".
     var onWakeWord: ((Head?) -> Void)?
     /// Speech output finished naturally (not on cancellation)
     var onSpeechFinished: (() -> Void)?

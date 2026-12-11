@@ -132,7 +132,7 @@ final class WakeWordPause: ObservableObject {
             guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
             let content = UNMutableNotificationContent()
             content.title = "Wake word pause is over"
-            content.body = "Open Hydra if \"Hey Hydra\" is not listening again yet."
+            content.body = "Open Hecate if \"Hey Hecate\" is not listening again yet."
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
             try? await center.add(UNNotificationRequest(identifier: Self.notificationId, content: content, trigger: trigger))
         }

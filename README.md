@@ -2,7 +2,7 @@
   <img src="ios/RayBanClaude/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" alt="">
 </p>
 
-<h1 align="center">Hydra</h1>
+<h1 align="center">Hecate</h1>
 
 <p align="center">
   <b>Claude sees what you see – and answers with three heads.</b><br>
@@ -38,34 +38,34 @@
 
 ---
 
-## 🗣 Just say "Hey Hydra"
+## 🗣 Just say "Hey Hecate"
 
 Like Meta AI – but with Claude: the app listens hands-free through the glasses' microphone, even with the iPhone locked
-in your pocket. Say **"Hey Hydra"** (or call a head by name, see below), a short chime confirms, then ask your question. The glasses' camera
+in your pocket. Say **"Hey Hecate"** (or call a head by name, see below), a short chime confirms, then ask your question. The glasses' camera
 turns on **only when your question needs an image** – otherwise nothing is filmed:
 
 | You say | What happens |
 |---|---|
-| "Hey Hydra, what do you see?" | Claude describes the glasses' camera image |
-| "Hey Hydra, what does the sign say?" | Text is read out – translated on request |
-| "Hey Hydra, set a timer for ten minutes for the pasta" | Timer runs on the iPhone, with an announcement and a notification |
-| "Hey Hydra, wake me at half past six" | Alarm at 06:30 |
-| "Hey Hydra, call Mom" | Contact is looked up **on the iPhone**, you confirm – call |
-| "Hey Hydra, text Tom that I'll be ten minutes late" | Message is prepared, you tap Send |
-| "Hey Hydra, take me to the nearest train station" | Route in Apple Maps after confirmation |
-| "Hey Hydra, take a sharp photo and read the serial number" | Claude triggers a photo with the glasses on its own |
-| "Hey Hydra, take a photo" | The glasses' photo lands in your photo library |
-| "Hey Hydra, remind me about the dentist tomorrow at nine" | Entry in the Reminders app |
-| "Hey Hydra, remember where I parked" / "Where am I?" | Location is saved or announced – later "Take me to the car" |
-| "Hey Hydra, remember that my daughter's name is Mia" | Claude remembers it – tomorrow too, with or without the PC |
-| "Hey Hydra, what do you know about me?" / "Forget the espresso thing" | Answer from memory or entry deleted |
-| "Hey Hydra, email the photo to my team" *(with PC)* | Claude uses your MCP tools in Claude Code |
+| "Hey Hecate, what do you see?" | Claude describes the glasses' camera image |
+| "Hey Hecate, what does the sign say?" | Text is read out – translated on request |
+| "Hey Hecate, set a timer for ten minutes for the pasta" | Timer runs on the iPhone, with an announcement and a notification |
+| "Hey Hecate, wake me at half past six" | Alarm at 06:30 |
+| "Hey Hecate, call Mom" | Contact is looked up **on the iPhone**, you confirm – call |
+| "Hey Hecate, text Tom that I'll be ten minutes late" | Message is prepared, you tap Send |
+| "Hey Hecate, take me to the nearest train station" | Route in Apple Maps after confirmation |
+| "Hey Hecate, take a sharp photo and read the serial number" | Claude triggers a photo with the glasses on its own |
+| "Hey Hecate, take a photo" | The glasses' photo lands in your photo library |
+| "Hey Hecate, remind me about the dentist tomorrow at nine" | Entry in the Reminders app |
+| "Hey Hecate, remember where I parked" / "Where am I?" | Location is saved or announced – later "Take me to the car" |
+| "Hey Hecate, remember that my daughter's name is Mia" | Claude remembers it – tomorrow too, with or without the PC |
+| "Hey Hecate, what do you know about me?" / "Forget the espresso thing" | Answer from memory or entry deleted |
+| "Hey Hecate, email the photo to my team" *(with PC)* | Claude uses your MCP tools in Claude Code |
 
 After an answer the app keeps listening for a few seconds – follow-up questions work without the wake word.
 
-## 🐉 Three heads, three voices
+## 🔦 Three heads, three voices
 
-Hydra is one assistant – Claude – with three personalities. Claude picks the head that fits your question and
+Hecate – named after the three-faced Greek goddess who lights the way at crossroads – is one assistant – Claude – with three personalities. Claude picks the head that fits your question and
 answers in its voice; the transcript shows the head's name and color.
 
 | Head | Personality | Good for | Wake word | Kokoro voice |
@@ -74,7 +74,7 @@ answers in its voice; the transcript shows the head's name and color.
 | **Sage** 🔵 | Calm and collected: short, steady answers | Everyday questions, search, translation, timers and calls | "Hey Sage" | `af_heart` |
 | **Ziggy** 🟣 | Whimsical: playful and full of ideas | Stories, recipes, names, gift ideas, brainstorming | "Hey Ziggy" | `am_puck` |
 
-- **"Hey Hydra"** – Claude chooses. **"Hey Atlas / Sage / Ziggy"** – that head answers, follow-ups included.
+- **"Hey Hecate"** – Claude chooses. **"Hey Atlas / Sage / Ziggy"** – that head answers, follow-ups included.
 - An active expert mode (e.g. the new **Baking** mode) leans to Atlas. Safety warnings are said plainly by every head.
 - **Voices:** run a local [Kokoro](https://github.com/remsky/Kokoro-FastAPI) server (free, OpenAI-compatible,
   `http://localhost:8880/v1/audio/speech`) and choose *Local TTS* in the dashboard under *Voice output*. There you set
@@ -132,7 +132,7 @@ At home the app tries Wi-Fi first, on the go it automatically uses Tailscale –
 2. **Start "RayBan Claude"** – the first time, sign in to Claude and confirm *"Use this MCP server"* as well as
    *"I am using this for local development"* ([why?](#-faq)). The dashboard opens.
 3. **App on the iPhone** – without a Mac, for free: [guide](docs/IPHONE-OHNE-MAC.md)
-4. **Scan the QR code** and off you go: *"Hey Hydra, what do you see?"*
+4. **Scan the QR code** and off you go: *"Hey Hecate, what do you see?"*
 5. *Optional for on the go:* [set up Tailscale](#-on-the-go-with-your-claude-subscription) – then it works over mobile data too.
 
 Without the installer: [download the ZIP](https://github.com/MoinMornhart/RayBanClaude/archive/refs/heads/main.zip), double-click `setup.cmd` and
@@ -160,7 +160,7 @@ and `start.cmd` running (tip: *Windows Settings → System → Power → Sleep: 
 
 ## 🧠 Memory and history
 
-Say *"Hey Hydra, remember …"* – or Claude notes down on its own what is important long-term (names, preferences,
+Say *"Hey Hecate, remember …"* – or Claude notes down on its own what is important long-term (names, preferences,
 appointments). Next conversation Claude still knows it, whether via the PC or directly. In addition, **Claude Code
 continues the last glasses conversation** (new conversation: Start menu → *RayBan Claude → New conversation*).
 
@@ -190,7 +190,7 @@ the Claude app, and you paste its answer back in.
 
 | Meta AI on the glasses | RayBan Claude | |
 |---|---|---|
-| "Hey Meta" | "Hey Hydra" (or "Hey Atlas / Sage / Ziggy") – recognized by the iPhone through the glasses' microphone, even when locked | ✅ |
+| "Hey Meta" | "Hey Hecate" (or "Hey Atlas / Sage / Ziggy") – recognized by the iPhone through the glasses' microphone, even when locked | ✅ |
 | "Look, what is this?" | Photo only when needed, Claude describes, reads, translates | ✅ |
 | Double-tap on the touchpad | Claude listens right away – without a wake word, even in the middle of an answer | 🧪 |
 | Press the Capture button briefly | Photo with the glasses, Claude tells you what you see | 🧪 |
@@ -286,11 +286,11 @@ that chat then sits in your Claude account like any other.
 </details>
 
 <details>
-<summary><b>Does "Hey Hydra" also work with the iPhone locked?</b></summary>
+<summary><b>Does "Hey Hecate" also work with the iPhone locked?</b></summary>
 
 Yes – as long as *Settings → Language & Voice → Release mic when app is in background* is off (the default)
 the app keeps listening through the glasses, and iOS shows the orange microphone dot at the top right. The app has to have been opened
-once; if you swipe it away, it stops listening. When dictation, a call or another app needs the microphone, Hydra lets go
+once; if you swipe it away, it stops listening. When dictation, a call or another app needs the microphone, Hecate lets go
 and takes it back afterwards; tap the status chip to pause the wake word for 15 minutes, an hour or until you reopen the app
 (also as a Shortcuts action). Not yet tested on real hardware.
 </details>

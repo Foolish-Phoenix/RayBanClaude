@@ -1,5 +1,5 @@
 /**
- * Unit tests of Hydra's heads (lib/heads.ts). Runs with `bun test`.
+ * Unit tests of Hecate's heads (lib/heads.ts). Runs with `bun test`.
  */
 
 import { describe, expect, test } from 'bun:test'
@@ -9,7 +9,7 @@ describe('heads', () => {
   test('head ids are cleaned case-insensitively; anything else is no head', () => {
     expect(cleanHead(' Atlas ')).toBe('atlas')
     expect(cleanHead('ZIGGY')).toBe('ziggy')
-    expect(cleanHead('hydra')).toBeUndefined()
+    expect(cleanHead('hecate')).toBeUndefined()
     expect(cleanHead(3)).toBeUndefined()
   })
 
@@ -43,7 +43,7 @@ describe('heads', () => {
     expect(text).toContain('requested by the user')
   })
 
-  test('a requested head binds only the message that carries it – "Hey Hydra" afterwards frees the pick', () => {
+  test('a requested head binds only the message that carries it – "Hey Hecate" afterwards frees the pick', () => {
     // The app strips the wake word and re-sends the head on every forced follow-up, so Claude must not
     // keep a head on its own after a message without the line
     const text = headsInstructions()

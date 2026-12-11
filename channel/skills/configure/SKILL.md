@@ -35,7 +35,7 @@ TTS_BACKEND=openai
 OPENAI_TTS_URL=http://localhost:8880/v1/audio/speech
 OPENAI_TTS_MODEL=kokoro
 
-# Hydra's heads: Kokoro voice and speed (0.5–2) per head (defaults shown)
+# Hecate's heads: Kokoro voice and speed (0.5–2) per head (defaults shown)
 HEAD_ATLAS_VOICE=bm_george
 HEAD_ATLAS_SPEED=1
 HEAD_SAGE_VOICE=af_heart

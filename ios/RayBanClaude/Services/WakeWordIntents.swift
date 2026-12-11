@@ -24,7 +24,7 @@ enum WakeWordPauseOption: String, AppEnum {
 
 struct PauseWakeWordIntent: AppIntent {
     static let title: LocalizedStringResource = "Pause Wake Word"
-    static let description = IntentDescription("Stops listening for \"Hey Hydra\" for a while so dictation and other apps can use the microphone.")
+    static let description = IntentDescription("Stops listening for \"Hey Hecate\" for a while so dictation and other apps can use the microphone.")
     static let openAppWhenRun = false
 
     @Parameter(title: "For", default: .fifteenMinutes)
@@ -37,13 +37,13 @@ struct PauseWakeWordIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         WakeWordPause.shared.pause(length.duration)
-        return .result(dialog: "\"Hey Hydra\" is paused – the microphone is free.")
+        return .result(dialog: "\"Hey Hecate\" is paused – the microphone is free.")
     }
 }
 
 struct ResumeWakeWordIntent: AppIntent {
     static let title: LocalizedStringResource = "Resume Wake Word"
-    static let description = IntentDescription("Starts listening for \"Hey Hydra\" again.")
+    static let description = IntentDescription("Starts listening for \"Hey Hecate\" again.")
     /// iOS only lets an app start the microphone from the foreground
     static let openAppWhenRun = true
 

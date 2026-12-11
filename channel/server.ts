@@ -129,7 +129,7 @@ const tts: { backend: TtsBackend; key: string; voice: string; openaiUrl: string;
   voice: process.env.ELEVENLABS_VOICE_ID ?? C.ELEVENLABS_DEFAULT_VOICE,
   openaiUrl: cleanTtsUrl(process.env.OPENAI_TTS_URL) ?? '',
   openaiModel: cleanTtsModel(process.env.OPENAI_TTS_MODEL) ?? DEFAULT_OPENAI_TTS.model,
-  /** Kokoro voice and speed of each of Hydra's heads */
+  /** Kokoro voice and speed of each of Hecate's heads */
   heads: headVoices(process.env),
 }
 
@@ -445,7 +445,7 @@ function stageAttachments(paths: unknown): readonly Attachment[] {
 
 // ── MCP channel server ─────────────────────────────────────────────────────
 const INSTRUCTIONS = [
-  'Hydra (the RayBan Claude channel) connects an iPhone app (camera, microphone) and Ray-Ban Meta (Gen 2) smart glasses to this session.',
+  'Hecate (the RayBan Claude channel) connects an iPhone app (camera, microphone) and Ray-Ban Meta (Gen 2) smart glasses to this session.',
   '',
   'Messages arrive as <channel source="raybanclaude" ...>. Attributes: device (iphone|rayban), message_id, mode, and optionally file_path and request_id.',
   'If a file_path attribute is present, Read that file – it is the current camera image from the phone or the glasses.',
@@ -505,7 +505,7 @@ const TOOLS = [
       properties: {
         text: { type: 'string', description: 'Reply text (spoken aloud – keep it short, no Markdown)' },
         reply_to: { type: 'string', description: 'message_id this answers' },
-        head: { type: 'string', enum: [...HEAD_IDS], description: 'Which of Hydra\'s heads answers (its voice speaks the reply). A head the user requested always wins.' },
+        head: { type: 'string', enum: [...HEAD_IDS], description: 'Which of Hecate\'s heads answers (its voice speaks the reply). A head the user requested always wins.' },
         files: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of files to attach (images, PDF, text, audio; max 5)' },
       },
       required: ['text'],

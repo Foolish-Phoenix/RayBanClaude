@@ -1,16 +1,16 @@
 import Foundation
 import AVFoundation
 
-/// Detects the wake word ("Hey Hydra", or a head: "Hey Atlas" / "Hey Sage" / "Hey Ziggy") in the speech
+/// Detects the wake word ("Hey Hecate", or a head: "Hey Atlas" / "Hey Sage" / "Hey Ziggy") in the speech
 /// recognition text and returns the rest of the sentence as the command.
 ///
 /// A name alone is deliberately not enough – "sage" or "atlas" are ordinary words, and every conversation
-/// *about* Hydra would trigger it. The lists contain typical mishearings by the speech recognizer.
+/// *about* Hecate would trigger it. The lists contain typical mishearings by the speech recognizer.
 enum WakeWord {
     struct Match: Equatable {
         /// The actual command starts here in the original text
         let commandStart: String.Index
-        /// Head the user named; nil = "Hey Hydra" (Claude picks the head)
+        /// Head the user named; nil = "Hey Hecate" (Claude picks the head)
         let head: Head?
     }
 
@@ -21,19 +21,22 @@ enum WakeWord {
     /// or "Hallo, sage mal" must not wake the app. So a head name needs one of these greetings.
     static let headGreetings = ["hey", "hi", "hay", "hei"]
 
-    /// Names and their mishearings → head (nil = Hydra)
-    static let names: [(word: String, head: Head?)] = [
-        ("hydra", nil), ("hydro", nil), ("haidra", nil), ("heidra", nil), ("hidra", nil), ("hydrah", nil),
+    /// Names and their mishearings → head (nil = Hecate). The recognizer often splits "Hecate" into
+    /// several words ("heck a tee"), so an entry may be a phrase; its words must follow the greeting in order.
+    static let names: [(phrase: String, head: Head?)] = [
+        ("hecate", nil), ("hekate", nil), ("hecati", nil), ("hekati", nil), ("hecatee", nil), ("heckety", nil),
+        ("hecuti", nil), ("heckaty", nil), ("hecka tee", nil), ("hecka tea", nil), ("heck a tee", nil),
+        ("heck a tea", nil), ("heck at e", nil), ("hack a tee", nil), ("hack a tea", nil), ("heckle tea", nil),
         ("atlas", .atlas), ("atlus", .atlas), ("atles", .atlas),
         ("sage", .sage), ("saige", .sage), ("saje", .sage),
         ("ziggy", .ziggy), ("ziggie", .ziggy), ("siggy", .ziggy), ("zigi", .ziggy), ("ziggi", .ziggy),
     ]
 
     /// Helps the speech recognizer spell these words correctly
-    static let contextualStrings = ["Hey Hydra", "Hydra", "Hey Atlas", "Hey Sage", "Hey Ziggy", "Atlas", "Sage", "Ziggy"]
+    static let contextualStrings = ["Hey Hecate", "Hecate", "Hey Atlas", "Hey Sage", "Hey Ziggy", "Atlas", "Sage", "Ziggy"]
 
     /// Display text in the app
-    static let displayName = "“Hey Hydra” – or a head: “Hey Atlas”, “Hey Sage”, “Hey Ziggy”"
+    static let displayName = "“Hey Hecate” – or a head: “Hey Atlas”, “Hey Sage”, “Hey Ziggy”"
 
     static func normalize(_ word: String) -> String {
         word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US")).lowercased()
@@ -46,9 +49,11 @@ enum WakeWord {
             if let substring { words.append((normalize(substring), range)) }
         }
         for index in words.indices.dropFirst() where greetings.contains(words[index - 1].word) {
-            if let name = names.first(where: { $0.word == words[index].word }),
-               name.head == nil || headGreetings.contains(words[index - 1].word) {
-                return Match(commandStart: words[index].range.upperBound, head: name.head)
+            for name in names where name.head == nil || headGreetings.contains(words[index - 1].word) {
+                let parts = name.phrase.split(separator: " ").map(String.init)
+                let end = index + parts.count
+                guard end <= words.count, words[index..<end].map(\.word) == parts else { continue }
+                return Match(commandStart: words[end - 1].range.upperBound, head: name.head)
             }
         }
         return nil
@@ -67,7 +72,9 @@ enum WakeWord {
     static func selfCheck() {
         let cases: [(String, Bool, Head?)] = [
             ("Hey Sage, what's the time?", true, .sage),
-            ("Ok Hydra what do you see", true, nil),
+            ("Ok Hecate what do you see", true, nil),
+            ("Hey heck a tee, what's this?", true, nil),
+            ("hey hekate turn it off", true, nil),
             ("I said hey atlas earlier", true, .atlas),
             ("Okay, sage ich dir morgen", false, nil),
             ("Hallo, sage mal", false, nil),

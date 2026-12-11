@@ -274,7 +274,7 @@ describe('Message flow app ↔ Claude', () => {
       expect(lastSpeech()).toMatchObject({ voice: 'am_puck', speed: 1.1 })
 
       // Unknown head → Sage, not an error
-      const unknown = await rpc('tools/call', { name: 'reply', arguments: { text: 'Hi.', head: 'hydra' } })
+      const unknown = await rpc('tools/call', { name: 'reply', arguments: { text: 'Hi.', head: 'hecate' } })
       expect(unknown.isError).toBeFalsy()
       expect((await replyFor('Hi.')).head).toBe('sage')
 
@@ -331,7 +331,7 @@ describe('Message flow app ↔ Claude', () => {
       expect(sample.status).toBe(HTTP_OK)
       expect(sample.headers.get('Content-Type')).toBe('audio/mpeg')
       expect(speech[speech.length - 1]).toMatchObject({ voice: 'af_bella', speed: 1.2, input: "Hi, I'm Ziggy." })
-      expect((await post('/api/tts/test', { head: 'hydra' })).status).toBe(HTTP_BAD_REQUEST)
+      expect((await post('/api/tts/test', { head: 'hecate' })).status).toBe(HTTP_BAD_REQUEST)
     } finally {
       expect((await post('/api/tts', { backend: 'iphone', heads: { ziggy: { voice: 'am_puck', speed: 1.1 } } })).status).toBe(HTTP_OK)
       kokoro.stop(true)

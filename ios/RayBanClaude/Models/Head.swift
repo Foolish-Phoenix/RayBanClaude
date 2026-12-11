@@ -1,7 +1,7 @@
 import SwiftUI
 import AVFoundation
 
-/// Hydra's three heads: one assistant (Claude), three personalities with their own voices.
+/// Hecate's three heads: one assistant (Claude), three personalities with their own voices.
 /// Claude picks the head per answer; a head named in the wake word ("Hey Sage") always wins.
 enum Head: String, CaseIterable, Identifiable, Codable {
     case atlas, sage, ziggy

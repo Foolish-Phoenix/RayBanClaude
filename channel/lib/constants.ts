@@ -92,7 +92,7 @@ export const OPENAI_TTS_DEFAULT_VOICE = 'af_heart' // Kokoro's default English v
 export const OPENAI_TTS_DEFAULT_MODEL = 'kokoro'
 export const OPENAI_TTS_FORMAT = 'mp3' // the app plays MP3 directly
 
-// ── Hydra's heads: default Kokoro voice and speed per head ─────────────────────
+// ── Hecate's heads: default Kokoro voice and speed per head ─────────────────────
 export const HEAD_ATLAS_DEFAULT_VOICE = 'bm_george' // British male, authoritative
 export const HEAD_ATLAS_DEFAULT_SPEED = 1
 export const HEAD_SAGE_DEFAULT_VOICE = 'af_heart'   // warm, even
