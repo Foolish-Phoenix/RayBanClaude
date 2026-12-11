@@ -28,6 +28,8 @@ enum VisionIntent {
         "das hier", "dies hier", "der hier", "die hier", "das da", "dieses ding", "dieses teil",
         "vor mir", "in meiner hand", "hier vorne", "was ich sehe", "was ich gerade sehe",
         "this one", "this thing", "in front of me", "in my hand", "what i see", "what i'm looking at",
+        "am i looking at", "i'm looking at", "im looking at", "i am looking at", "what am i seeing",
+        "what do you see", "what can you see", "what's in front", "whats in front",
         "esto de acá", "esto de aca", "esto de aquí", "esto de aqui", "lo que veo", "delante de mí", "delante de mi",
         "frente a mí", "frente a mi", "en mi mano", "esto que tengo",
     ]
