@@ -124,13 +124,14 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     private let streamReadyTimeout: TimeInterval = 15
     /// Camera restart on the running session – then fall back: rebuild the session
     private let cameraRestartTimeout: TimeInterval = 8
-    /// Let the exposure settle briefly after the camera starts
-    private let exposureSettleDelay: UInt64 = 400_000_000      // 0.4 s
+    /// Let the exposure settle after the camera starts – at 0.4 s the first photo came out almost black
+    private let exposureSettleDelay: UInt64 = 1_500_000_000    // 1.5 s
     /// A photo that is nearly black is retried this many times, after `blackRetryDelay`
-    private let blackPhotoRetries = 2
+    private let blackPhotoRetries = 3
     private let blackRetryDelay: UInt64 = 1_000_000_000        // 1 s
-    /// Average brightness (0–255) below which an image counts as black
-    private static let blackLuminanceThreshold = 6
+    /// Average brightness (0–255) below which an image counts as black (an underexposed first shot
+    /// with a faint light band averaged above 6, so it slipped through)
+    private static let blackLuminanceThreshold = 20
     private static let luminanceProbeSize = 8
     private let pollInterval: UInt64 = 100_000_000             // 0.1 s
     /// Wait at most this long for the SDK to list the paired glasses
