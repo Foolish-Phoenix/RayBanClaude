@@ -36,6 +36,13 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     @Published private(set) var frameCount: Int = 0
     /// What the last photo attempt did, in one line – shown in the transcript to find out why photos fail
     private(set) var lastCaptureReport = ""
+    /// Stream and session events during the current photo, with the seconds since it began
+    private var captureTrace: [String] = []
+    private var captureStartedAt = Date()
+
+    private func trace(_ event: String) {
+        captureTrace.append(String(format: "%.1fs %@", Date().timeIntervalSince(captureStartedAt), event))
+    }
     let sourceType: FrameSourceType = .rayBan
 
     // MARK: Device status
@@ -266,10 +273,12 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         }
         var steps: [String] = []
         let started = Date()
+        captureStartedAt = started
+        captureTrace = []
         let framesBefore = frameCount
         if !isRunning {
             guard await bringUpCamera() else {
-                lastCaptureReport = "camera did not start (\(connectionStatus.label))"
+                lastCaptureReport = "camera did not start (\(connectionStatus.label)) – " + captureTrace.joined(separator: ", ")
                 scheduleIdleStop()
                 return nil
             }
@@ -295,6 +304,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             if luminance >= Self.blackLuminanceThreshold { break }
         }
         steps.append("\(frameCount - framesBefore) video frames")
+        if !captureTrace.isEmpty { steps.append(captureTrace.joined(separator: ", ")) }
         lastCaptureReport = steps.joined(separator: " · ")
         print("[Glasses] \(lastCaptureReport)")
         scheduleIdleStop()
@@ -533,7 +543,11 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         connectionStatus = .connecting
 
         // 1.–2. Registration, permission and session (usually already running for gestures)
-        guard let session = await startedSession(), !Task.isCancelled, camera == nil else { return }
+        guard let session = await startedSession(), !Task.isCancelled, camera == nil else {
+            trace("no session (\(connectionStatus.label))")
+            return
+        }
+        trace("session ready")
 
         // 3. Camera + stream – a stopped camera is invalid, so add it anew for every photo
         let cam: Camera
@@ -547,6 +561,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             failCamera(describe(error))
             return
         }
+        trace("camera added")
         camera = cam
         sessionHadCamera = true
         subscribe(to: cam)
@@ -557,7 +572,11 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             try? await Task.sleep(nanoseconds: hfpSettleDelay)
             audioSettled = true
         }
-        guard !Task.isCancelled, camera === cam else { return }
+        guard !Task.isCancelled, camera === cam else {
+            trace("start cancelled")
+            return
+        }
+        trace("stream start")
         cam.stream.start()
     }
 
@@ -600,6 +619,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     }
 
     private func handle(state: StreamState) {
+        trace("stream \(state)")
         switch state {
         case .streaming:
             isRunning = true
@@ -624,6 +644,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     }
 
     private func handle(error: StreamError) {
+        trace("error \(describe(error))")
         if error == .photoCaptureFailed {
             resolvePhoto(nil)
             return // Stream keeps running
@@ -731,6 +752,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
 
     private func handle(sessionState state: DeviceSessionState, of session: DeviceSession) {
         guard deviceSession === session else { return } // old session
+        trace("session \(state)")
         switch state {
         case .paused:
             sessionPaused = true
