@@ -4,6 +4,8 @@ struct SettingsView: View {
     @ObservedObject var viewModel: SessionViewModel
     @ObservedObject var rayBanManager: RayBanManager
     @ObservedObject var modeManager: ModeManager
+    /// Shown as a tab (Balaur 3.1) – no "Done" button then
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
 
     @State private var portText = ""
@@ -36,13 +38,15 @@ struct SettingsView: View {
             .sheet(isPresented: $showRayBanInstructions) { RayBanInstructionsView() }
             .sheet(isPresented: $showAddCustomMode) { AddCustomModeView(modeManager: modeManager) }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Done") { dismiss() }.fontWeight(.semibold)
+                if !embedded {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Done") { dismiss() }.fontWeight(.semibold)
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(viewModel.isConnected ? "Reconnect" : "Connect") {
                         Task { await viewModel.connect() }
-                        dismiss()
+                        if !embedded { dismiss() }
                     }
                     .fontWeight(.semibold)
                 }

@@ -81,6 +81,8 @@ struct TranscriptMessage: Identifiable, Equatable {
     var delivered: Bool
     /// Which of Balaur's heads spoke (assistant messages only)
     var head: Head?
+    /// One-tap buttons under an answer
+    var actions: [ReplyAction]
 
     enum Role {
         case user
@@ -89,7 +91,7 @@ struct TranscriptMessage: Identifiable, Equatable {
     }
 
     init(id: String = UUID().uuidString, role: Role, text: String, toolCalls: [String] = [],
-         attachments: [Attachment] = [], delivered: Bool = true, head: Head? = nil) {
+         attachments: [Attachment] = [], delivered: Bool = true, head: Head? = nil, actions: [ReplyAction] = []) {
         self.id = id
         self.role = role
         self.text = text
@@ -98,5 +100,6 @@ struct TranscriptMessage: Identifiable, Equatable {
         self.attachments = attachments
         self.delivered = delivered
         self.head = head
+        self.actions = actions
     }
 }

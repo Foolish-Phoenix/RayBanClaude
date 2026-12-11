@@ -1,4 +1,5 @@
 import Foundation
+import AudioToolbox
 import Combine
 import SwiftUI
 import UIKit
@@ -94,6 +95,50 @@ final class SessionViewModel: ObservableObject {
     /// Reply whose voice arrives in two parts; the second part is only played for it
     private var splitReplyId: String?
 
+    /// Head picked in the head picker – nil = Auto (Claude picks). A head named in the wake word wins.
+    @Published var chosenHead: Head? = Head(rawValue: UserDefaults.standard.string(forKey: "raybanclaude.chosenHead") ?? "") {
+        didSet { UserDefaults.standard.set(chosenHead?.rawValue, forKey: "raybanclaude.chosenHead") }
+    }
+    /// The head that answers the next message, if one is set
+    var effectiveHead: Head? { forcedHead ?? chosenHead }
+    /// Step-by-step or shopping card (Claude sends it with the answer)
+    @Published private(set) var guide: GuideState?
+    /// Notes on the server (Memory tab)
+    @Published private(set) var notes: [NoteInfo] = []
+    @Published private(set) var notesLoading = false
+    /// "Show me photos of …": the gallery tab opens with this search
+    @Published var galleryRequest: GalleryRequest?
+    /// Watch & alert: what Balaur is watching for (nil = not watching)
+    @Published private(set) var watchTarget: String?
+    /// What Claude saw on the last watch photo
+    @Published private(set) var watchStatus = ""
+    /// Live translator: the other language (nil = off)
+    @Published private(set) var translatorLanguage: String?
+    /// Phone battery low: the wake word is off, tap the mic to talk
+    @Published private(set) var lowBatteryMode = false
+
+    /// "Would you like me to open the app?" – a yes opens this link via a notification
+    private var pendingOpenApp: URL?
+    /// "Add to it" in the notes list: the next thing said is added to this note
+    private var noteToAppend: String?
+    /// Glasses photo of the current question – gets Claude's caption for the gallery
+    private var photoAwaitingCaption: GalleryStore.Photo?
+    /// "Send this to the server": the gallery photo on its way
+    private var photoBeingSent: GalleryStore.Photo?
+    /// Voice asked to send it: say the result too
+    private var announcePhotoSaved = false
+    private var watchTask: Task<Void, Never>?
+    /// Translator: true while the other person is speaking (recognizer in their language)
+    private var translatorHearsOther = false
+    /// Watch & alert: a photo every … seconds, at most … photos (10 minutes)
+    private let watchInterval: UInt64 = 10_000_000_000
+    private let watchMaxPhotos = 60
+    /// Battery guard: at or below 15 % the wake word turns off, from 20 % (or charging) it comes back
+    private let lowBatteryLevel: Float = 0.15
+    private let batteryRecoveredLevel: Float = 0.20
+    /// iOS "Tink" – played before a finished background job is read out
+    private let chimeSoundId: SystemSoundID = 1057
+
     private var cancellables = Set<AnyCancellable>()
     private var watchdog: Task<Void, Never>?
     private var lastGatewayMode: String?
@@ -179,9 +224,13 @@ final class SessionViewModel: ObservableObject {
         // Pass mode and action changes on to the UI. The glasses are deliberately
         // NOT passed on – otherwise every video frame would recompute the whole UI.
         [modeManager.objectWillChange, phoneActions.objectWillChange, memory.objectWillChange,
-         wakeWordPause.objectWillChange].forEach { publisher in
+         wakeWordPause.objectWillChange, gallery.objectWillChange].forEach { publisher in
             publisher.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         }
+        // Head names from the dashboard (head picker)
+        bridge.$headNames
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
 
         // Wake word paused/resumed (button, timer or Shortcut) – after the change has been applied
         wakeWordPause.$state
@@ -225,6 +274,17 @@ final class SessionViewModel: ObservableObject {
             .sink { [weak self] _ in self?.refreshGlassesPresence() }
             .store(in: &cancellables)
         refreshGlassesPresence()
+
+        // Battery guard: low phone battery → wake word off, tap to talk
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        Publishers.Merge(NotificationCenter.default.publisher(for: UIDevice.batteryLevelDidChangeNotification),
+                         NotificationCenter.default.publisher(for: UIDevice.batteryStateDidChangeNotification))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.checkBattery() }
+            .store(in: &cancellables)
+
+        // A tapped "open the app" notification (gallery search asked while the phone was in the pocket)
+        phoneActions.onOpenLink = { [weak self] link in self?.handleIncomingURL(link) }
 
         // Touchpad and capture button of the glasses (like Meta AI)
         rayBanManager.onGesture = { [weak self] gesture in self?.handleGlassesGesture(gesture) }
@@ -316,6 +376,11 @@ final class SessionViewModel: ObservableObject {
             self.goIdle()
         }
         bridge.onMemory = { [weak self] op, items in self?.applyMemoryFromPC(op: op, items: items) }
+        bridge.onNotes = { [weak self] notes in
+            self?.notes = notes
+            self?.notesLoading = false
+        }
+        bridge.onPhotoSaved = { [weak self] ok, message in self?.photoSaved(ok: ok, message: message) }
         bridge.onReply = { [weak self] reply in self?.handleReply(reply) }
         bridge.onAudioPart = { [weak self] id, text, audio in
             guard let self, id == self.splitReplyId else { return }
@@ -433,7 +498,7 @@ final class SessionViewModel: ObservableObject {
     /// Should the app listen for "Hey Balaur" right now? Not while paused, while another app has the
     /// microphone, or in the background when "Release mic when app is in background" is on.
     var wakeWordActive: Bool {
-        config.wakeWordEnabled && glassesPresent && !wakeWordPause.isPaused && !micYielded
+        config.wakeWordEnabled && glassesPresent && !lowBatteryMode && !wakeWordPause.isPaused && !micYielded
             && !(isInBackground && !config.listenWhenLocked)
     }
 
@@ -459,7 +524,7 @@ final class SessionViewModel: ObservableObject {
         } else {
             // Without the wake word nobody needs the microphone. Paused, lent to another app or released for
             // the background: also let go of the audio session so dictation and other apps can record.
-            let freeForOthers = !glassesPresent
+            let freeForOthers = !glassesPresent || lowBatteryMode
                 || (config.wakeWordEnabled && (wakeWordPause.isPaused || micYielded || isInBackground))
             speechManager.releaseMicrophone(deactivateSession: freeForOthers)
         }
@@ -621,6 +686,12 @@ final class SessionViewModel: ObservableObject {
     func handleIncomingURL(_ url: URL) {
         if let pairing = PairingRequest(url: url) {
             pendingPairing = pairing
+            return
+        }
+        // raybanclaude://gallery?q=oak%20boards – from the "open the app" notification
+        if url.scheme == "raybanclaude", url.host == "gallery" {
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value ?? ""
+            galleryRequest = GalleryRequest(query: query)
             return
         }
         guard URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
@@ -805,18 +876,45 @@ final class SessionViewModel: ObservableObject {
         await handleUserSpeech(trimmed)
     }
 
-    private func handleUserSpeech(_ text: String) async {
+    private func handleUserSpeech(_ spoken: String) async {
         // Open approval or follow-up question? Then "yes"/"no" is the answer to it.
-        if let request = pendingPermission, let allow = Self.interpretYesNo(text) {
+        if let request = pendingPermission, let allow = Self.interpretYesNo(spoken) {
             await answerPermission(request, allow: allow)
             goIdle()
             return
         }
-        if let confirmation = phoneActions.confirmation, confirmation.options.count == 1, let yes = Self.interpretYesNo(text) {
+        if let confirmation = phoneActions.confirmation, confirmation.options.count == 1, let yes = Self.interpretYesNo(spoken) {
             if yes { confirmAction(confirmation.options[0]) } else { dismissAction() }
             goIdle()
             return
         }
+        // "Would you like me to open the app?" – yes/no
+        if let link = pendingOpenApp, let yes = Self.interpretYesNo(spoken) {
+            pendingOpenApp = nil
+            await answerOpenApp(link, yes: yes)
+            return
+        }
+        pendingOpenApp = nil
+        // Time, timers, gallery, watch, translator … – answered on the iPhone, also without the PC
+        if !isProcessing, let intent = LocalIntent.parse(spoken, ownLanguage: config.speechLanguage), await runLocal(intent, said: spoken) {
+            return
+        }
+        var text = spoken
+        if let note = noteToAppend {
+            noteToAppend = nil
+            text = "Add this to my note “\(note)”: \(spoken)"
+        } else if let language = translatorLanguage {
+            text = "[Translate: \(ownLanguageName) ⇄ \(language)] \(spoken)"
+        }
+        await ask(text, shownAs: spoken)
+    }
+
+    /// Send a question to Claude (PC, direct or gateway)
+    /// - Parameters:
+    ///   - shown: what the transcript shows (the user's own words, without app prefixes)
+    ///   - forcePhoto: attach a photo even if the words don't sound visual
+    ///   - reference: Pin & Compare – the pinned "before" photo (PC only)
+    private func ask(_ text: String, shownAs shown: String, forcePhoto: Bool = false, reference: Data? = nil) async {
         guard !isProcessing else {
             notice = "Claude is still answering – wait a moment"
             endExchange()
@@ -826,20 +924,25 @@ final class SessionViewModel: ObservableObject {
         // This used to be "guard isConnected" – that completely blocked the no-PC (direct) route
         let currentRoute = route
         guard currentRoute != .none else {
-            errorMessage = "Not connected – pair with the PC or set up \"No PC\""
+            errorMessage = "Not connected – pair with the PC or set up \"No PC\". Offline I can still tell the time, set timers and take photos."
             return
         }
 
         let id = "ios-\(UUID().uuidString.prefix(8))"
         let viaChannel = currentRoute == .pc && config.connectionMode == .channel
-        transcript.append(TranscriptMessage(id: id, role: .user, text: text, delivered: !viaChannel))
+        transcript.append(TranscriptMessage(id: id, role: .user, text: shown, delivered: !viaChannel))
         currentTranscription = ""
         isProcessing = true
         processingRoute = currentRoute
         errorMessage = nil
         goIdle() // while Claude is thinking, the app keeps responding to "Hey Balaur"
-        // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
-        let image = VisionIntent.needsImage(text) ? await photoForQuestion() : nil
+        // Like Meta AI: photo only if the question needs one – otherwise the camera stays off (never while translating)
+        let wantsPhoto = translatorLanguage == nil && (forcePhoto || VisionIntent.needsImage(shown))
+        let image = wantsPhoto ? await photoForQuestion() : nil
+        // Small text (serial numbers, fine print): a sharp crop helps Claude read it
+        var crop: Data?
+        if viaChannel, let image, SmallTextIntent.matches(shown) { crop = await PhotoAnalyzer.analyze(image)?.smallTextCrop }
+        if translatorLanguage != nil { switchTranslatorTurn() }
 
         if currentRoute == .direct {
             await sendDirect(text: text, image: image)
@@ -847,7 +950,7 @@ final class SessionViewModel: ObservableObject {
             do {
                 armWatchdog(replyTimeout: false)
                 try await bridge.send(.init(id: id, text: text, source: activeFrameSource, mode: modeManager.activeMode,
-                                            image: image, head: forcedHead))
+                                            image: image, head: effectiveHead, referenceImage: reference, cropImage: crop))
             } catch {
                 errorMessage = error.localizedDescription
                 finishProcessing()
@@ -883,7 +986,7 @@ final class SessionViewModel: ObservableObject {
             // Settings → Ray-Ban Meta → "Photo diagnostics": why a glasses photo is dark or missing
             transcript.append(TranscriptMessage(role: .system, text: "👓 \(rayBanManager.lastCaptureReport)"))
         }
-        if let photo = captured, fromGlasses { gallery.save(photo) }
+        if let photo = captured, fromGlasses { photoAwaitingCaption = gallery.save(photo) }
         if forClaude, captured == nil, activeFrameSource == .rayBan, let fallback = await iPhoneFallbackPhoto() {
             notice = "Glasses not ready – photo with the iPhone camera"
             captured = fallback
@@ -916,7 +1019,7 @@ final class SessionViewModel: ObservableObject {
         do {
             let answer = try await directClient.ask(text, image: image, mode: modeManager.activeMode, config: config,
                                                     memory: config.memoryEnabled ? memory.texts : nil,
-                                                    head: forcedHead) { [weak self] name, input in
+                                                    head: effectiveHead) { [weak self] name, input in
                 await self?.executeDirectTool(name: name, input: input)
                     ?? DirectClaudeClient.ToolOutput(text: "App not available", isError: true)
             }
@@ -998,9 +1101,42 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func handleReply(_ reply: ClaudeBridge.Reply) {
+        // Watch & alert: "not yet" stays quiet; "it happened" alerts and ends the watch
+        if reply.silent {
+            if watchTarget != nil { watchStatus = reply.text }
+            return
+        }
+        if reply.watchDone {
+            stopWatch()
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            AudioServicesPlaySystemSound(chimeSoundId)
+            transcript.append(TranscriptMessage(id: reply.id, role: .assistant, text: reply.text, head: reply.head))
+            splitReplyId = reply.audioMore ? reply.id : nil
+            speak(reply.text, audioPath: reply.audioPath, audioData: reply.audioData, head: reply.head, moreAudio: reply.audioMore)
+            return
+        }
         transcript.append(TranscriptMessage(id: reply.id, role: .assistant, text: reply.text, attachments: reply.attachments,
-                                            head: reply.head))
+                                            head: reply.head, actions: reply.actions))
         finishProcessing()
+        if let caption = reply.caption, let photo = photoAwaitingCaption {
+            gallery.setCaption(caption, for: photo)
+            photoAwaitingCaption = nil
+        }
+        if reply.guideDone {
+            guide = nil
+        } else if let next = reply.guide {
+            guide = next
+        }
+        if reply.chime {
+            // A background job finished – a chime first, so it does not come out of nowhere
+            AudioServicesPlaySystemSound(chimeSoundId)
+        }
+        if translatorLanguage != nil {
+            // The PC's voice speaks English only – the iPhone voice speaks the translation's language
+            splitReplyId = nil
+            speak(reply.text, audioPath: nil, head: nil)
+            return
+        }
         if reply.audioPath == nil && reply.audioData == nil {
             transcript.append(TranscriptMessage(role: .system, text: "🔈 [build \(Self.buildNumber)] The PC sent no voice audio – using the iPhone voice"))
         }
@@ -1072,7 +1208,7 @@ final class SessionViewModel: ObservableObject {
             try await bridge.send(.init(id: "photo-\(UUID().uuidString.prefix(8))",
                                         text: photo == nil ? "(Photo not possible – camera not ready)" : "",
                                         source: activeFrameSource, mode: modeManager.activeMode, image: photo, inReplyTo: id,
-                                        head: forcedHead))
+                                        head: effectiveHead))
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1176,5 +1312,339 @@ final class SessionViewModel: ObservableObject {
         lastGatewayMode = nil
         gatewayMemorySent = false
         errorMessage = nil
+    }
+}
+
+/// "Show me photos of …": open the gallery tab with this search
+struct GalleryRequest: Identifiable, Equatable {
+    let id = UUID()
+    let query: String
+}
+
+/// Questions about small text – the iPhone adds a sharp crop of it to the photo
+enum SmallTextIntent {
+    private static let phrases = [
+        "serial", "model number", "part number", "fine print", "small print", "small text", "tiny text", "label", "sticker",
+        "what does it say", "what does that say", "what does this say", "read", "nameplate", "rating plate", "data plate",
+        "barcode", "ingredients", "expiration", "expiry", "best before", "price",
+    ]
+
+    static func matches(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return phrases.contains { lower.contains($0) }
+    }
+}
+
+// MARK: - Balaur 3.1: local commands, gallery, notes, watch, translator, battery guard
+
+extension SessionViewModel {
+    /// The user's own language by name ("English"), for the translator
+    private var ownLanguageName: String { TranslatorLanguages.name(for: config.speechLanguage) ?? TranslationLanguages.fallback }
+
+    /// true = handled here (also when it only explains why it can't be done)
+    private func runLocal(_ intent: LocalIntent, said: String) async -> Bool {
+        currentTranscription = ""
+        switch intent {
+        case .time:
+            answerLocally(said, "It's \(Date().formatted(date: .omitted, time: .shortened)).")
+        case .date:
+            answerLocally(said, "Today is \(Date().formatted(date: .complete, time: .omitted)).")
+        case .phoneBattery:
+            let level = UIDevice.current.batteryLevel
+            answerLocally(said, level < 0 ? "I can't read the phone battery right now." : "Your phone is at \(Int((level * 100).rounded())) percent.")
+        case .glassesBattery:
+            answerLocally(said, rayBanManager.batteryLevel.map { "Your glasses are at \($0) percent." }
+                ?? "I can't see the glasses' battery right now – are they connected?")
+        case .timer(let seconds):
+            let action = PhoneAction(id: UUID().uuidString, kind: .timer, durationSeconds: seconds, time: nil, date: nil,
+                                     label: "Timer", contact: nil, number: nil, text: nil, destination: nil)
+            let result = await phoneActions.handle(action)
+            answerLocally(said, result.ok ? "Timer set for \(Self.spoken(seconds: seconds))." : result.message)
+        case .snapPhoto:
+            transcript.append(TranscriptMessage(role: .user, text: said))
+            await snapToGallery()
+            goIdle()
+        case .searchGallery(let query):
+            await searchGalleryByVoice(query, said: said)
+        case .sendPhotoToServer:
+            guard let photo = await photoForThis() else {
+                answerLocally(said, "I couldn't get a photo – are the glasses ready?")
+                return true
+            }
+            transcript.append(TranscriptMessage(role: .user, text: said))
+            announcePhotoSaved = true
+            if !(await sendToServer(photo)) { speak("Sending photos to the server needs the PC – it isn't connected right now.", audioPath: nil, head: .sage) }
+        case .pinPhoto:
+            guard let photo = await photoForThis() else {
+                answerLocally(said, "I couldn't get a photo to pin – are the glasses ready?")
+                return true
+            }
+            if !photo.pinned { gallery.togglePin(photo) }
+            answerLocally(said, "Pinned. Say “compare now” later and I'll tell you what changed.")
+        case .compare(let question):
+            guard gallery.pinned != nil else {
+                answerLocally(said, "Nothing is pinned yet – say “pin this” first.")
+                return true
+            }
+            guard route == .pc, config.connectionMode == .channel else {
+                answerLocally(said, "Comparing needs the PC – it isn't connected right now.")
+                return true
+            }
+            await compareNow(question: question)
+        case .startWatch(let what):
+            startWatch(what, said: said)
+        case .stopWatch:
+            let wasWatching = watchTarget != nil
+            stopWatch()
+            answerLocally(said, wasWatching ? "Okay, I stopped watching." : "I wasn't watching anything.")
+        case .startTranslator(let language):
+            guard canTalk else {
+                answerLocally(said, "The translator needs Claude – I can't reach it right now.")
+                return true
+            }
+            startTranslator(language)
+            answerLocally(said, "Translator on: \(ownLanguageName) and \(language). Tap the mic or keep talking; say “stop translating” to end.")
+        case .stopTranslator:
+            stopTranslator()
+            answerLocally(said, "Translator off.")
+        case .briefing:
+            guard canTalk else {
+                answerLocally(said, "Good morning! It's \(Date().formatted(date: .omitted, time: .shortened)). I can't reach Claude for the full briefing right now.")
+                return true
+            }
+            let data = await BriefingCollector.collect(timers: phoneActions.timers, glassesBattery: rayBanManager.batteryLevel)
+            await ask("[Briefing data: \(data)] \(said)", shownAs: said)
+        }
+        return true
+    }
+
+    /// An answer the iPhone gives itself (no PC needed)
+    private func answerLocally(_ said: String, _ answer: String) {
+        transcript.append(TranscriptMessage(role: .user, text: said))
+        transcript.append(TranscriptMessage(role: .assistant, text: answer, head: .sage))
+        speak(answer, audioPath: nil, head: .sage)
+    }
+
+    /// 600 → "10 minutes", 5400 → "1 hour and 30 minutes"
+    private static func spoken(seconds: Int) -> String {
+        let hours = seconds / 3600, minutes = (seconds % 3600) / 60, rest = seconds % 60
+        let unit = { (count: Int, name: String) in count == 1 ? "1 \(name)" : "\(count) \(name)s" }
+        let parts = [hours > 0 ? unit(hours, "hour") : nil, minutes > 0 ? unit(minutes, "minute") : nil,
+                     rest > 0 ? unit(rest, "second") : nil].compactMap { $0 }
+        return parts.joined(separator: " and ")
+    }
+
+    // MARK: Gallery by voice
+
+    private static func galleryLink(_ query: String) -> URL {
+        var components = URLComponents()
+        components.scheme = "raybanclaude"
+        components.host = "gallery"
+        components.queryItems = [URLQueryItem(name: "q", value: query)]
+        return components.url ?? URL(fileURLWithPath: "/")
+    }
+
+    /// Open if the app is in front; "unlock first" if locked; otherwise offer to open it
+    private func searchGalleryByVoice(_ query: String, said: String) async {
+        let app = UIApplication.shared
+        guard app.isProtectedDataAvailable else {
+            answerLocally(said, "Unlock your phone first, then ask me again.")
+            return
+        }
+        let found = gallery.search(query).count
+        let summary: String
+        if query.isEmpty {
+            summary = "Here's your gallery."
+        } else if found == 0 {
+            summary = "I found no photos of \(query)."
+        } else {
+            summary = "I found \(found) photo\(found == 1 ? "" : "s") of \(query)."
+        }
+        if app.applicationState == .active {
+            galleryRequest = GalleryRequest(query: query)
+            answerLocally(said, summary)
+        } else {
+            pendingOpenApp = Self.galleryLink(query)
+            answerLocally(said, "\(summary) Would you like me to open the app?")
+        }
+    }
+
+    private func answerOpenApp(_ link: URL, yes: Bool) async {
+        guard yes else {
+            speak("Okay.", audioPath: nil, head: .sage)
+            return
+        }
+        if UIApplication.shared.applicationState == .active {
+            handleIncomingURL(link)
+            speak("Here it is.", audioPath: nil, head: .sage)
+        } else if await phoneActions.postOpenAppNotification(body: "Tap to open your glasses photos", link: link) {
+            speak("Okay – tap the notification on your phone to open it.", audioPath: nil, head: .sage)
+        } else {
+            speak("I can't open it from here – notifications are off for Balaur.", audioPath: nil, head: .sage)
+        }
+    }
+
+    // MARK: Pin & Compare, send to server
+
+    /// The photo "this" means: the one from just now, else a fresh one (kept in the gallery)
+    private func photoForThis() async -> GalleryStore.Photo? {
+        let isRecent = { (date: Date) in Date().timeIntervalSince(date) < self.lastPhotoValidity }
+        if let latest = gallery.latest, isRecent(latest.date) { return latest }
+        if let recent = lastPhoto, isRecent(recent.date) { return gallery.save(recent.data, at: recent.date) }
+        guard let data = await takePhoto(forClaude: false) else { return nil }
+        if let latest = gallery.latest, isRecent(latest.date) { return latest }
+        return gallery.save(data)
+    }
+
+    /// Fresh photo against the pinned one – Claude says what changed
+    func compareNow(question: String = "Compare now – what changed?") async {
+        guard let pinned = gallery.pinned, let reference = gallery.data(of: pinned) else {
+            notice = "Pin a photo first (gallery → pin)"
+            return
+        }
+        await ask("[Compare with the pinned photo] \(question)", shownAs: question, forcePhoto: true, reference: reference)
+    }
+
+    /// "Send to server" (gallery button or voice) – false if the PC isn't there
+    @discardableResult
+    func sendToServer(_ photo: GalleryStore.Photo) async -> Bool {
+        guard route == .pc, config.connectionMode == .channel, let data = gallery.data(of: photo) else { return false }
+        photoBeingSent = photo
+        do {
+            try await bridge.sendSavePhoto(data, caption: photo.caption.isEmpty ? nil : photo.caption)
+            return true
+        } catch {
+            photoBeingSent = nil
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    private func photoSaved(ok: Bool, message: String) {
+        if ok, let photo = photoBeingSent { gallery.markOnServer(photo) }
+        photoBeingSent = nil
+        notice = message
+        if announcePhotoSaved {
+            announcePhotoSaved = false
+            speak(ok ? "Saved on the server." : message, audioPath: nil, head: .sage)
+        }
+    }
+
+    // MARK: Notes (Memory tab)
+
+    func requestNotes() {
+        guard route == .pc, config.connectionMode == .channel else {
+            notes = []
+            return
+        }
+        notesLoading = true
+        Task {
+            do {
+                try await bridge.requestNotes()
+            } catch {
+                notesLoading = false
+            }
+        }
+    }
+
+    func readNote(_ note: NoteInfo) {
+        Task { await sendText("Read me my note “\(note.name)”.") }
+    }
+
+    /// The next thing said is added to this note
+    func addToNote(_ note: NoteInfo) {
+        noteToAppend = note.name
+        notice = "Say what to add to “\(note.name)”"
+        startListening()
+    }
+
+    // MARK: Buttons and guide
+
+    func runAction(_ action: ReplyAction) async {
+        let result = await ReplyActionRunner.run(action, phoneActions: phoneActions)
+        transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "✅ " : "⚠️ ") + result.message))
+        notice = result.message
+    }
+
+    /// Guide card buttons: "next", "back", "repeat", "stop"
+    func guideCommand(_ command: String) {
+        if command == "stop" { guide = nil }
+        Task { await sendText(command == "stop" ? "Stop the guide." : command) }
+    }
+
+    // MARK: Watch & alert
+
+    private func startWatch(_ what: String, said: String) {
+        guard route == .pc, config.connectionMode == .channel else {
+            answerLocally(said, "Watching needs the PC – it isn't connected right now.")
+            return
+        }
+        stopWatch()
+        watchTarget = what
+        answerLocally(said, "Okay, I'm watching. I'll tell you when it happens.")
+        watchTask = Task { [weak self] in await self?.runWatch(what) }
+    }
+
+    private func runWatch(_ what: String) async {
+        for n in 1...watchMaxPhotos {
+            try? await Task.sleep(nanoseconds: watchInterval)
+            guard !Task.isCancelled, watchTarget != nil, isConnected else { break }
+            guard let photo = await activeSource.capturePhoto() else { continue }
+            try? await bridge.send(.init(id: "watch-\(UUID().uuidString.prefix(8))", text: "[Watch: \(what) – photo \(n) of \(watchMaxPhotos)]",
+                                         source: activeFrameSource, mode: modeManager.activeMode, image: photo))
+        }
+        guard !Task.isCancelled, watchTarget != nil else { return }
+        let reason = isConnected ? "nothing happened in ten minutes" : "the PC went away"
+        stopWatch()
+        speak("I stopped watching – \(reason).", audioPath: nil, head: .sage)
+    }
+
+    func stopWatch() {
+        watchTask?.cancel()
+        watchTask = nil
+        watchTarget = nil
+        watchStatus = ""
+    }
+
+    // MARK: Live translator
+
+    func startTranslator(_ language: String) {
+        translatorLanguage = language
+        translatorHearsOther = false
+        speechManager.setLanguage(config.speechLanguage)
+    }
+
+    func stopTranslator() {
+        translatorLanguage = nil
+        translatorHearsOther = false
+        speechManager.setLanguage(config.speechLanguage)
+    }
+
+    /// After each sentence the other person speaks: recognizer and voice switch to the other language
+    private func switchTranslatorTurn() {
+        guard let language = translatorLanguage else { return }
+        translatorHearsOther.toggle()
+        let otherCode = TranslatorLanguages.codes[language] ?? config.speechLanguage
+        speechManager.setLanguage(translatorHearsOther ? otherCode : config.speechLanguage)
+    }
+
+    // MARK: Battery guard
+
+    private func checkBattery() {
+        let level = UIDevice.current.batteryLevel
+        guard level >= 0 else { return }
+        let charging = [.charging, .full].contains(UIDevice.current.batteryState)
+        if !lowBatteryMode, !charging, level <= lowBatteryLevel {
+            lowBatteryMode = true
+            let percent = Int((level * 100).rounded())
+            transcript.append(TranscriptMessage(role: .system, text: "🔋 Phone at \(percent) % – wake word off, tap the mic to talk"))
+            if state == .standby || state == .idle {
+                speak("Your phone is at \(percent) percent. I'll stop listening for my name – tap the mic when you need me.", audioPath: nil, head: .sage)
+            }
+            goIdle()
+        } else if lowBatteryMode, charging || level >= batteryRecoveredLevel {
+            lowBatteryMode = false
+            goIdle()
+        }
     }
 }

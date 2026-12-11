@@ -187,6 +187,37 @@ continues the last glasses conversation** (new conversation: Start menu → *Ray
   for the link with the Claude app. Turn memory off: switch in the app; turn history off:
   `RAYBANCLAUDE_VERLAUF=0` in `%USERPROFILE%\.claude\channels\raybanclaude\.env`.
 
+## 🆕 New in Balaur 3.1
+
+The app now has four tabs – **Live, Gallery, Memory, Settings** – in a calm green look, and a head picker in the top
+bar (*Auto* lets Claude pick; or pin Atlas, Sage or Bella).
+
+| Say | What happens |
+|---|---|
+| "Show me photos of the oak boards" | Opens the gallery with that search (type in the search bar works too). Locked phone: "unlock your phone first"; in your pocket: "would you like me to open the app?" – a yes sends a notification that opens it |
+| "Pin this" … later "compare now" | Pin & Compare: Claude says what changed between the pinned photo and a fresh one |
+| "Send this to the server" | Saves the photo in the server's photos folder (`PHOTOS_DIR`, default `~/Balaur Photos`) |
+| "Note: buy 3/4 inch screws" · "What notes do I have?" | Voice notes as text files on the server (`NOTES_DIR`, default `~/notes`); the Memory tab lists them with *Read it to me* and *Add to it* |
+| "Watch the pot and tell me when it boils" | A photo every 10 s for up to 10 minutes; Balaur only speaks when it happens |
+| "Be my translator for Spanish" | Live translator: each sentence is translated into the other language, spoken by the iPhone voice |
+| "Walk me through this recipe" · "Shop with me" | One step or list item at a time on a card (Back / Repeat / Next) |
+| "Good morning" | Morning briefing: weather, today's calendar and reminders, timers and battery |
+| "Turn off the garage lights" · "Read my shopping list" | Home Assistant devices and to-do lists (the Alexa shopping list too, through Home Assistant's Alexa integration) |
+
+The iPhone answers the time, date, battery and simple timers by itself – instantly and also without the PC. Answers can
+carry one-tap buttons (copy, remind me, add to calendar, save contact); nothing runs until you tap. Small text in a photo
+gets a sharp crop so serial numbers come out right. Below 15 % phone battery the wake word turns off (tap the mic).
+
+**Home Assistant:** create a long-lived access token (your profile → Security in Home Assistant) and add two lines to
+the channel's `.env` (`~/.claude/channels/raybanclaude/.env`) – never paste the token into a chat:
+
+```
+HA_URL=http://homeassistant.local:8123
+HA_TOKEN=<your long-lived token>
+```
+
+Locks and alarms are deliberately not controllable.
+
 ## 🔗 Linked to your Claude app
 
 A third-party app may not read or write your chats on claude.ai – Anthropic offers no interface for that. The route via

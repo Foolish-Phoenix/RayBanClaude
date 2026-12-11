@@ -85,6 +85,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     var latestPhoto: (() async -> Data?)?
     /// Memory for “Remember where I parked”
     weak var memory: MemoryStore?
+    /// A tapped “Open Balaur” notification carries a link into the app (e.g. the gallery with a search)
+    var onOpenLink: ((URL) -> Void)?
 
     private let center = UNUserNotificationCenter.current()
     private let contactStore = CNContactStore()
@@ -278,6 +280,24 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         return ActionResult(ok: true, message: "\(matching.count) timer(s)/alarm(s) deleted")
     }
 
+    /// “Would you like me to open the app?” – yes: a notification that opens the app at `link` when tapped
+    /// (iOS does not let an app bring itself to the front)
+    func postOpenAppNotification(body: String, link: URL) async -> Bool {
+        let settings = await center.notificationSettings()
+        if settings.authorizationStatus == .notDetermined {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound])
+        }
+        let content = UNMutableNotificationContent()
+        content.title = "Balaur"
+        content.body = body
+        content.sound = .default
+        content.userInfo = [Self.linkKey: link.absoluteString]
+        let request = UNNotificationRequest(identifier: "raybanclaude.open.\(UUID().uuidString)", content: content, trigger: nil)
+        return (try? await center.add(request)) != nil
+    }
+
+    nonisolated static let linkKey = "raybanclaude.link"
+
     /// Delete a specific timer (tap on the timer in the app)
     func cancel(_ timer: RunningTimer) {
         center.removePendingNotificationRequests(withIdentifiers: [timer.id])
@@ -408,6 +428,16 @@ extension PhoneActionHandler: UNUserNotificationCenterDelegate {
         let id = notification.request.identifier
         Task { @MainActor in self.fire(id: id) }
         completionHandler([.banner, .sound])
+    }
+
+    /// Notification tapped: open the link it carries
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let link = (response.notification.request.content.userInfo[Self.linkKey] as? String).flatMap(URL.init(string:))
+        Task { @MainActor in
+            if let link { self.onOpenLink?(link) }
+        }
+        completionHandler()
     }
 }
 

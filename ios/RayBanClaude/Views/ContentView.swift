@@ -4,23 +4,18 @@ import AVFoundation
 struct ContentView: View {
     @ObservedObject var viewModel: SessionViewModel
     @Environment(\.scenePhase) private var scenePhase
-    @State private var showSettings = false
-    @State private var showGallery = false
+    @State private var tab: AppTab = .live
+    @State private var galleryQuery = ""
     @State private var textInput = ""
     @State private var hasRequestedPermissions = false
     @State private var showQuickActions = false
 
     var body: some View {
-        layeredContent
+        tabContent
+            .safeAreaInset(edge: .bottom, spacing: 0) { AppTabBar(selection: $tab) }
             .sheet(item: messageDraftBinding) { draft in
                 MessageComposeView(draft: draft) { viewModel.phoneActions.messageDraft = nil }
                     .ignoresSafeArea()
-            }
-            .sheet(isPresented: $showGallery) {
-                GalleryView(gallery: viewModel.gallery)
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsView(viewModel: viewModel, rayBanManager: viewModel.rayBanManager, modeManager: viewModel.modeManager)
             }
             .alert("Pair with PC?", isPresented: pairingBinding) {
                 Button("Pair") { viewModel.confirmPairing() }
@@ -33,15 +28,37 @@ struct ContentView: View {
             .onAppear {
                 // Default: the iPhone may lock – the app keeps listening through the glasses (pocket mode)
                 UIApplication.shared.isIdleTimerDisabled = viewModel.config.keepScreenOn
-                if DemoMode.showSettings { showSettings = true }
+                if DemoMode.showSettings { tab = .settings }
             }
             .onChange(of: viewModel.config.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
             .onChange(of: scenePhase) { _, phase in viewModel.scenePhaseChanged(phase) }
+            // "Show me photos of …" (voice or the notification): open the gallery with that search
+            .onChange(of: viewModel.galleryRequest) { _, request in
+                guard let request else { return }
+                galleryQuery = request.query
+                tab = .gallery
+                viewModel.galleryRequest = nil
+            }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
             .task { await requestPermissionsAndConnect() }
     }
 
     // MARK: - Layout
+
+    @ViewBuilder
+    private var tabContent: some View {
+        switch tab {
+        case .live:
+            layeredContent
+        case .gallery:
+            GalleryView(gallery: viewModel.gallery, viewModel: viewModel, query: $galleryQuery)
+        case .memory:
+            MemoryTab(viewModel: viewModel)
+        case .settings:
+            SettingsView(viewModel: viewModel, rayBanManager: viewModel.rayBanManager, modeManager: viewModel.modeManager,
+                         embedded: true)
+        }
+    }
 
     private var layeredContent: some View {
         ZStack {
@@ -103,7 +120,9 @@ struct ContentView: View {
     private var cardsSection: some View {
         VStack(spacing: 0) {
             if !viewModel.transcript.isEmpty {
-                TranscriptView(messages: viewModel.transcript, fileRequest: viewModel.bridge.fileRequest)
+                TranscriptView(messages: viewModel.transcript, fileRequest: viewModel.bridge.fileRequest) { action in
+                    Task { await viewModel.runAction(action) }
+                }
                     .frame(maxHeight: 300)
                     .padding(.horizontal, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -111,8 +130,36 @@ struct ContentView: View {
             if !viewModel.currentTranscription.isEmpty {
                 liveTranscriptionBanner.padding(.horizontal, 16).padding(.top, 8)
             }
+            modeCards
             promptCards
             bannerStack
+        }
+    }
+
+    /// Guide, pinned photo, watch and translator – what is running right now
+    private var modeCards: some View {
+        VStack(spacing: 0) {
+            if let guide = viewModel.guide {
+                GuideCard(guide: guide) { viewModel.guideCommand($0) }
+                    .padding(.horizontal, 16).padding(.top, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let pinned = viewModel.gallery.pinned {
+                PinnedPhotoCard(photo: pinned,
+                                onCompare: { Task { await viewModel.compareNow() } },
+                                onUnpin: { viewModel.gallery.unpinAll() })
+                    .padding(.horizontal, 16).padding(.top, 8)
+            }
+            if let target = viewModel.watchTarget {
+                RunningModeBanner(icon: "eye", color: .hudGold, title: "Watching: \(target)",
+                                  detail: viewModel.watchStatus, stopLabel: "Stop") { viewModel.stopWatch() }
+                    .padding(.horizontal, 16).padding(.top, 8)
+            }
+            if let language = viewModel.translatorLanguage {
+                RunningModeBanner(icon: "character.bubble", color: .hudMagenta, title: "Translator · \(language)",
+                                  detail: "Tap the mic for each sentence", stopLabel: "Stop") { viewModel.stopTranslator() }
+                    .padding(.horizontal, 16).padding(.top, 8)
+            }
         }
     }
 
@@ -313,31 +360,9 @@ struct ContentView: View {
 
             Spacer(minLength: 0)
 
-            Button {
-                haptic(.light)
-                showGallery = true
-            } label: {
-                Image(systemName: "photo.on.rectangle")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.hudCyan)
-                    .hudGlow(radius: 4)
-                    .frame(width: 36, height: 36)
-                    .hudPanel(border: .hudLineStrong)
-            }
-            .accessibilityLabel("Glasses photos")
+            MicRouteBadge(glassesOn: viewModel.glassesPresent, listening: viewModel.state == .listening || viewModel.state == .standby)
 
-            Button {
-                haptic(.light)
-                showSettings = true
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.hudCyan)
-                    .hudGlow(radius: 4)
-                    .frame(width: 36, height: 36)
-                    .hudPanel(border: .hudLineStrong)
-            }
-            .accessibilityLabel("Settings")
+            HeadPicker(chosen: $viewModel.chosenHead, names: viewModel.bridge.headNames)
         }
         .foregroundStyle(Color.hudInk)
     }
@@ -396,6 +421,7 @@ struct ContentView: View {
         guard viewModel.state == .idle, viewModel.config.wakeWordEnabled else { return nil }
         if viewModel.wakeWordPause.isPaused { return ("Paused", "mic.slash") }
         if viewModel.micYielded { return ("Mic in use", "mic.slash") }
+        if viewModel.lowBatteryMode { return ("Low battery – tap the mic", "battery.25") }
         if !viewModel.glassesPresent { return ("Glasses off – tap the mic", "eyeglasses") }
         return nil
     }

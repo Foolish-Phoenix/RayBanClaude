@@ -3,13 +3,15 @@ import SwiftUI
 struct TranscriptView: View {
     let messages: [TranscriptMessage]
     let fileRequest: @MainActor (String) -> URLRequest?
+    /// A one-tap button under an answer was tapped
+    var onAction: (ReplyAction) -> Void = { _ in }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 8) {
                     ForEach(messages) { message in
-                        MessageBubble(message: message, fileRequest: fileRequest).id(message.id)
+                        MessageBubble(message: message, fileRequest: fileRequest, onAction: onAction).id(message.id)
                     }
                 }
                 .padding(.vertical, 12)
@@ -31,6 +33,7 @@ struct TranscriptView: View {
 struct MessageBubble: View {
     let message: TranscriptMessage
     let fileRequest: @MainActor (String) -> URLRequest?
+    var onAction: (ReplyAction) -> Void = { _ in }
 
     var body: some View {
         switch message.role {
@@ -82,6 +85,10 @@ struct MessageBubble: View {
 
                 ForEach(message.attachments) { attachment in
                     AttachmentView(attachment: attachment, request: fileRequest(attachment.path))
+                }
+
+                if !message.actions.isEmpty {
+                    ReplyActionButtons(actions: message.actions, onTap: onAction)
                 }
 
                 if !message.toolCalls.isEmpty {

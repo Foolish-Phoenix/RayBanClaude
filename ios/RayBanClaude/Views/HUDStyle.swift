@@ -15,33 +15,36 @@ extension Color {
         )
     }
 
-    /// Night blue – base of all surfaces
-    static let hudBackground = Color(rgb: 0x02080F)
+    // Balaur 3.1 palette (the green design preview): near-black green surfaces, mint accent.
+    // The names stay from the Jarvis look so every view picks the new colors up.
+
+    /// Near-black green – base of all surfaces
+    static let hudBackground = Color(rgb: 0x0B0F0E)
     /// Slightly lighter base, e.g. for fields
-    static let hudSurface = Color(rgb: 0x061522)
-    /// Semi-transparent panel over camera image and grid
-    static let hudPanel = Color(rgb: 0x081E2E, opacity: 0.78)
-    /// Glowing cyan – primary color
-    static let hudCyan = Color(rgb: 0x49E2FF)
-    /// Gold – secondary color (user, timer, follow-up questions)
-    static let hudGold = Color(rgb: 0xFFB648)
-    /// Bella, the whimsical head
-    static let hudMagenta = Color(rgb: 0xFF5FD2)
+    static let hudSurface = Color(rgb: 0x101614)
+    /// Panel over camera image and grid
+    static let hudPanel = Color(rgb: 0x101614, opacity: 0.86)
+    /// Mint green – primary color (and Sage, the calm head)
+    static let hudCyan = Color(rgb: 0x34D399)
+    /// Gold – secondary color (user, timer, follow-up questions) and Atlas
+    static let hudGold = Color(rgb: 0xF5B83D)
+    /// Bella, the whimsical head (violet)
+    static let hudMagenta = Color(rgb: 0xC084FC)
     /// Hairlines
-    static let hudLine = Color(rgb: 0x133447)
-    static let hudLineStrong = Color(rgb: 0x1F5A73)
+    static let hudLine = Color(rgb: 0x1C2622)
+    static let hudLineStrong = Color(rgb: 0x23302B)
     /// Text
-    static let hudInk = Color(rgb: 0xDFF7FF)
-    static let hudMuted = Color(rgb: 0x86A9BB)
+    static let hudInk = Color(rgb: 0xE8F2EE)
+    static let hudMuted = Color(rgb: 0x8A9C95)
     /// Status colors
-    static let hudOK = Color(rgb: 0x4DFFB0)
-    static let hudWarn = Color(rgb: 0xFFD166)
-    static let hudBad = Color(rgb: 0xFF5D73)
-    /// Glow, rings and grid (cyan with low opacity)
-    static let hudGlow = Color(rgb: 0x49E2FF, opacity: 0.35)
-    static let hudRing = Color(rgb: 0x49E2FF, opacity: 0.26)
-    static let hudRingStrong = Color(rgb: 0x49E2FF, opacity: 0.62)
-    static let hudGrid = Color(rgb: 0x49E2FF, opacity: 0.05)
+    static let hudOK = Color(rgb: 0x10B981)
+    static let hudWarn = Color(rgb: 0xF5B83D)
+    static let hudBad = Color(rgb: 0xF87171)
+    /// Glow, rings and grid (green with low opacity)
+    static let hudGlow = Color(rgb: 0x34D399, opacity: 0.30)
+    static let hudRing = Color(rgb: 0x34D399, opacity: 0.22)
+    static let hudRingStrong = Color(rgb: 0x34D399, opacity: 0.55)
+    static let hudGrid = Color(rgb: 0x34D399, opacity: 0.03)
     /// Center of the mocked-up camera image in demo mode (like the viewfinder on the project page)
     static let hudViewfinder = Color(rgb: 0x1A2129)
 }
@@ -58,9 +61,9 @@ extension Font {
     }
 }
 
-/// Small corner radius instead of round cards
+/// Soft rounded cards (Balaur 3.1)
 enum HUDMetrics {
-    static let radius: CGFloat = 3
+    static let radius: CGFloat = 14
     static let hairline: CGFloat = 1
 }
 
