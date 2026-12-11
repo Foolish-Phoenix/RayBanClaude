@@ -136,7 +136,7 @@ jobs:
           gh release upload "$TAG" source.json --repo "$repo" --clobber
           # Keep only the newest app file
           gh release view "$TAG" --repo "$repo" --json assets --jq '.assets[].name' \
-            | grep -E '^Hecate-.*\.ipa$' | grep -vxF "$ASSET" \
+            | { grep -E '^Hecate-.*\.ipa$' || true; } | { grep -vxF "$ASSET" || true; } \
             | xargs -r -I{} gh release delete-asset "$TAG" {} --repo "$repo" --yes
           echo "Feed: https://github.com/$repo/releases/download/$TAG/source.json"
 
