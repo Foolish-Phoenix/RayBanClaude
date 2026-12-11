@@ -396,6 +396,7 @@ struct ContentView: View {
         guard viewModel.state == .idle, viewModel.config.wakeWordEnabled else { return nil }
         if viewModel.wakeWordPause.isPaused { return ("Paused", "mic.slash") }
         if viewModel.micYielded { return ("Mic in use", "mic.slash") }
+        if !viewModel.glassesPresent { return ("Glasses off – tap the mic", "eyeglasses") }
         return nil
     }
 

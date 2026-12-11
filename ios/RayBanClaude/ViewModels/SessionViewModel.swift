@@ -72,6 +72,10 @@ final class SessionViewModel: ObservableObject {
     /// "Pause wake word" (in the app and via Shortcuts)
     let wakeWordPause = WakeWordPause.shared
 
+    /// Glasses on (connected, hinges not folded). Without them the wake word is off, so the app never takes
+    /// the audio from AirPods, music or podcasts; the mic button still works.
+    @Published private(set) var glassesPresent = false
+
     /// Another app, a call or iOS has the microphone – the wake word waits and takes it back once it is free
     @Published private(set) var micYielded = false
     private var micResumeTask: Task<Void, Never>?
@@ -210,6 +214,18 @@ final class SessionViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        // Glasses put on / taken off or folded → wake word on / off
+        rayBanManager.$hingesOpen
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshGlassesPresence() }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: .audioDevicesChanged)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshGlassesPresence() }
+            .store(in: &cancellables)
+        refreshGlassesPresence()
+
         // Touchpad and capture button of the glasses (like Meta AI)
         rayBanManager.onGesture = { [weak self] gesture in self?.handleGlassesGesture(gesture) }
 
@@ -293,7 +309,8 @@ final class SessionViewModel: ObservableObject {
     private func setupBridgeCallbacks() {
         bridge.onConnected = { [weak self] in
             guard let self else { return }
-            try? AudioSessionManager.shared.configureForVoiceChat()
+            // Only with the glasses on: otherwise activating the session would pause the user's music
+            if self.glassesPresent { try? AudioSessionManager.shared.configureForVoiceChat() }
             self.syncMemory() // Claude on the PC gets the memory list with the first message
             if !self.activeSource.isRunning { self.startActiveFrameSource() }
             self.goIdle()
@@ -416,8 +433,17 @@ final class SessionViewModel: ObservableObject {
     /// Should the app listen for "Hey Balaur" right now? Not while paused, while another app has the
     /// microphone, or in the background when "Release mic when app is in background" is on.
     var wakeWordActive: Bool {
-        config.wakeWordEnabled && !wakeWordPause.isPaused && !micYielded
+        config.wakeWordEnabled && glassesPresent && !wakeWordPause.isPaused && !micYielded
             && !(isInBackground && !config.listenWhenLocked)
+    }
+
+    /// Glasses connected over Bluetooth and not folded up (in the case the hinges report closed).
+    private func refreshGlassesPresence() {
+        let present = AudioSessionManager.shared.isGlassesAvailable && rayBanManager.hingesOpen != false
+        guard present != glassesPresent else { return }
+        glassesPresent = present
+        print("[Audio] Glasses \(present ? "on – wake word on" : "away – wake word off, audio left alone")")
+        if state == .idle || state == .standby { goIdle() }
     }
 
     private func updateWakeWordGate() {
@@ -433,7 +459,8 @@ final class SessionViewModel: ObservableObject {
         } else {
             // Without the wake word nobody needs the microphone. Paused, lent to another app or released for
             // the background: also let go of the audio session so dictation and other apps can record.
-            let freeForOthers = config.wakeWordEnabled && (wakeWordPause.isPaused || micYielded || isInBackground)
+            let freeForOthers = !glassesPresent
+                || (config.wakeWordEnabled && (wakeWordPause.isPaused || micYielded || isInBackground))
             speechManager.releaseMicrophone(deactivateSession: freeForOthers)
         }
         state = isProcessing ? .thinking : restingState
