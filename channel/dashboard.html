@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hecate – Dashboard</title>
+<title>Balaur – Dashboard</title>
 <link rel="stylesheet" href="/dashboard.css">
 <script src="/dashboard.js" defer></script>
 </head>
@@ -11,7 +11,7 @@
 <main class="wrap">
   <header class="top">
     <div>
-      <h1>Hecate</h1>
+      <h1>Balaur</h1>
       <p class="sub">Claude sees what you see – Ray-Ban Meta Gen 2 &amp; iPhone</p>
     </div>
     <div class="badges">
@@ -32,7 +32,7 @@
         <ol class="steps">
           <li>Put your iPhone on the <b>same Wi-Fi</b> as this PC.</li>
           <li>Point the regular <b>Camera app</b> at the QR code.</li>
-          <li>Tap “Open in Hecate” and confirm – done.</li>
+          <li>Tap “Open in Balaur” and confirm – done.</li>
         </ol>
         <label class="field">Network address of this PC
           <select id="ip-select"></select>
@@ -57,7 +57,7 @@
 
   <section class="card">
     <h2>2 · Start Claude</h2>
-    <p>Run this in the Hecate project folder (<code>RayBanClaude</code>) (or just double-click <code>start.cmd</code>):</p>
+    <p>Run this in the Balaur project folder (<code>RayBanClaude</code>) (or just double-click <code>start.cmd</code>):</p>
     <div class="cmd"><code id="cmd-start">claude --dangerously-load-development-channels server:raybanclaude</code><button class="btn" data-copy="cmd-start">Copy</button></div>
     <p class="hint">Free with your Claude subscription (Pro/Max) – no API costs. You can approve tool permissions directly on your phone.</p>
   </section>
@@ -103,7 +103,7 @@
       <div class="row">
         <input id="openai-url" class="input" type="url" autocomplete="off" placeholder="http://localhost:8880/v1/audio/speech" aria-label="TTS server URL">
       </div>
-      <p class="hint">Each of Hecate's heads speaks with its own voice. Speed: 0.5–2.</p>
+      <p class="hint">Each of Balaur's heads speaks with its own voice. Speed: 0.5–2.</p>
       <div class="row">
         <span class="head-name">Atlas</span>
         <input id="head-atlas-voice" class="input" autocomplete="off" placeholder="bm_george" aria-label="Atlas voice">
@@ -152,12 +152,12 @@
       <li><b>“Unauthorized”?</b> Scan the QR code again – the token has to match.</li>
       <li><b>No answer from Claude?</b> Claude Code has to be running with the command above; check <code>/mcp</code> in Claude.</li>
       <li><b>Glasses not streaming?</b> Meta AI app → glasses → turn on developer mode, unfold the temples, restart the glasses.</li>
-      <li><b>Port in use?</b> End the other Claude session running Hecate or set <code>RAYBANCLAUDE_PORT</code>.</li>
+      <li><b>Port in use?</b> End the other Claude session running Balaur or set <code>RAYBANCLAUDE_PORT</code>.</li>
     </ul>
   </section>
 
   <footer class="foot">
-    Hecate <span id="version"></span> · Open source (MIT) · Fork of visionclaude<br>
+    Balaur <span id="version"></span> · Open source (MIT) · Fork of visionclaude<br>
     Unofficial project – not affiliated with Meta, Ray-Ban/EssilorLuxottica or Anthropic.
   </footer>
 </main>

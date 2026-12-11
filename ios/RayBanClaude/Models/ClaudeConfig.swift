@@ -36,7 +36,7 @@ struct ClaudeConfig: Codable, Equatable {
     var speechLanguage: String = ClaudeConfig.defaultLanguage
     /// Automatically listen again after Claude's reply (hands-free with the glasses)
     var autoListen: Bool = true
-    /// Wake word "Hey Hecate" – the app waits hands-free for you
+    /// Wake word "Hey Balaur" – the app waits hands-free for you
     var wakeWordEnabled: Bool = true
     /// No PC: model for the direct Claude API
     var directModel: String = DirectClaudeClient.defaultModel
@@ -46,14 +46,14 @@ struct ClaudeConfig: Codable, Equatable {
     var webSearchEnabled: Bool = true
     /// Memory: Claude remembers what you tell it about yourself (stored only on this iPhone)
     var memoryEnabled: Bool = true
-    /// Pocket mode: listen for "Hey Hecate" even when the iPhone is locked (like Meta AI)
+    /// Pocket mode: listen for "Hey Balaur" even when the iPhone is locked (like Meta AI)
     var listenWhenLocked: Bool = true
     /// Don't auto-lock the display while the app is open (uses more battery)
     var keepScreenOn: Bool = false
     /// Glasses gestures: double tap = listen, capture button = "What do you see?" (keeps the session open).
     /// Off by default – experimental until tested on real glasses.
     var glassesGestures: Bool = false
-    /// Say "stop" (or "Hey Hecate …") while an answer is being read out → it stops at once
+    /// Say "stop" (or "Hey Balaur …") while an answer is being read out → it stops at once
     var stopByVoice: Bool = true
     /// A single tap on the glasses (the tap that pauses music) stops an answer
     var stopByGlassesTap: Bool = true

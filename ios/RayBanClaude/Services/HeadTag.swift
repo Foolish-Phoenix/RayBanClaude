@@ -40,7 +40,7 @@ enum HeadTag {
             ("[atlas] Knead it.", .atlas, "Knead it."),
             ("[ Bella ]Once", .bella, "Once"),
             ("Hello", .sage, "Hello"),
-            ("[hecate] Hi", .sage, "[hecate] Hi"),
+            ("[balaur] Hi", .sage, "[balaur] Hi"),
             ("[sage] Setting it. [sage] Timer is running.", .sage, "Setting it. Timer is running."),
         ]
         for (input, head, text) in cases {

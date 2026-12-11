@@ -120,7 +120,7 @@ jobs:
         run: |
           set -euo pipefail
           build=$(python3 -c "import plistlib,zipfile,sys;z=zipfile.ZipFile('RayBanClaude.ipa');n=[x for x in z.namelist() if x.endswith('.app/Info.plist') and x.count('/')==2][0];i=plistlib.loads(z.read(n));print(i['CFBundleShortVersionString']+'-'+i['CFBundleVersion'])")
-          asset="Hecate-$build.ipa"
+          asset="Balaur-$build.ipa"
           cp RayBanClaude.ipa "$asset"
           echo "ASSET=$asset" >> "$GITHUB_ENV"
           python3 -I .github/scripts/altstore_source.py "$asset" "$GITHUB_REPOSITORY" "$TAG" "$asset" "$HEAD_SHA" source.json
@@ -129,17 +129,17 @@ jobs:
           set -euo pipefail
           repo="$GITHUB_REPOSITORY"
           if ! gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$repo" --prerelease --target "$HEAD_SHA" --title "Hecate for AltStore" \
+            gh release create "$TAG" --repo "$repo" --prerelease --target "$HEAD_SHA" --title "Balaur for AltStore" \
               --notes "In AltStore: Sources → + → https://github.com/$repo/releases/download/$TAG/source.json"
           fi
           gh release upload "$TAG" "$ASSET" --repo "$repo" --clobber
           gh release upload "$TAG" source.json --repo "$repo" --clobber
           # Same app under a name that never changes – a fixed download link for Sideloadly/iLoader
-          cp "$ASSET" Hecate-latest.ipa
-          gh release upload "$TAG" Hecate-latest.ipa --repo "$repo" --clobber
-          # Keep only the newest numbered app file (Hecate-latest.ipa stays)
+          cp "$ASSET" Balaur-latest.ipa
+          gh release upload "$TAG" Balaur-latest.ipa --repo "$repo" --clobber
+          # Keep only the newest numbered app file (Balaur-latest.ipa stays; files from the Hecate days go)
           gh release view "$TAG" --repo "$repo" --json assets --jq '.assets[].name' \
-            | { grep -E '^Hecate-[0-9].*\.ipa$' || true; } | { grep -vxF "$ASSET" || true; } \
+            | { grep -E '^(Balaur-[0-9].*|Hecate-.*)\.ipa$' || true; } | { grep -vxF "$ASSET" || true; } \
             | xargs -r -I{} gh release delete-asset "$TAG" {} --repo "$repo" --yes
           echo "Feed: https://github.com/$repo/releases/download/$TAG/source.json"
 

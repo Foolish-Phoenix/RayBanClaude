@@ -34,7 +34,7 @@ final class RemoteStopControl {
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: "Answer",
-            MPMediaItemPropertyArtist: "Hecate",
+            MPMediaItemPropertyArtist: "Balaur",
             MPNowPlayingInfoPropertyPlaybackRate: 1.0,
         ]
     }

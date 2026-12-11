@@ -105,7 +105,7 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
 
 // MARK: - Speech input and output
 
-/// Listening mode: standby (waits for “Hey Hecate” or a head’s name), command (records the sentence) or
+/// Listening mode: standby (waits for “Hey Balaur” or a head’s name), command (records the sentence) or
 /// bargeIn (an answer is playing – listens only for "stop" or the wake word).
 enum ListenMode: Equatable {
     case standby
@@ -123,7 +123,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Recognized command after a speech pause
     var onSpeechPause: ((String) -> Void)?
-    /// Wake word recognized – the command is now being recorded. The head the user named, or nil for "Hey Hecate".
+    /// Wake word recognized – the command is now being recorded. The head the user named, or nil for "Hey Balaur".
     var onWakeWord: ((Head?) -> Void)?
     /// Speech output finished naturally (not on cancellation)
     var onSpeechFinished: (() -> Void)?
@@ -133,7 +133,7 @@ final class SpeechManager: NSObject, ObservableObject {
     var onListeningStopped: ((String?) -> Void)?
     /// Another app (or a call, or iOS) is using the microphone – standby gave it up and does NOT retry by itself
     var onMicrophoneBusy: (() -> Void)?
-    /// The user stopped the answer by voice ("stop", or "Hey Hecate, stop")
+    /// The user stopped the answer by voice ("stop", or "Hey Balaur, stop")
     var onSpeechInterrupted: (() -> Void)?
 
     /// Setting "Say stop to interrupt an answer" – listens during answers (only while the wake word is active)
@@ -399,7 +399,7 @@ final class SpeechManager: NSObject, ObservableObject {
             guard let wake = WakeWord.command(in: text) else { return }
             acceptWakeWord(wake)
         case .bargeIn:
-            // An answer is playing: "Hey Hecate …" interrupts and starts a new question, "stop" just stops
+            // An answer is playing: "Hey Balaur …" interrupts and starts a new question, "stop" just stops
             if let wake = WakeWord.command(in: text) {
                 haltPlayback()
                 acceptWakeWord(wake)
@@ -492,7 +492,7 @@ final class SpeechManager: NSObject, ObservableObject {
         guard !text.isEmpty else { return }
         pauseHandled = true
         stopListening()
-        // "Hey Hecate, stop" is not a question for Claude
+        // "Hey Balaur, stop" is not a question for Claude
         if StopPhrase.isStop(text) {
             onSpeechInterrupted?()
             return
@@ -615,7 +615,7 @@ final class SpeechManager: NSObject, ObservableObject {
         RemoteStopControl.shared.activate()
     }
 
-    /// Stop the sound only – listening (e.g. the command after "Hey Hecate") continues
+    /// Stop the sound only – listening (e.g. the command after "Hey Balaur") continues
     private func haltPlayback() {
         AudioDataPlayer.shared.stop()
         partPlaying = false
@@ -631,7 +631,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Listen for "stop" while the answer plays – only with the wake word active (paused or lent mic: no)
     private func startBargeIn() {
-        // Standby (waiting for "Hey Hecate" while Claude thinks) is replaced; a command being spoken is not
+        // Standby (waiting for "Hey Balaur" while Claude thinks) is replaced; a command being spoken is not
         guard stopByVoiceEnabled, wakeWordEnabled, isSpeaking, listenMode != .command else { return }
         do {
             try startListening(mode: .bargeIn)

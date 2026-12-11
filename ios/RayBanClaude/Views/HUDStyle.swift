@@ -232,7 +232,7 @@ struct HUDButtonStyle: ButtonStyle {
 
 // MARK: - Reactor rings
 
-/// Slowly rotating rings around the microphone button while the app waits for "Hey Hecate".
+/// Slowly rotating rings around the microphone button while the app waits for "Hey Balaur".
 /// With "Reduce Motion" enabled, the rings stand still.
 struct ReactorRings: View {
     let diameter: CGFloat

@@ -16,7 +16,7 @@ struct MemoryView: View {
                 Section {
                     Toggle("Claude remembers things about you", isOn: $enabled)
                 } footer: {
-                    Text("Say something like \"Hey Hecate, remember that my daughter's name is Mia\" – or Claude will note on its own what is important long-term. \"Forget about …\" removes it again. The list is stored only on this iPhone and is sent to Claude at the start of every conversation.")
+                    Text("Say something like \"Hey Balaur, remember that my daughter's name is Mia\" – or Claude will note on its own what is important long-term. \"Forget about …\" removes it again. The list is stored only on this iPhone and is sent to Claude at the start of every conversation.")
                 }
 
                 if enabled {
@@ -115,7 +115,7 @@ struct MemoryImportView: View {
                 } header: {
                     HUDLabel("How it works")
                 } footer: {
-                    Text("Even easier on the PC: the Claude desktop app is linked with Hecate. Just say \"Transfer what you know about me to the glasses\" there – Claude writes it straight here.")
+                    Text("Even easier on the PC: the Claude desktop app is linked with Balaur. Just say \"Transfer what you know about me to the glasses\" there – Claude writes it straight here.")
                 }
                 .hudSection()
 

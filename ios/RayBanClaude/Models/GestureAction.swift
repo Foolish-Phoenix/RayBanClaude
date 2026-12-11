@@ -2,7 +2,7 @@ import Foundation
 
 /// What a glasses gesture (double tap, capture button) does – chosen in Settings → Ray-Ban Meta.
 enum GestureAction: String, Codable, CaseIterable, Identifiable {
-    /// Listen for a question right away, no "Hey Hecate"
+    /// Listen for a question right away, no "Hey Balaur"
     case listen
     /// Photo, and Claude says what it sees
     case describe

@@ -16,7 +16,7 @@ struct GalleryView: View {
             Group {
                 if gallery.photos.isEmpty {
                     ContentUnavailableView("No glasses photos yet", systemImage: "photo.on.rectangle",
-                                           description: Text("Every photo the glasses take for Hecate shows up here."))
+                                           description: Text("Every photo the glasses take for Balaur shows up here."))
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 4) {

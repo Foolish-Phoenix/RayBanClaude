@@ -1,4 +1,4 @@
-"""Writes an AltStore source (source.json) for a freshly built Hecate .ipa.
+"""Writes an AltStore source (source.json) for a freshly built Balaur .ipa.
 
 Usage: altstore_source.py IPA REPO TAG ASSET_NAME ICON_SHA OUT
   IPA         path to the built .ipa
@@ -39,15 +39,15 @@ def main():
     version = info["CFBundleShortVersionString"]
     build = info["CFBundleVersion"]
     source = {
-        "name": "Hecate",
+        "name": "Balaur",
         "identifier": f"com.github.{owner.lower()}.hecate",
         "sourceURL": f"{base}/source.json",
         "apps": [{
-            "name": info.get("CFBundleDisplayName", "Hecate"),
+            "name": info.get("CFBundleDisplayName", "Balaur"),
             "bundleIdentifier": info["CFBundleIdentifier"],
             "developerName": owner,
             "subtitle": "Claude on your Ray-Ban Meta glasses",
-            "localizedDescription": "Hecate turns Ray-Ban Meta glasses and the iPhone into Claude's eyes and ears.",
+            "localizedDescription": "Balaur turns Ray-Ban Meta glasses and the iPhone into Claude's eyes and ears.",
             "iconURL": f"https://raw.githubusercontent.com/{repo}/{icon_sha}/ios/RayBanClaude/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
             "tintColor": "22D3EE",
             "versions": [{

@@ -7,7 +7,7 @@ import MWDATCore
 enum SessionState: String {
     case disconnected = "Disconnected"
     case idle = "Ready"
-    case standby = "Say \"Hey Hecate\""
+    case standby = "Say \"Hey Balaur\""
     case listening = "Listening"
     case thinking = "Thinking"
     case speaking = "Speaking"
@@ -85,7 +85,7 @@ final class SessionViewModel: ObservableObject {
     /// The head speaking right now, or the one the user called by name ("Hey Atlas") – shown on the status chip
     @Published private(set) var activeHead: Head?
     /// A head named in the wake word: it answers this exchange, follow-ups included.
-    /// Cleared by "Hey Hecate", the mic button, a glasses gesture or when the exchange ends.
+    /// Cleared by "Hey Balaur", the mic button, a glasses gesture or when the exchange ends.
     private(set) var forcedHead: Head?
     /// Reply whose voice arrives in two parts; the second part is only played for it
     private var splitReplyId: String?
@@ -108,7 +108,7 @@ final class SessionViewModel: ObservableObject {
     private let replyTimeout: UInt64 = 180_000_000_000
     /// After a reply, wait this long for a follow-up, then go back to the wake word
     private let followUpTimeout: TimeInterval = 8
-    /// After the double tap, wait this long for the question (as after "Hey Hecate")
+    /// After the double tap, wait this long for the question (as after "Hey Balaur")
     private let gestureListenTimeout: TimeInterval = 7
     /// Question for the capture button – `VisionIntent` recognizes from it that a photo is needed
 
@@ -341,7 +341,7 @@ final class SessionViewModel: ObservableObject {
         }
         speechManager.onWakeWord = { [weak self] head in
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            // "Hey Atlas" forces Atlas; "Hey Hecate" lets Claude pick again
+            // "Hey Atlas" forces Atlas; "Hey Balaur" lets Claude pick again
             self?.forcedHead = head
             self?.activeHead = head
             self?.state = .listening
@@ -407,13 +407,13 @@ final class SessionViewModel: ObservableObject {
     /// Can a question be asked right now (PC or direct)?
     var canTalk: Bool { route != .none }
 
-    /// Resting state without active recording: with wake word "Say Hey Hecate", otherwise "Ready"
+    /// Resting state without active recording: with wake word "Say Hey Balaur", otherwise "Ready"
     private var restingState: SessionState {
         guard canTalk else { return .disconnected }
         return wakeWordActive ? .standby : .idle
     }
 
-    /// Should the app listen for "Hey Hecate" right now? Not while paused, while another app has the
+    /// Should the app listen for "Hey Balaur" right now? Not while paused, while another app has the
     /// microphone, or in the background when "Release mic when app is in background" is on.
     var wakeWordActive: Bool {
         config.wakeWordEnabled && !wakeWordPause.isPaused && !micYielded
@@ -424,7 +424,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.wakeWordEnabled = wakeWordActive
     }
 
-    /// Back to the resting state – with the wake word, the app listens for "Hey Hecate" again.
+    /// Back to the resting state – with the wake word, the app listens for "Hey Balaur" again.
     func goIdle() {
         updateWakeWordGate()
         guard !speechManager.isSpeaking else { return }
@@ -728,7 +728,7 @@ final class SessionViewModel: ObservableObject {
             return
         }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        endExchange() // like "Hey Hecate": Claude picks the head
+        endExchange() // like "Hey Balaur": Claude picks the head
         switch gesture {
         case .listen:
             perform(config.doubleTapAction)
@@ -810,7 +810,7 @@ final class SessionViewModel: ObservableObject {
         isProcessing = true
         processingRoute = currentRoute
         errorMessage = nil
-        goIdle() // while Claude is thinking, the app keeps responding to "Hey Hecate"
+        goIdle() // while Claude is thinking, the app keeps responding to "Hey Balaur"
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
         let image = VisionIntent.needsImage(text) ? await photoForQuestion() : nil
 

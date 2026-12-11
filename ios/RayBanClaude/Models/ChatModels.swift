@@ -79,7 +79,7 @@ struct TranscriptMessage: Identifiable, Equatable {
     let toolCalls: [String]
     let attachments: [Attachment]
     var delivered: Bool
-    /// Which of Hecate's heads spoke (assistant messages only)
+    /// Which of Balaur's heads spoke (assistant messages only)
     var head: Head?
 
     enum Role {

@@ -1,4 +1,4 @@
-// Hecate – dashboard (runs on http://localhost only, see server.ts)
+// Balaur – dashboard (runs on http://localhost only, see server.ts)
 'use strict'
 
 const REFRESH_MS = 3000
@@ -219,7 +219,7 @@ async function init() {
     const status = $('im-status')
     try {
       const { link } = await api('/api/pair-link?host=' + encodeURIComponent(state.host))
-      const message = 'Pair Hecate:\n' + link
+      const message = 'Pair Balaur:\n' + link
       await api('/api/send-imessage', { method: 'POST', body: JSON.stringify({ recipient: $('im-recipient').value, message }) })
       setStatus(status, 'Sent ✓ – tap the link on the iPhone', 'ok')
     } catch (e) { setStatus(status, e.message, 'bad') }
