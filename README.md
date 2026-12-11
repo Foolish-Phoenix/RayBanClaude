@@ -148,7 +148,7 @@ conversation instead of resuming the last one, use `start.cmd -Neu` (`./start.sh
 </p>
 
 **Speed:** `start.sh`/`start.cmd` run Claude with a fast model at low effort (`sonnet`, `low`) so spoken answers come
-quickly. Want deeper answers? Set `RAYBANCLAUDE_MODEL=opus` and/or `RAYBANCLAUDE_EFFORT=high` before starting.
+quickly. Want deeper answers? Set `RAYBANCLAUDE_MODEL=opus` and/or `RAYBANCLAUDE_EFFORT=high` before starting. Thinking is off too (it was the slow part); `RAYBANCLAUDE_THINKING=on` turns it back on.
 
 ## 🔄 Updates without your PC
 

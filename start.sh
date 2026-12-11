@@ -34,7 +34,9 @@ model="${RAYBANCLAUDE_MODEL-sonnet}"
 effort="${RAYBANCLAUDE_EFFORT-low}"
 [[ -n "$model" ]] && speed+=(--model "$model")
 [[ -n "$effort" ]] && speed+=(--effort "$effort")
-echo "  Model: ${model:-default} · effort: ${effort:-default}"
+# Thinking is what made answers slow: off unless RAYBANCLAUDE_THINKING=on.
+[[ "${RAYBANCLAUDE_THINKING-off}" != on ]] && speed+=(--settings "$(dirname "$0")/no-thinking.json")
+echo "  Model: ${model:-default} · effort: ${effort:-default} · thinking: ${RAYBANCLAUDE_THINKING-off}"
 exec claude "${resume[@]}" "${speed[@]}" --dangerously-load-development-channels server:raybanclaude \
   --allowedTools "mcp__raybanclaude__reply" "mcp__raybanclaude__edit_message" "mcp__raybanclaude__request_photo" \
                  "mcp__raybanclaude__phone_action" "mcp__raybanclaude__remember" "mcp__raybanclaude__forget"

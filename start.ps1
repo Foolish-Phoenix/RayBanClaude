@@ -55,7 +55,10 @@ $model = if ($null -ne $env:RAYBANCLAUDE_MODEL) { $env:RAYBANCLAUDE_MODEL } else
 $effort = if ($null -ne $env:RAYBANCLAUDE_EFFORT) { $env:RAYBANCLAUDE_EFFORT } else { 'low' }
 if ($model -and $model -ne 'none') { $speed += @('--model', $model) }
 if ($effort -and $effort -ne 'none') { $speed += @('--effort', $effort) }
-Write-Host "  Model: $model · effort: $effort" -ForegroundColor Gray
+# Thinking is what made answers slow: off unless RAYBANCLAUDE_THINKING=on.
+$thinking = if ($env:RAYBANCLAUDE_THINKING -eq 'on') { 'on' } else { 'off' }
+if ($thinking -ne 'on') { $speed += @('--settings', (Join-Path $PSScriptRoot 'no-thinking.json')) }
+Write-Host "  Model: $model · effort: $effort · thinking: $thinking" -ForegroundColor Gray
 claude @resume @speed --dangerously-load-development-channels server:raybanclaude `
     --allowedTools "mcp__raybanclaude__reply" "mcp__raybanclaude__edit_message" "mcp__raybanclaude__request_photo" `
     "mcp__raybanclaude__phone_action" "mcp__raybanclaude__remember" "mcp__raybanclaude__forget"
