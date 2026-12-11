@@ -127,3 +127,7 @@ export const ISO_DATE = /^20\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
 // Wi-Fi adapter (preferred because the phone is usually on Wi-Fi). Matches: "WLAN", "Wi-Fi", "en0"; rejects: "Ethernet 2".
 // https://regex101.com/?flavor=javascript&regex=wi-%3Ffi%7Cwlan%7Cwireless%7Cen0&flags=im&testString=WLAN%0AWi-Fi%0Aen0%0AEthernet%202
 export const WIFI_IFACE = /wi-?fi|wlan|wireless|en0/i
+
+// Whitespace after the end of a sentence (. ! ? …) – where an answer is split for faster speech. Matches: "Sure. The pie" → split after "Sure."; rejects: "3.50 dollars" (no space after the dot).
+// https://regex101.com/?flavor=javascript&regex=%28%3F%3C%3D%5B.%21%3F%E2%80%A6%5D%29%5Cs%2B&flags=gu&testString=Sure.%20The%20pie%20bakes%20for%2045%20minutes%21%20Ready%3F%0AIt%20costs%203.50%20dollars
+export const SENTENCE_GAP = /(?<=[.!?…])\s+/u

@@ -57,6 +57,14 @@ struct ClaudeConfig: Codable, Equatable {
     var stopByVoice: Bool = true
     /// A single tap on the glasses (the tap that pauses music) stops an answer
     var stopByGlassesTap: Bool = true
+    /// What a double tap on the touchpad does (with gestures on)
+    var doubleTapAction: GestureAction = .listen
+    /// What a short press of the capture button does (with gestures on) – "gallery only" says nothing
+    var captureButtonAction: GestureAction = .describe
+    /// Target language of "Photo – translate the text"
+    var translationLanguage: String = TranslationLanguages.fallback
+    /// Show a technical line after each glasses photo (camera start, size, brightness) – for troubleshooting
+    var showPhotoDiagnostics: Bool = false
 
     // Secrets are stored in the Keychain, not in UserDefaults
     var channelToken: String = ""
@@ -85,6 +93,7 @@ struct ClaudeConfig: Codable, Equatable {
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, stopByVoice, stopByGlassesTap
+        case doubleTapAction, captureButtonAction, translationLanguage, showPhotoDiagnostics
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
@@ -178,5 +187,10 @@ extension ClaudeConfig {
         glassesGestures = try c.decodeIfPresent(Bool.self, forKey: .glassesGestures) ?? defaults.glassesGestures
         stopByVoice = try c.decodeIfPresent(Bool.self, forKey: .stopByVoice) ?? defaults.stopByVoice
         stopByGlassesTap = try c.decodeIfPresent(Bool.self, forKey: .stopByGlassesTap) ?? defaults.stopByGlassesTap
+        // An unknown action (from a newer build) falls back instead of wiping all settings
+        doubleTapAction = (try? c.decodeIfPresent(GestureAction.self, forKey: .doubleTapAction)) ?? defaults.doubleTapAction
+        captureButtonAction = (try? c.decodeIfPresent(GestureAction.self, forKey: .captureButtonAction)) ?? defaults.captureButtonAction
+        translationLanguage = try c.decodeIfPresent(String.self, forKey: .translationLanguage) ?? defaults.translationLanguage
+        showPhotoDiagnostics = try c.decodeIfPresent(Bool.self, forKey: .showPhotoDiagnostics) ?? defaults.showPhotoDiagnostics
     }
 }

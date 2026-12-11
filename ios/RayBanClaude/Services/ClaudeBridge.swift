@@ -33,9 +33,13 @@ final class ClaudeBridge: NSObject, ObservableObject {
         let attachments: [Attachment]
         /// The head that answers (the PC decides; unknown → Sage)
         let head: Head
+        /// The audio covers only the first sentence(s); the rest follows as `onAudioPart`
+        var audioMore = false
     }
 
     var onReply: ((Reply) -> Void)?
+    /// Rest of a reply's voice (`audio` from the PC): its text and, if the PC could voice it, the MP3
+    var onAudioPart: ((_ id: String, _ text: String, _ audio: Data?) -> Void)?
     var onEdit: ((_ id: String, _ text: String, _ head: Head?) -> Void)?
     var onAck: ((String) -> Void)?
     var onCaptureRequest: ((_ id: String, _ reason: String?) -> Void)?
@@ -241,6 +245,8 @@ final class ClaudeBridge: NSObject, ObservableObject {
                 state = .connected
                 reconnectAttempts = 0
                 startPingTimer()
+                // Tell the PC this app plays a reply's voice in parts (faster start)
+                Task { try? await self.sendJSON(["type": "ping", "audio_chunks": true]) }
                 onConnected?()
             }
         case "ack":
@@ -257,8 +263,12 @@ final class ClaudeBridge: NSObject, ObservableObject {
                 audioData: (json["audio_b64"] as? String).flatMap { Data(base64Encoded: $0) },
                 replyTo: json["reply_to"] as? String,
                 attachments: files,
-                head: Head(wire: json["head"] as? String)
+                head: Head(wire: json["head"] as? String),
+                audioMore: json["audio_more"] as? Bool ?? false
             ))
+        case "audio":
+            guard let id = json["id"] as? String, let rest = json["text"] as? String else { return }
+            onAudioPart?(id, rest, (json["audio_b64"] as? String).flatMap { Data(base64Encoded: $0) })
         case "edit":
             if let id = json["id"] as? String, let newText = json["text"] as? String { onEdit?(id, newText, (json["head"] as? String).map { Head(wire: $0) }) }
         case "capture_request":
@@ -398,6 +408,7 @@ final class ClaudeBridge: NSObject, ObservableObject {
             "source": message.source.wireName,
             "mode": message.mode.name,
             "mode_prompt": message.mode.systemPrompt,
+            "audio_chunks": true,
         ]
         if let image = message.image { payload["image"] = image.base64EncodedString() }
         if let reply = message.inReplyTo { payload["in_reply_to"] = reply }

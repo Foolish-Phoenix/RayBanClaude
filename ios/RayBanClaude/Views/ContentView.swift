@@ -5,6 +5,7 @@ struct ContentView: View {
     @ObservedObject var viewModel: SessionViewModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
+    @State private var showGallery = false
     @State private var textInput = ""
     @State private var hasRequestedPermissions = false
     @State private var showQuickActions = false
@@ -14,6 +15,9 @@ struct ContentView: View {
             .sheet(item: messageDraftBinding) { draft in
                 MessageComposeView(draft: draft) { viewModel.phoneActions.messageDraft = nil }
                     .ignoresSafeArea()
+            }
+            .sheet(isPresented: $showGallery) {
+                GalleryView(gallery: viewModel.gallery)
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView(viewModel: viewModel, rayBanManager: viewModel.rayBanManager, modeManager: viewModel.modeManager)
@@ -308,6 +312,19 @@ struct ContentView: View {
             stateChip
 
             Spacer(minLength: 0)
+
+            Button {
+                haptic(.light)
+                showGallery = true
+            } label: {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Color.hudCyan)
+                    .hudGlow(radius: 4)
+                    .frame(width: 36, height: 36)
+                    .hudPanel(border: .hudLineStrong)
+            }
+            .accessibilityLabel("Glasses photos")
 
             Button {
                 haptic(.light)

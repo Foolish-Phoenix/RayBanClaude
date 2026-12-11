@@ -55,6 +55,8 @@ export const AUTH_LOCK_MS = AUTH_WINDOW_MS
 export const CAPTURE_TTL_MINUTES = 5
 export const CAPTURE_TTL_MS = CAPTURE_TTL_MINUTES * MS_PER_MINUTE
 export const TTS_TIMEOUT_MS = 20_000
+/** The first spoken part of a reply ends after the sentence that reaches this length – long enough to sound natural, short enough to start fast */
+export const MIN_FIRST_SPEECH_CHARS = 40
 export const WS_IDLE_TIMEOUT_SECONDS = 120
 export const PHONE_ACTION_TIMEOUT_MS = 25_000
 export const MAX_ACTION_RESULT_CHARS = 300

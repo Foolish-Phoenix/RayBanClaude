@@ -3,7 +3,8 @@
 #
 #   ./update.sh --install URL BRANCH   check every 5 minutes (cron) for new code on that repository branch
 #   ./update.sh                         check once now
-#   ./update.sh --uninstall            stop checking
+#   ./update.sh --uninstall            stop checking (and the start after a reboot)
+#   ./update.sh --start                start the session if it isn't running (used after a reboot)
 #
 # New code → fast-forward, `bun install`, and – only if the server part changed – restart the Claude Code
 # session in tmux (session name "raybanclaude", started with ./start.sh). Local changes are never
@@ -15,9 +16,28 @@ DIR="$(pwd)"
 SESSION="raybanclaude"
 LOG="$HOME/.raybanclaude-update.log"
 CRON_TAG="# raybanclaude-auto-update"
+BOOT_TAG="# raybanclaude-autostart"
+# After a reboot: wait for the network, then start the session
+BOOT_DELAY=30
 export PATH="$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+
+# Claude Code with the channel in tmux. A pane that ends stays open, so `tmux attach -t raybanclaude`
+# shows why it stopped instead of a bare "[exited]".
+start_session() {
+  # --neu: a fresh conversation – a long one makes every answer slower
+  tmux new-session -d -s "$SESSION" -c "$DIR" "./start.sh --neu"
+  tmux set-option -t "$SESSION" remain-on-exit on >/dev/null
+}
+
+# Start again by itself after every reboot (added once; older installs get it on their next check)
+ensure_boot_entry() {
+  crontab -l 2>/dev/null | grep -qF "$BOOT_TAG" && return 0
+  { crontab -l 2>/dev/null || true
+    echo "@reboot sleep $BOOT_DELAY && $DIR/update.sh --start $BOOT_TAG"; } | crontab -
+  log "added the start after a reboot"
+}
 
 case "${1:-}" in
   --install)
@@ -27,17 +47,24 @@ case "${1:-}" in
     git config raybanclaude.updateBranch "$branch"
     { crontab -l 2>/dev/null | grep -vF "$CRON_TAG" || true
       echo "*/5 * * * * $DIR/update.sh $CRON_TAG"; } | crontab -
-    echo "✓ Checking $url ($branch) every 5 minutes. Log: $LOG"
+    ensure_boot_entry
+    echo "✓ Checking $url ($branch) every 5 minutes, and starting after a reboot. Log: $LOG"
     exit 0 ;;
   --uninstall)
-    { crontab -l 2>/dev/null | grep -vF "$CRON_TAG" || true; } | crontab -
-    echo "✓ Automatic updates off"
+    { crontab -l 2>/dev/null | grep -vF -e "$CRON_TAG" -e "$BOOT_TAG" || true; } | crontab -
+    echo "✓ Automatic updates and the start after a reboot are off"
+    exit 0 ;;
+  --start)
+    tmux has-session -t "$SESSION" 2>/dev/null && exit 0
+    start_session
+    log "started the '$SESSION' session after a reboot"
     exit 0 ;;
 esac
 
 url="$(git config raybanclaude.updateUrl || true)"
 branch="$(git config raybanclaude.updateBranch || true)"
 [[ -n "$url" && -n "$branch" ]] || { echo "Not set up – run: ./update.sh --install URL BRANCH"; exit 1; }
+ensure_boot_entry
 
 # Only one run at a time
 exec 9>"$DIR/.update.lock"
@@ -69,6 +96,5 @@ if tmux has-session -t "$SESSION" 2>/dev/null; then
   tmux kill-session -t "$SESSION"
   sleep 2
 fi
-# --neu: a fresh conversation – a long one makes every answer slower
-tmux new-session -d -s "$SESSION" -c "$DIR" "./start.sh --neu"
+start_session
 log "restarted the '$SESSION' session"

@@ -31,6 +31,7 @@ import {
   addFact, cleanMemoryItems, forgetFact, loadMemoryFile, MEMORY_TOOLS, memoryBlock, memoryKey, saveMemoryFile, takeQueuedMemory,
 } from './lib/memory.ts'
 import { appendHistory, pruneHistory } from './lib/history.ts'
+import { splitForSpeech } from './lib/speech.ts'
 import { HISTORY_DIR, MEMORY_FILE, PENDING_MEMORY_FILE, STATE_DIR } from './lib/paths.ts'
 import {
   cleanId, cleanModeName, cleanSource, cleanText, HttpError, isValidId, parsePort, requireImage,
@@ -247,7 +248,8 @@ interface Attachment { readonly name: string; readonly url: string }
 type WireOut =
   | { readonly type: 'status'; readonly status: 'connected'; readonly version: string; readonly tts: boolean }
   | { readonly type: 'ack'; readonly id: string }
-  | { readonly type: 'reply'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string; readonly audio_b64?: string; readonly reply_to?: string; readonly files?: readonly Attachment[] }
+  | { readonly type: 'reply'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string; readonly audio_b64?: string; readonly audio_more?: true; readonly reply_to?: string; readonly files?: readonly Attachment[] }
+  | { readonly type: 'audio'; readonly id: string; readonly text: string; readonly audio_b64?: string }
   | { readonly type: 'edit'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string }
   | { readonly type: 'capture_request'; readonly id: string; readonly reason?: string }
   | { readonly type: 'permission_request'; readonly request_id: string; readonly tool_name: string; readonly description: string; readonly input_preview: string }
@@ -280,6 +282,14 @@ interface Inbound {
 }
 
 const clients = new Set<Socket>()
+/** Apps that said they play a reply's voice in parts (`audio_chunks: true` on any message) */
+const chunkClients = new WeakSet<Socket>()
+
+/** Only split the voice if every connected app can put the parts back together */
+function allClientsTakeChunks(): boolean {
+  const open = [...clients].filter(ws => ws.readyState === C.WS_OPEN)
+  return open.length > 0 && open.every(ws => chunkClients.has(ws))
+}
 const activityLog: ActivityEntry[] = []
 const pendingCaptures = new Map<string, number>()     // request_id → timestamp
 const pendingPermissions = new Map<string, number>()  // request_id → timestamp
@@ -401,6 +411,16 @@ function openAiTtsRequest(text: string, head: HeadId): Promise<Response> {
 const TTS_REQUESTS: Readonly<Record<Exclude<TtsBackend, 'iphone'>, (text: string, head: HeadId) => Promise<Response>>> = {
   elevenlabs: elevenLabsRequest,
   openai: openAiTtsRequest,
+}
+
+function outboxBase64(url: string): string {
+  return readFileSync(join(OUTBOX_DIR, url.slice(FILES_PREFIX.length))).toString('base64')
+}
+
+/** Second part of a split reply; without audio the app speaks `text` with the iPhone voice */
+async function sendRestAudio(id: string, text: string, head: HeadId): Promise<void> {
+  const url = await generateTTS(text, head)
+  broadcast({ type: 'audio', id, text, audio_b64: url ? outboxBase64(url) : undefined })
 }
 
 async function generateTTS(text: string, head: HeadId): Promise<string | undefined> {
@@ -560,10 +580,15 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
     // A head the user named wins over Claude's pick; no or an unknown head → the default head
     const head = (replyTo && requestedHeads.get(replyTo)) || cleanHead(args.head) || DEFAULT_HEAD
     rememberHead(replyHeads, id, head)
-    const audioUrl = await generateTTS(text, head)
+    // Faster speech: voice the first sentence(s) now, the rest while they already play
+    const { first, rest } = splitForSpeech(text)
+    const split = rest !== '' && serverVoiceActive() && allClientsTakeChunks()
+    const audioUrl = await generateTTS(split ? first : text, head)
     // The audio also travels inside the reply: the WebSocket works on every network setup, while a separate HTTP download can be blocked on the iPhone (App Transport Security)
-    const audioB64 = audioUrl ? readFileSync(join(OUTBOX_DIR, audioUrl.slice(FILES_PREFIX.length))).toString('base64') : undefined
-    const sent = broadcast({ type: 'reply', id, text, head, audio_url: audioUrl, audio_b64: audioB64, reply_to: replyTo, files: files.length ? files : undefined })
+    const audioB64 = audioUrl ? outboxBase64(audioUrl) : undefined
+    const more = split && audioUrl ? true : undefined
+    const sent = broadcast({ type: 'reply', id, text, head, audio_url: audioUrl, audio_b64: audioB64, audio_more: more, reply_to: replyTo, files: files.length ? files : undefined })
+    if (more) void sendRestAudio(id, rest, head)
     logActivity({ direction: 'out', source: 'claude', text })
     saveHistory('claude', text)
     log(`→ Reply to ${sent} app(s): ${preview(text)}`)
@@ -1097,6 +1122,7 @@ function onWsMessage(ws: Socket, raw: string | Buffer): void {
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid message')
     const m = parsed as Readonly<Record<string, unknown>> // checked: plain object
+    if (m.audio_chunks === true) chunkClients.add(ws)
     const type = typeof m.type === 'string' ? m.type : DEFAULT_WS_TYPE
     const handler = WS_HANDLERS[type]
     if (!handler) throw new HttpError(C.HTTP_BAD_REQUEST, `Unknown message type: ${type}`)

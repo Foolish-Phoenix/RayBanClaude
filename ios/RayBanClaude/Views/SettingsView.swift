@@ -291,6 +291,20 @@ struct SettingsView: View {
                     Label(hint, systemImage: "hand.tap").font(.caption).foregroundStyle(Color.hudWarn)
                 }
             }
+            if viewModel.config.glassesGestures {
+                Picker("Double tap", selection: $viewModel.config.doubleTapAction) {
+                    ForEach(GestureAction.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Capture button", selection: $viewModel.config.captureButtonAction) {
+                    ForEach(GestureAction.allCases) { Text($0.label).tag($0) }
+                }
+                if viewModel.config.doubleTapAction == .translate || viewModel.config.captureButtonAction == .translate {
+                    Picker("Translate into", selection: $viewModel.config.translationLanguage) {
+                        ForEach(TranslationLanguages.all, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+            }
+            Toggle("Photo diagnostics", isOn: $viewModel.config.showPhotoDiagnostics)
             if rayBanManager.isRegistered {
                 Button("Unregister glasses", role: .destructive) {
                     Task { await rayBanManager.unregister() }
@@ -310,7 +324,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel("Ray-Ban Meta")
         } footer: {
-            Text("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. Gestures (experimental, off by default, not yet tested on real glasses): double-tap the touchpad – Claude listens immediately; short press of the capture button – Claude describes what you see. For this the connection to the glasses stays open.")
+            Text("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. Gestures (experimental, off by default): choose what a double tap on the touchpad and a short press of the capture button do – listen, describe, translate or read the text in a photo, or just take a photo for the gallery without Claude saying anything. For this the connection to the glasses stays open. Every glasses photo is kept in the gallery (photo icon at the top). Photo diagnostics shows a technical line after each glasses photo, for troubleshooting.")
         }
     }
 

@@ -63,6 +63,8 @@ final class SessionViewModel: ObservableObject {
     let speechManager = SpeechManager()
     let cameraManager = CameraManager()
     let rayBanManager = RayBanManager()
+    /// Every photo the glasses take (Gallery in the top bar)
+    let gallery = GalleryStore()
     let phoneActions = PhoneActionHandler()
     let directClient = DirectClaudeClient()
     /// What Claude remembers about you – in demo mode only in memory
@@ -85,6 +87,8 @@ final class SessionViewModel: ObservableObject {
     /// A head named in the wake word: it answers this exchange, follow-ups included.
     /// Cleared by "Hey Hecate", the mic button, a glasses gesture or when the exchange ends.
     private(set) var forcedHead: Head?
+    /// Reply whose voice arrives in two parts; the second part is only played for it
+    private var splitReplyId: String?
 
     private var cancellables = Set<AnyCancellable>()
     private var watchdog: Task<Void, Never>?
@@ -107,7 +111,6 @@ final class SessionViewModel: ObservableObject {
     /// After the double tap, wait this long for the question (as after "Hey Hecate")
     private let gestureListenTimeout: TimeInterval = 7
     /// Question for the capture button – `VisionIntent` recognizes from it that a photo is needed
-    static let gesturePhotoQuestion = "What do you see?"
 
     init(config: ClaudeConfig = ClaudeConfig.load()) {
         self.config = config
@@ -297,6 +300,11 @@ final class SessionViewModel: ObservableObject {
         }
         bridge.onMemory = { [weak self] op, items in self?.applyMemoryFromPC(op: op, items: items) }
         bridge.onReply = { [weak self] reply in self?.handleReply(reply) }
+        bridge.onAudioPart = { [weak self] id, text, audio in
+            guard let self, id == self.splitReplyId else { return }
+            self.splitReplyId = nil
+            self.speechManager.appendAudio(audio, text: text, head: self.activeHead)
+        }
         bridge.onEdit = { [weak self] id, text, head in
             guard let self, let index = self.transcript.firstIndex(where: { $0.id == id }) else { return }
             self.transcript[index].text = text
@@ -723,15 +731,40 @@ final class SessionViewModel: ObservableObject {
         endExchange() // like "Hey Hecate": Claude picks the head
         switch gesture {
         case .listen:
-            startListening(noSpeechTimeout: gestureListenTimeout)
+            perform(config.doubleTapAction)
         case .photo:
-            speechManager.stopSpeaking()
-            rayBanManager.prepareCapture() // Wake the camera before the question goes out
-            Task { await sendText(Self.gesturePhotoQuestion) }
+            perform(config.captureButtonAction)
         case .cancel:
             speechManager.stopSpeaking()
             speechManager.stopListening()
             goIdle()
+        }
+    }
+
+    /// Run what the user chose for a gesture (Settings → Ray-Ban Meta)
+    private func perform(_ action: GestureAction) {
+        switch action {
+        case .listen:
+            startListening(noSpeechTimeout: gestureListenTimeout)
+        case .photoOnly:
+            Task { await snapToGallery() }
+        case .describe, .translate, .readText:
+            guard let question = action.question(translatingInto: config.translationLanguage) else { return }
+            speechManager.stopSpeaking()
+            rayBanManager.prepareCapture() // Wake the camera before the question goes out
+            Task { await sendText(question) }
+        }
+    }
+
+    /// Photo into the gallery only – nothing goes to Claude, nothing is said
+    private func snapToGallery() async {
+        rayBanManager.prepareCapture()
+        if await takePhoto(forClaude: false) != nil {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            notice = "Photo saved to the gallery"
+        } else {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            notice = "The glasses could not take a photo"
         }
     }
 
@@ -815,19 +848,22 @@ final class SessionViewModel: ObservableObject {
 
     /// Take a fresh photo and remember it as "the photo from just now". Glasses first – if they can't right now,
     /// the iPhone camera steps in (if the app is open).
-    private func takePhoto() async -> Data? {
+    /// - Parameter forClaude: false = a photo for the gallery only: no iPhone stand-in, no "sent to Claude" line
+    private func takePhoto(forClaude: Bool = true) async -> Data? {
         var captured = await activeSource.capturePhoto()
-        if activeFrameSource == .rayBan, !rayBanManager.lastCaptureReport.isEmpty {
-            // Shows why glasses photos fail (dark, none, camera off) – remove once photos work on the hardware
+        let fromGlasses = activeFrameSource == .rayBan && captured != nil
+        if activeFrameSource == .rayBan, config.showPhotoDiagnostics, !rayBanManager.lastCaptureReport.isEmpty {
+            // Settings → Ray-Ban Meta → "Photo diagnostics": why a glasses photo is dark or missing
             transcript.append(TranscriptMessage(role: .system, text: "👓 \(rayBanManager.lastCaptureReport)"))
         }
-        if captured == nil, activeFrameSource == .rayBan, let fallback = await iPhoneFallbackPhoto() {
+        if let photo = captured, fromGlasses { gallery.save(photo) }
+        if forClaude, captured == nil, activeFrameSource == .rayBan, let fallback = await iPhoneFallbackPhoto() {
             notice = "Glasses not ready – photo with the iPhone camera"
             captured = fallback
         }
         guard let photo = captured else { return nil }
         lastPhoto = (photo, Date())
-        transcript.append(TranscriptMessage(role: .system, text: "📸 Photo sent to Claude"))
+        if forClaude { transcript.append(TranscriptMessage(role: .system, text: "📸 Photo sent to Claude")) }
         return photo
     }
 
@@ -941,7 +977,8 @@ final class SessionViewModel: ObservableObject {
         if reply.audioPath == nil && reply.audioData == nil {
             transcript.append(TranscriptMessage(role: .system, text: "🔈 [build \(Self.buildNumber)] The PC sent no voice audio – using the iPhone voice"))
         }
-        speak(reply.text, audioPath: reply.audioPath, audioData: reply.audioData, head: reply.head)
+        splitReplyId = reply.audioMore ? reply.id : nil
+        speak(reply.text, audioPath: reply.audioPath, audioData: reply.audioData, head: reply.head, moreAudio: reply.audioMore)
     }
 
     // MARK: - Heads
@@ -957,12 +994,13 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// - Parameter head: The head that speaks (nil = app notices such as timers – default voice)
-    private func speak(_ text: String, audioPath: String?, audioData: Data? = nil, head: Head? = nil) {
+    private func speak(_ text: String, audioPath: String?, audioData: Data? = nil, head: Head? = nil, moreAudio: Bool = false) {
         speechManager.stopListening()
         if let head { activeHead = head }
         state = .speaking
         if let audioData {
-            speechManager.playAudioData(audioData, text: text)
+            // A split reply: the audio is only its start, the rest follows via `onAudioPart`
+            speechManager.playAudioData(audioData, text: text, moreComing: moreAudio)
         } else if let audioPath, let request = bridge.fileRequest(audioPath) {
             speechManager.playRemoteAudio(request: request, fallbackText: text, head: head)
         } else {
