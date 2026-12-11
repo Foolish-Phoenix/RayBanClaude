@@ -155,7 +155,8 @@ quickly. Want deeper answers? Set `RAYBANCLAUDE_MODEL=opus` and/or `RAYBANCLAUDE
 - **App:** install [AltStore](https://altstore.io) instead of Sideloadly and add the source
   `https://github.com/<you>/RayBanClaude/releases/download/altstore/source.json` (Sources → +). Every app build
   in GitHub Actions updates that feed – AltStore shows **Update** and renews the 7-day signing on its own.
-  Turn it off with the repository variable `ALTSTORE_FEED=off`.
+  Turn it off with the repository variable `ALTSTORE_FEED=off`. Without AltStore/SideStore, the newest app is always at
+  `https://github.com/<you>/RayBanClaude/releases/download/altstore/Hecate-latest.ipa` – drop it into Sideloadly or iLoader (*Import IPA*).
 - **Server (Linux):** `./update.sh --install https://github.com/<you>/RayBanClaude.git main` checks every 5 minutes,
   pulls new code and, if the server part changed, restarts the `raybanclaude` tmux session with a fresh
   conversation. Local changes are never overwritten; log in `~/.raybanclaude-update.log`; `./update.sh --uninstall` stops it.

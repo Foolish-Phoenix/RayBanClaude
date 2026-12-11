@@ -134,6 +134,9 @@ jobs:
           fi
           gh release upload "$TAG" "$ASSET" --repo "$repo" --clobber
           gh release upload "$TAG" source.json --repo "$repo" --clobber
+          # Same app under a name that never changes – a fixed download link for Sideloadly/iLoader
+          cp "$ASSET" Hecate-latest.ipa
+          gh release upload "$TAG" Hecate-latest.ipa --repo "$repo" --clobber
           # Keep only the newest app file
           gh release view "$TAG" --repo "$repo" --json assets --jq '.assets[].name' \
             | { grep -E '^Hecate-.*\.ipa$' || true; } | { grep -vxF "$ASSET" || true; } \
