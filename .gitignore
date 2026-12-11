@@ -70,3 +70,4 @@ npm-debug.log*
 # Temporary
 tmp/
 *.tmp
+.update.lock

@@ -91,6 +91,55 @@ jobs:
           path: ios/RayBanClaude.ipa
           retention-days: 30
 
+  altstore:
+    name: Publish to the AltStore source
+    needs: build
+    # Every build of this repository (not of forks' pull requests) updates the feed; set the repository
+    # variable ALTSTORE_FEED to "off" to stop it.
+    if: >-
+      github.event_name != 'release' && vars.ALTSTORE_FEED != 'off' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: altstore-feed
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: altstore
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: RayBanClaude-ipa
+      - name: Write source.json
+        run: |
+          set -euo pipefail
+          build=$(python3 -c "import plistlib,zipfile,sys;z=zipfile.ZipFile('RayBanClaude.ipa');n=[x for x in z.namelist() if x.endswith('.app/Info.plist') and x.count('/')==2][0];i=plistlib.loads(z.read(n));print(i['CFBundleShortVersionString']+'-'+i['CFBundleVersion'])")
+          asset="Hecate-$build.ipa"
+          cp RayBanClaude.ipa "$asset"
+          echo "ASSET=$asset" >> "$GITHUB_ENV"
+          python3 -I .github/scripts/altstore_source.py "$asset" "$GITHUB_REPOSITORY" "$TAG" "$asset" "$HEAD_SHA" source.json
+      - name: Upload to the feed release
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          if ! gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$repo" --prerelease --target "$HEAD_SHA" --title "Hecate for AltStore" \
+              --notes "In AltStore: Sources → + → https://github.com/$repo/releases/download/$TAG/source.json"
+          fi
+          gh release upload "$TAG" "$ASSET" --repo "$repo" --clobber
+          gh release upload "$TAG" source.json --repo "$repo" --clobber
+          # Keep only the newest app file
+          gh release view "$TAG" --repo "$repo" --json assets --jq '.assets[].name' \
+            | grep -E '^Hecate-.*\.ipa$' | grep -vxF "$ASSET" \
+            | xargs -r -I{} gh release delete-asset "$TAG" {} --repo "$repo" --yes
+          echo "Feed: https://github.com/$repo/releases/download/$TAG/source.json"
+
   release:
     name: Attach IPA to release
     needs: build

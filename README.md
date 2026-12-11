@@ -147,6 +147,16 @@ conversation instead of resuming the last one, use `start.cmd -Neu` (`./start.sh
   <br><sub>The dashboard at <code>http://localhost:18790</code> – reachable only from the PC itself.</sub>
 </p>
 
+## 🔄 Updates without your PC
+
+- **App:** install [AltStore](https://altstore.io) instead of Sideloadly and add the source
+  `https://github.com/<you>/RayBanClaude/releases/download/altstore/source.json` (Sources → +). Every app build
+  in GitHub Actions updates that feed – AltStore shows **Update** and renews the 7-day signing on its own.
+  Turn it off with the repository variable `ALTSTORE_FEED=off`.
+- **Server (Linux):** `./update.sh --install https://github.com/<you>/RayBanClaude.git main` checks every 5 minutes,
+  pulls new code and, if the server part changed, restarts the `raybanclaude` tmux session with a fresh
+  conversation. Local changes are never overwritten; log in `~/.raybanclaude-update.log`; `./update.sh --uninstall` stops it.
+
 ## 🌍 On the go with your Claude subscription
 
 So that Claude also runs through **your subscription** while shopping or on a building site, the app connects to your PC at home via
