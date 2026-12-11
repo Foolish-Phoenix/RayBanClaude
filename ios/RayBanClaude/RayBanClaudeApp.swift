@@ -24,6 +24,7 @@ struct RayBanClaudeApp: App {
         #if DEBUG
         HeadTag.selfCheck()
         WakeWord.selfCheck()
+        StopPhrase.selfCheck()
         #endif
     }
 

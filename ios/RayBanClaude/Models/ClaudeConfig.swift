@@ -53,6 +53,10 @@ struct ClaudeConfig: Codable, Equatable {
     /// Glasses gestures: double tap = listen, capture button = "What do you see?" (keeps the session open).
     /// Off by default – experimental until tested on real glasses.
     var glassesGestures: Bool = false
+    /// Say "stop" (or "Hey Hecate …") while an answer is being read out → it stops at once
+    var stopByVoice: Bool = true
+    /// A single tap on the glasses (the tap that pauses music) stops an answer
+    var stopByGlassesTap: Bool = true
 
     // Secrets are stored in the Keychain, not in UserDefaults
     var channelToken: String = ""
@@ -80,7 +84,7 @@ struct ClaudeConfig: Codable, Equatable {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
-        case glassesGestures
+        case glassesGestures, stopByVoice, stopByGlassesTap
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
@@ -172,5 +176,7 @@ extension ClaudeConfig {
         listenWhenLocked = try c.decodeIfPresent(Bool.self, forKey: .listenWhenLocked) ?? defaults.listenWhenLocked
         keepScreenOn = try c.decodeIfPresent(Bool.self, forKey: .keepScreenOn) ?? defaults.keepScreenOn
         glassesGestures = try c.decodeIfPresent(Bool.self, forKey: .glassesGestures) ?? defaults.glassesGestures
+        stopByVoice = try c.decodeIfPresent(Bool.self, forKey: .stopByVoice) ?? defaults.stopByVoice
+        stopByGlassesTap = try c.decodeIfPresent(Bool.self, forKey: .stopByGlassesTap) ?? defaults.stopByGlassesTap
     }
 }

@@ -164,6 +164,8 @@ final class SessionViewModel: ObservableObject {
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.gesturesEnabled = config.glassesGestures
+        speechManager.stopByVoiceEnabled = config.stopByVoice
+        RemoteStopControl.shared.enabled = config.stopByGlassesTap
     }
 
     private func setupBindings() {
@@ -355,6 +357,20 @@ final class SessionViewModel: ObservableObject {
         }
         // Standby found the microphone taken (another app is recording) → back off instead of fighting for it
         speechManager.onMicrophoneBusy = { [weak self] in self?.yieldMicrophone() }
+        // "Stop" said during an answer, or a single tap on the glasses → quiet, back to waiting for the wake word
+        speechManager.onSpeechInterrupted = { [weak self] in self?.answerStoppedByUser() }
+        RemoteStopControl.shared.onStop = { [weak self] in
+            guard let self, self.speechManager.isSpeaking else { return }
+            self.speechManager.stopSpeaking()
+            self.answerStoppedByUser()
+        }
+    }
+
+    /// The user cut the answer short (voice or glasses tap) – no follow-up listening, just rest
+    private func answerStoppedByUser() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        endExchange()
+        goIdle()
     }
 
     private func setupPhoneActions() {
@@ -942,7 +958,7 @@ final class SessionViewModel: ObservableObject {
         if let head { activeHead = head }
         state = .speaking
         if let audioData {
-            speechManager.playAudioData(audioData)
+            speechManager.playAudioData(audioData, text: text)
         } else if let audioPath, let request = bridge.fileRequest(audioPath) {
             speechManager.playRemoteAudio(request: request, fallbackText: text, head: head)
         } else {

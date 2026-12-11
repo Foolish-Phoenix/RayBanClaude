@@ -378,6 +378,9 @@ struct SettingsView: View {
                 wakeWordPauseRow
             }
             Toggle("Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
+            Toggle("Say \"stop\" to cut an answer short", isOn: $viewModel.config.stopByVoice)
+                .disabled(!viewModel.config.wakeWordEnabled)
+            Toggle("Tap the glasses to cut an answer short", isOn: $viewModel.config.stopByGlassesTap)
             // Same setting as before ("Keep listening when the iPhone is locked"), shown the other way round
             Toggle("Release mic when app is in background", isOn: Binding(
                 get: { !viewModel.config.listenWhenLocked },

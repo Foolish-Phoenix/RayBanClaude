@@ -63,6 +63,9 @@ turns on **only when your question needs an image** – otherwise nothing is fil
 
 After an answer the app keeps listening for a few seconds – follow-up questions work without the wake word.
 
+**Cut an answer short:** say **"stop"** (or "be quiet", "that's enough"), **tap the glasses once** – the tap that pauses
+music – or tap the square button in the app. "Hey Hecate, …" in the middle of an answer stops it and asks the new question.
+
 ## 🔦 Three heads, three voices
 
 Hecate – named after the three-faced Greek goddess who lights the way at crossroads – is one assistant – Claude – with three personalities. Claude picks the head that fits your question and

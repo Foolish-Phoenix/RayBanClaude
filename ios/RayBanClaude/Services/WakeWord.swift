@@ -89,6 +89,53 @@ enum WakeWord {
     #endif
 }
 
+/// Words that stop an answer while it is being read out ("stop", "be quiet", "that's enough" …).
+enum StopPhrase {
+    /// Normalized (lowercase, straight apostrophes); the longest phrases come first
+    static let phrases = [
+        "that's enough", "thats enough", "stop talking", "okay stop", "ok stop", "be quiet", "never mind",
+        "stop it", "shut up", "nevermind", "enough", "silence", "cancel", "quiet", "hush", "stop", "stopp",
+    ]
+
+    static func words(_ text: String) -> [String] {
+        var result: [String] = []
+        let straight = text.replacingOccurrences(of: "\u{2019}", with: "'")
+        straight.enumerateSubstrings(in: straight.startIndex..<straight.endIndex, options: .byWords) { substring, _, _, _ in
+            if let substring { result.append(WakeWord.normalize(substring)) }
+        }
+        return result
+    }
+
+    /// The whole utterance is a stop phrase ("Stop." / "Okay, stop")
+    static func isStop(_ text: String) -> Bool {
+        phrases.contains(words(text).joined(separator: " "))
+    }
+
+    /// While an answer plays: the newest words heard are a stop phrase. A phrase that also occurs in the answer
+    /// itself is ignored – that is most likely the app hearing its own voice ("stop the water first …").
+    static func endsWithStop(_ heard: String, answer: String) -> Bool {
+        let heardWords = words(heard)
+        let answerText = " " + words(answer).joined(separator: " ") + " "
+        return phrases.contains { phrase in
+            let parts = phrase.split(separator: " ").map(String.init)
+            return Array(heardWords.suffix(parts.count)) == parts && !answerText.contains(" \(phrase) ")
+        }
+    }
+
+    #if DEBUG
+    /// Runs once at launch in debug builds
+    static func selfCheck() {
+        assert(isStop("Stop."))
+        assert(isStop("Okay, stop"))
+        assert(!isStop("Stop the timer"))
+        assert(endsWithStop("blah blah stop", answer: "Bake it for thirty minutes."))
+        assert(endsWithStop("That\u{2019}s enough", answer: "Bake it for thirty minutes."))
+        assert(!endsWithStop("first stop", answer: "First stop the water, then open the valve."))
+        assert(!endsWithStop("stop the water", answer: "Bake it for thirty minutes."))
+    }
+    #endif
+}
+
 /// Short two-tone chime as “I'm listening” feedback – generated in memory
 /// and played over the active audio route (so also through the glasses).
 @MainActor
