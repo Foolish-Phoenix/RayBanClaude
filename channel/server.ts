@@ -32,6 +32,8 @@ import {
 } from './lib/memory.ts'
 import { appendHistory, pruneHistory } from './lib/history.ts'
 import { splitForSpeech } from './lib/speech.ts'
+import { idleFileText, isAfterQuietHour } from './lib/idle.ts'
+import type { IdleState } from './lib/idle.ts'
 import { HISTORY_DIR, MEMORY_FILE, PENDING_MEMORY_FILE, STATE_DIR } from './lib/paths.ts'
 import {
   cleanId, cleanModeName, cleanSource, cleanText, HttpError, isValidId, parsePort, requireImage,
@@ -324,6 +326,32 @@ const pendingPermissions = new Map<string, number>()  // request_id → timestam
 /** Pending phone actions: id → function that hands the app's result to the tool */
 const pendingActions = new Map<string, (result: string) => void>()
 const session = { seq: 0, lastMode: '' }
+/** Quiet-hour state for update.sh's fresh conversation (lib/idle.ts) */
+const idle: IdleState = { last: Date.now(), recordingSince: null }
+const IDLE_FILE = join(STATE_DIR, C.IDLE_FILE_NAME)
+
+/** Write when the channel last saw activity; update.sh clears Claude's conversation after a quiet hour */
+function writeIdleFile(): void {
+  try {
+    writeFileSync(IDLE_FILE, idleFileText(idle, Date.now()), { mode: C.PRIVATE_FILE_MODE })
+  } catch (e) {
+    log(`Idle state not saved: ${errorText(e)}`)
+  }
+}
+function markActivity(): void {
+  idle.last = Date.now()
+  writeIdleFile()
+}
+writeIdleFile() // a fresh start counts as activity
+
+/** The app says whether it is recording a meeting – no fresh conversation while it does */
+function setRecording(on: unknown): void {
+  if (typeof on !== 'boolean') return
+  const recording = idle.recordingSince !== null
+  if (on === recording) return
+  idle.recordingSince = on ? Date.now() : null
+  writeIdleFile()
+}
 /** Head the user named per message id, and the head of every reply sent (so a correction keeps its voice) */
 const requestedHeads = new Map<string, HeadId>()
 const replyHeads = new Map<string, HeadId>()
@@ -721,6 +749,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...TOOLS] }
 
 mcp.setRequestHandler(CallToolRequestSchema, async req => {
   const handler = TOOL_HANDLERS[req.params.name]
+  markActivity()
   if (!handler) return { ...textResult(`Unknown tool: ${req.params.name}`), isError: true }
   try {
     return await handler(req.params.arguments ?? {})
@@ -817,6 +846,12 @@ function saveHistory(speaker: 'du' | 'claude', text: string, note = ''): void {
 }
 
 function deliver(msg: Inbound): void {
+  // After a quiet hour update.sh may have cleared the conversation – Claude needs memory and mode again
+  if (isAfterQuietHour(idle, Date.now())) {
+    memory.delivered = ''
+    session.lastMode = ''
+  }
+  markActivity()
   // Only send the (long) mode prompt when the mode changes – saves tokens
   const modeChanged = !!msg.mode && msg.mode !== session.lastMode
   if (msg.mode) session.lastMode = msg.mode
@@ -1212,7 +1247,7 @@ const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
   },
   save_photo: wsSavePhoto,
   notes_list: ws => ws.send(JSON.stringify({ type: 'notes', notes: listNotes(NOTES_ROOT) } satisfies WireOut)),
-  ping: () => undefined,
+  ping: (_ws, m) => setRecording(m.recording),
 }
 const DEFAULT_WS_TYPE = 'message'
 

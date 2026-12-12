@@ -78,6 +78,13 @@ final class ClaudeBridge: NSObject, ObservableObject {
     /// The heads' names as set in the dashboard
     @Published private(set) var headNames: [Head: String] = [:]
     var onConnected: (() -> Void)?
+    /// A meeting is being recorded: the PC then keeps Claude's conversation even after an hour of quiet
+    var isRecordingMeeting = false {
+        didSet {
+            guard isRecordingMeeting != oldValue, state == .connected else { return }
+            Task { try? await self.sendJSON(["type": "ping", "recording": self.isRecordingMeeting]) }
+        }
+    }
     var onDisconnected: (() -> Void)?
 
     private var config: ClaudeConfig
@@ -278,7 +285,7 @@ final class ClaudeBridge: NSObject, ObservableObject {
                 reconnectAttempts = 0
                 startPingTimer()
                 // Tell the PC this app plays a reply's voice in parts (faster start)
-                Task { try? await self.sendJSON(["type": "ping", "audio_chunks": true]) }
+                Task { try? await self.sendJSON(["type": "ping", "audio_chunks": true, "recording": self.isRecordingMeeting]) }
                 onConnected?()
             }
         case "ack":

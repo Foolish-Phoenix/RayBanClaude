@@ -170,3 +170,10 @@ export const MAX_HEAD_NAME_CHARS = 20
 export const MAX_HEAD_PERSONALITY_CHARS = 400
 /** How much of the caption goes into a saved photo's file name */
 export const MAX_PHOTO_NAME_CAPTION_CHARS = 50
+
+// ── Fresh conversation after a quiet hour (lib/idle.ts, update.sh) ──────────────
+export const IDLE_CLEAR_MS = MS_PER_HOUR
+// A "recording" flag the app never switched off counts as stale after this long
+const RECORDING_FLAG_MAX_HOURS = 4
+export const RECORDING_FLAG_MAX_MS = RECORDING_FLAG_MAX_HOURS * MS_PER_HOUR
+export const IDLE_FILE_NAME = 'idle-state'

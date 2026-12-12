@@ -47,6 +47,32 @@ accept_dev_prompt() {
   done
 }
 
+# After an hour without messages, start Claude's conversation fresh (/clear): a long conversation makes every
+# answer slower. The channel writes idle-state (last activity in seconds, and whether the app records a meeting);
+# memory, notes and recordings are files, a clear keeps them. Cleared once per quiet spell.
+IDLE_FILE="$HOME/.claude/channels/raybanclaude/idle-state"
+LAST_CLEAR="$HOME/.raybanclaude-last-clear"
+IDLE_CLEAR_SECONDS=3600
+maybe_clear_idle() {
+  [[ -f "$IDLE_FILE" ]] || return 0
+  tmux has-session -t "$SESSION" 2>/dev/null || return 0
+  local last recording cleared now
+  last="$(sed -n 's/^last=\([0-9]*\)$/\1/p' "$IDLE_FILE")"
+  recording="$(sed -n 's/^recording=\([01]\)$/\1/p' "$IDLE_FILE")"
+  [[ -n "$last" && "$recording" == "0" ]] || return 0
+  now="$(date +%s)"
+  (( now - last >= IDLE_CLEAR_SECONDS )) || return 0
+  cleared="$(cat "$LAST_CLEAR" 2>/dev/null || echo 0)"
+  [[ "$cleared" =~ ^[0-9]+$ ]] || cleared=0
+  (( cleared < last )) || return 0
+  local window
+  for window in $(tmux list-windows -t "$SESSION" -F '#{window_index}'); do
+    tmux send-keys -t "$SESSION:$window" "/clear" Enter
+  done
+  echo "$now" > "$LAST_CLEAR"
+  log "fresh conversation after an hour of quiet"
+}
+
 # Claude Code with the channel in tmux. A pane that ends stays open, so `tmux attach -t raybanclaude`
 # shows why it stopped instead of a bare "[exited]".
 start_session() {
@@ -95,6 +121,7 @@ ensure_boot_entry
 # Only one run at a time
 exec 9>"$DIR/.update.lock"
 flock -n 9 || exit 0
+maybe_clear_idle
 
 git fetch -q "$url" "$branch" || { log "fetch failed"; exit 1; }
 old="$(git rev-parse HEAD)"

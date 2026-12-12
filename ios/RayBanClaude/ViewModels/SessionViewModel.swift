@@ -124,7 +124,9 @@ final class SessionViewModel: ObservableObject {
     /// Phone battery low: the wake word is off, tap the mic to talk
     @Published private(set) var lowBatteryMode = false
     /// Meeting recording running since (nil = not recording)
-    @Published private(set) var recordingStarted: Date?
+    @Published private(set) var recordingStarted: Date? {
+        didSet { bridge.isRecordingMeeting = recordingStarted != nil }
+    }
     /// Meeting recordings on the iPhone (Memory tab)
     @Published private(set) var recordings: [MeetingRecordings.Recording] = []
     /// A finished recording is being turned into text
