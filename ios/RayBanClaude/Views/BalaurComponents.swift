@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// Pieces of the Balaur 3.1 design: tab bar, head picker, mic badge and the cards on the Live screen.
+// Pieces of the Balaur design: tab bar, guide card, pinned photo, running-mode banner, reply buttons, Memory tab.
 
 enum AppTab: String, CaseIterable, Identifiable {
     case live, gallery, memory, settings
@@ -27,11 +27,13 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
+/// Floating tab bar; the active tab is lit in the head color
 struct AppTabBar: View {
     @Binding var selection: AppTab
+    var tint: Color = .hudCyan
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 4) {
             ForEach(AppTab.allCases) { tab in
                 let active = selection == tab
                 Button {
@@ -40,11 +42,13 @@ struct AppTabBar: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: tab.icon).font(.system(size: 17, weight: active ? .semibold : .regular))
-                        Text(tab.title).font(.system(size: 10, weight: .medium))
+                        Text(tab.title).font(.system(size: 10, weight: .semibold))
                     }
-                    .foregroundStyle(active ? Color.hudCyan : Color.hudMuted)
+                    .foregroundStyle(active ? tint : Color.hudMuted)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
+                    .background(active ? tint.opacity(0.14) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -52,59 +56,14 @@ struct AppTabBar: View {
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 8)
-        .background(Color.hudBackground.opacity(0.96))
-        .overlay(alignment: .top) { Rectangle().fill(Color.hudLine).frame(height: HUDMetrics.hairline) }
-    }
-}
-
-/// Auto (Claude picks) or one fixed head for every question
-struct HeadPicker: View {
-    @Binding var chosen: Head?
-    /// Names from the dashboard; the built-in ones otherwise
-    let names: [Head: String]
-
-    var body: some View {
-        Menu {
-            Picker("Who answers", selection: $chosen) {
-                Label("Auto – Claude picks", systemImage: "wand.and.stars").tag(Head?.none)
-                ForEach(Head.allCases) { head in
-                    Label(names[head] ?? head.name, systemImage: head.icon).tag(Head?.some(head))
-                }
-            }
-        } label: {
-            let color = chosen?.color ?? Color.hudCyan
-            HStack(spacing: 5) {
-                Image(systemName: chosen?.icon ?? "wand.and.stars").font(.system(size: 12, weight: .semibold))
-                Text(chosen.map { names[$0] ?? $0.name } ?? "Auto")
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            .foregroundStyle(color)
-            .padding(.horizontal, 10)
-            .frame(height: 36)
-            .hudPanel(border: color.opacity(0.5))
-        }
-        .accessibilityLabel("Who answers: \(chosen.map { names[$0] ?? $0.name } ?? "Auto")")
-    }
-}
-
-/// Where the microphone is: glasses, iPhone/AirPods, or off
-struct MicRouteBadge: View {
-    let glassesOn: Bool
-    let listening: Bool
-
-    var body: some View {
-        let (icon, color, label): (String, Color, String) = glassesOn
-            ? ("eyeglasses", .hudCyan, "Glasses mic")
-            : listening ? ("mic.fill", .hudGold, AudioSessionManager.shared.currentRouteLabel) : ("mic.slash", .hudMuted, "Mic off")
-        Image(systemName: icon)
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(color)
-            .frame(width: 36, height: 36)
-            .hudPanel(border: .hudLineStrong)
-            .accessibilityLabel(label)
+        .padding(6)
+        .background(Color.hudSurface.opacity(0.96), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .strokeBorder(Color.hudLine, lineWidth: HUDMetrics.hairline))
+        .shadow(color: .black.opacity(0.5), radius: 16, y: 6)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 4)
+        .animation(.easeInOut(duration: 0.2), value: selection)
     }
 }
 

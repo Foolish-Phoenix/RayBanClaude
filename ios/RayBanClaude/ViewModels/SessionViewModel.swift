@@ -854,6 +854,11 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    /// Camera button on the Live screen: a photo straight into the gallery
+    func snapPhoto() async {
+        await snapToGallery()
+    }
+
     /// Photo into the gallery only – nothing goes to Claude, nothing is said
     private func snapToGallery() async {
         rayBanManager.prepareCapture()

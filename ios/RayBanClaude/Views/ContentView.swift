@@ -9,10 +9,15 @@ struct ContentView: View {
     @State private var textInput = ""
     @State private var hasRequestedPermissions = false
     @State private var showQuickActions = false
+    @State private var showTextInput = false
+    // The head colors from Settings – read here so the Live screen redraws when one changes
+    @AppStorage(HeadColors.key(for: .atlas)) private var atlasColor = ""
+    @AppStorage(HeadColors.key(for: .sage)) private var sageColor = ""
+    @AppStorage(HeadColors.key(for: .bella)) private var bellaColor = ""
 
     var body: some View {
         tabContent
-            .safeAreaInset(edge: .bottom, spacing: 0) { AppTabBar(selection: $tab) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { AppTabBar(selection: $tab, tint: headTint) }
             .sheet(item: messageDraftBinding) { draft in
                 MessageComposeView(draft: draft) { viewModel.phoneActions.messageDraft = nil }
                     .ignoresSafeArea()
@@ -61,80 +66,231 @@ struct ContentView: View {
     }
 
     private var layeredContent: some View {
-        ZStack {
-            cameraLayer.ignoresSafeArea()
-            gradients
-            mainColumn
+        VStack(spacing: 0) {
+            liveHeader
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 10)
+            ScrollView {
+                VStack(spacing: 12) {
+                    if !viewModel.canTalk && !viewModel.config.isConfigured && !viewModel.config.hasDirectKey {
+                        pairingHint
+                    }
+                    HeadSelectorCard(chosen: $viewModel.chosenHead, active: viewModel.activeHead,
+                                     names: viewModel.bridge.headNames)
+                    VoiceOrb(state: viewModel.state, color: headTint, title: orbTitle, subtitle: orbSubtitle,
+                             transcription: viewModel.currentTranscription, action: micAction)
+                    cameraCard
+                    expertModeSection
+                    if !viewModel.phoneActions.timers.isEmpty {
+                        TimersBar(timers: viewModel.phoneActions.timers) { viewModel.phoneActions.cancel($0) }
+                    }
+                    modeCards
+                    promptCards
+                    bannerStack
+                    recentFeed
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+            }
+            .scrollIndicators(.hidden)
+            if showTextInput {
+                textInputBar
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            actionDock
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
         }
+        .background(HUDBackdrop().ignoresSafeArea())
         .animation(.easeInOut(duration: 0.25), value: viewModel.transcript.count)
         .animation(.easeInOut(duration: 0.2), value: viewModel.state)
         .animation(.easeInOut(duration: 0.2), value: viewModel.errorMessage)
         .animation(.easeInOut(duration: 0.2), value: viewModel.pendingPermission)
+        .animation(.easeInOut(duration: 0.2), value: showTextInput)
     }
 
-    private var gradients: some View {
-        ZStack {
-            VStack {
-                Spacer()
-                LinearGradient(colors: [.clear, Color.hudBackground.opacity(0.65), Color.hudBackground.opacity(0.9)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: 460)
-            }
-            VStack {
-                LinearGradient(colors: [Color.hudBackground.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 140)
-                Spacer()
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
+    /// The color of everything on the Live screen: the head answering, else the one picked, else Sage
+    private var headTint: Color {
+        // Reading the stored colors makes the screen redraw when they change in Settings
+        _ = (atlasColor, sageColor, bellaColor)
+        return (viewModel.activeHead ?? viewModel.chosenHead ?? .fallback).color
     }
 
-    private var mainColumn: some View {
-        VStack(spacing: 0) {
-            headerSection
-            Spacer()
-            cardsSection
-            textInputBar.padding(.horizontal, 16).padding(.top, 10)
-            bottomControls.padding(.vertical, 8)
-        }
-    }
+    private var tintHead: Head { viewModel.activeHead ?? viewModel.chosenHead ?? .fallback }
 
-    private var headerSection: some View {
-        VStack(spacing: 0) {
-            topBar.padding(.horizontal, 16).padding(.top, 4)
-            modeSelector.padding(.top, 6)
-            if !viewModel.phoneActions.timers.isEmpty {
-                TimersBar(timers: viewModel.phoneActions.timers) { viewModel.phoneActions.cancel($0) }
-                    .padding(.top, 6)
-            }
-            if showQuickActions {
-                quickActionBar.padding(.top, 6).transition(.opacity)
-            }
-            if !viewModel.canTalk && !viewModel.config.isConfigured && !viewModel.config.hasDirectKey {
-                pairingHint.padding(.horizontal, 16).padding(.top, 12)
-            }
-        }
-    }
+    private func headName(_ head: Head) -> String { viewModel.bridge.headNames[head] ?? head.name }
 
-    private var cardsSection: some View {
-        VStack(spacing: 0) {
-            if !viewModel.transcript.isEmpty {
-                TranscriptView(messages: viewModel.transcript, fileRequest: viewModel.bridge.fileRequest) { action in
-                    Task { await viewModel.runAction(action) }
+    // MARK: - Header
+
+    private var liveHeader: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                brandMenu
+                Spacer(minLength: 0)
+                if viewModel.activeFrameSource == .rayBan {
+                    BatteryBadge(rayBanManager: viewModel.rayBanManager)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.hudElevated, in: Capsule())
                 }
-                    .frame(maxHeight: 300)
-                    .padding(.horizontal, 12)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if !viewModel.currentTranscription.isEmpty {
-                liveTranscriptionBanner.padding(.horizontal, 16).padding(.top, 8)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    connectionPill
+                    stateChip
+                    micPill
+                }
             }
-            modeCards
-            promptCards
-            bannerStack
         }
     }
+
+    /// "BALAUR 3.1" – the menu holds the things the old bottom bar had
+    private var brandMenu: some View {
+        Menu {
+            Button {
+                haptic(.medium)
+                viewModel.resetConversation()
+            } label: {
+                Label("New conversation", systemImage: "arrow.counterclockwise")
+            }
+            Button {
+                haptic(.light)
+                viewModel.activeFrameSource = viewModel.activeFrameSource == .iPhone ? .rayBan : .iPhone
+            } label: {
+                Label(viewModel.activeFrameSource == .iPhone ? "Use the glasses camera" : "Use the iPhone camera",
+                      systemImage: "arrow.triangle.2.circlepath.camera")
+            }
+            if viewModel.config.wakeWordEnabled {
+                wakeWordPauseMenuItems
+            }
+        } label: {
+            HStack(spacing: 8) {
+                TriadMark()
+                Text("BALAUR")
+                    .font(.system(size: 20, weight: .heavy))
+                    .tracking(2)
+                    .foregroundStyle(Color.hudInk)
+                Text(appVersionShort)
+                    .font(.hudMono(10, weight: .semibold))
+                    .foregroundStyle(headTint)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(headTint.opacity(0.14), in: Capsule())
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.hudMuted)
+            }
+        }
+        .accessibilityLabel("Balaur menu")
+    }
+
+    private var appVersionShort: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        return version.split(separator: ".").prefix(2).joined(separator: ".")
+    }
+
+    /// "Tailscale • PC online" – tapping it reconnects
+    private var connectionPill: some View {
+        Button {
+            haptic(.light)
+            Task { await viewModel.connect() }
+        } label: {
+            StatusPill(icon: routeIcon, text: routeLabel, color: routeColor)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(routeAccessibility)
+        .accessibilityHint("Reconnect")
+    }
+
+    private var micPill: some View {
+        let listening = viewModel.state == .listening || viewModel.state == .standby
+        let (icon, color, label): (String, Color, String) = viewModel.glassesPresent
+            ? ("eyeglasses", headTint, "Glasses mic")
+            : listening ? ("mic.fill", .hudGold, AudioSessionManager.shared.currentRouteLabel) : ("mic.slash", .hudMuted, "Mic off")
+        return StatusPill(icon: icon, text: label, color: color)
+    }
+
+    // MARK: - Voice orb
+
+    private var orbTitle: String {
+        let name = headName(tintHead)
+        switch viewModel.state {
+        case .disconnected: return "Not connected"
+        case .idle, .standby: return restingNote?.label ?? "\(name) is ready"
+        case .listening: return "Listening …"
+        case .thinking: return "\(name) is thinking …"
+        case .speaking: return "\(name) is speaking"
+        }
+    }
+
+    private var orbSubtitle: String {
+        switch viewModel.state {
+        case .disconnected: return "Tap the orb to connect"
+        case .standby: return "Say \"Hey Balaur\" or tap the orb"
+        case .idle: return viewModel.config.wakeWordEnabled ? "Tap the orb to talk" : "Tap the orb and ask anything"
+        case .listening: return "Tap the orb when you are done"
+        case .thinking: return viewModel.activeFrameSource == .rayBan ? "Looking and thinking" : "Thinking it over"
+        case .speaking: return "Tap the orb or say \"stop\" to interrupt"
+        }
+    }
+
+    /// Orb and mic button: interrupt, talk or reconnect
+    private func micAction() {
+        haptic(viewModel.state == .speaking ? .rigid : .medium)
+        if viewModel.state == .speaking {
+            viewModel.interruptSpeaking()
+        } else if viewModel.canTalk {
+            viewModel.toggleListening()
+        } else {
+            Task { await viewModel.connect() }
+        }
+    }
+
+    // MARK: - Cards
+
+    @ViewBuilder
+    private var cameraCard: some View {
+        if DemoMode.isActive {
+            CameraCard(title: "Demo camera", icon: "camera") { DemoSceneView() }
+        } else if viewModel.activeFrameSource == .iPhone {
+            CameraCard(title: "iPhone camera", icon: "iphone") {
+                CameraPreviewView(session: viewModel.cameraManager.captureSession)
+            }
+        } else {
+            GlassesFeedCard(rayBanManager: viewModel.rayBanManager)
+        }
+    }
+
+    private var expertModeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(text: "Expert mode", detail: viewModel.modeManager.activeMode.name)
+            modeSelector
+            if showQuickActions {
+                quickActionBar.transition(.opacity)
+            }
+        }
+    }
+
+    /// The latest exchanges, newest first
+    @ViewBuilder
+    private var recentFeed: some View {
+        if !viewModel.transcript.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionLabel(text: "Recent", detail: "\(viewModel.transcript.count)")
+                ForEach(Array(viewModel.transcript.suffix(Self.recentLimit).reversed())) { message in
+                    MessageBubble(message: message, fileRequest: viewModel.bridge.fileRequest) { action in
+                        Task { await viewModel.runAction(action) }
+                    }
+                }
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private static let recentLimit = 20
 
     /// Guide, pinned photo, watch and translator – what is running right now
     private var modeCards: some View {
@@ -230,23 +386,6 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Camera
-
-    @ViewBuilder
-    private var cameraLayer: some View {
-        if DemoMode.isActive {
-            DemoSceneView()
-        } else if viewModel.activeFrameSource == .iPhone {
-            CameraPreviewView(session: viewModel.cameraManager.captureSession)
-        } else {
-            RayBanLayer(
-                rayBanManager: viewModel.rayBanManager,
-                status: viewModel.frameSourceStatus,
-                isConnected: viewModel.canTalk
-            )
-        }
-    }
-
     // MARK: - Modes
 
     private var modeSelector: some View {
@@ -257,7 +396,6 @@ struct ContentView: View {
                         modePill(mode).id(mode.id)
                     }
                 }
-                .padding(.horizontal, 16)
             }
             .onChange(of: viewModel.modeManager.activeMode.id) { _, newId in
                 withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(newId, anchor: .center) }
@@ -277,19 +415,16 @@ struct ContentView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(isActive ? Color.hudInk : mode.swiftColor)
                 Text(mode.name)
-                    .font(.hudMono(11, weight: .semibold))
-                    .textCase(.uppercase)
+                    .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize()
             }
             .foregroundStyle(isActive ? Color.hudInk : Color.hudMuted)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(isActive ? mode.swiftColor.opacity(0.3) : Color.hudPanel,
-                        in: RoundedRectangle(cornerRadius: HUDMetrics.radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: HUDMetrics.radius, style: .continuous)
-                .strokeBorder(isActive ? mode.swiftColor : Color.hudLine, lineWidth: HUDMetrics.hairline))
-            .shadow(color: isActive ? mode.swiftColor.opacity(0.6) : .clear, radius: 8)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(isActive ? mode.swiftColor.opacity(0.2) : Color.hudSurface, in: Capsule())
+            .overlay(Capsule().strokeBorder(isActive ? mode.swiftColor.opacity(0.7) : Color.hudLine,
+                                            lineWidth: HUDMetrics.hairline))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Mode \(mode.name)\(isActive ? ", active" : "")")
@@ -314,7 +449,6 @@ struct ContentView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 16)
         }
     }
 
@@ -325,66 +459,24 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Status bar
-
-    private var topBar: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(routeColor)
-                    .frame(width: 7, height: 7)
-                    .shadow(color: routeColor, radius: 4)
-                Image(systemName: routeIcon)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.hudCyan)
-                Text(routeLabel)
-                    .font(.hudMono(11, weight: .semibold))
-                    .textCase(.uppercase)
-                    .tracking(0.8)
-                    .lineLimit(1)
-                    .fixedSize()
-                Image(systemName: viewModel.activeFrameSource.icon)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(frameSourceColor)
-                if viewModel.activeFrameSource == .rayBan {
-                    BatteryBadge(rayBanManager: viewModel.rayBanManager)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .hudPanel(border: .hudLineStrong)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(routeAccessibility)
-
-            stateChip
-
-            Spacer(minLength: 0)
-
-            MicRouteBadge(glassesOn: viewModel.glassesPresent, listening: viewModel.state == .listening || viewModel.state == .standby)
-
-            HeadPicker(chosen: $viewModel.chosenHead, names: viewModel.bridge.headNames)
-        }
-        .foregroundStyle(Color.hudInk)
-    }
+    // MARK: - Status chip
 
     /// Status chip; with the wake word on, tapping it pauses "Hey Balaur" so the microphone is free
     @ViewBuilder
     private var stateChip: some View {
         let chip = HStack(spacing: 6) {
             stateChipIcon
-                .font(.system(size: 11, weight: .medium))
-                .hudGlow(stateChipColor, radius: 4)
+                .font(.system(size: 10, weight: .semibold))
             Text(stateChipLabel)
-                .font(.hudMono(11, weight: .semibold))
-                .textCase(.uppercase)
-                .tracking(0.8)
+                .font(.system(size: 11, weight: .semibold))
                 .lineLimit(1)
                 .fixedSize()
         }
         .foregroundStyle(stateChipColor)
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .hudPanel(border: stateChipColor.opacity(0.5))
+        .padding(.vertical, 6)
+        .background(stateChipColor.opacity(0.12), in: Capsule())
+        .overlay(Capsule().strokeBorder(stateChipColor.opacity(0.35), lineWidth: HUDMetrics.hairline))
 
         if viewModel.config.wakeWordEnabled {
             Menu {
@@ -478,23 +570,6 @@ struct ContentView: View {
     }
 
     // MARK: - Banner
-
-    private var liveTranscriptionBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "waveform")
-                .foregroundStyle(Color.hudCyan)
-                .hudGlow(radius: 4)
-                .symbolEffect(.variableColor.iterative, isActive: true)
-            Text(viewModel.currentTranscription)
-                .font(.subheadline)
-                .foregroundStyle(Color.hudInk)
-                .lineLimit(2)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .hudPanel(border: .hudLineStrong, accent: .hudCyan)
-    }
 
     private func codeToastBanner(_ code: DetectedCode) -> some View {
         HStack(spacing: 10) {
@@ -599,83 +674,62 @@ struct ContentView: View {
         Task { await viewModel.sendText(text) }
     }
 
-    private var bottomControls: some View {
+    /// Camera · microphone · keyboard
+    private var actionDock: some View {
         HStack(spacing: 0) {
-            Button {
-                haptic(.medium)
-                viewModel.resetConversation()
-            } label: {
-                VStack(spacing: 4) {
-                    Image(systemName: "arrow.counterclockwise").font(.system(size: 18, weight: .medium))
-                    Text("New").font(.hudMono(10, weight: .semibold)).textCase(.uppercase).tracking(1)
-                }
-                .foregroundStyle(Color.hudMuted)
-                .frame(maxWidth: .infinity)
-            }
-            .accessibilityLabel("Reset conversation")
-
-            micButton
-
-            Button {
+            dockButton(icon: "camera", label: "Photo to the gallery") {
                 haptic(.light)
-                viewModel.activeFrameSource = viewModel.activeFrameSource == .iPhone ? .rayBan : .iPhone
-            } label: {
-                VStack(spacing: 4) {
-                    Image(systemName: viewModel.activeFrameSource.icon)
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(frameSourceColor)
-                        .hudGlow(frameSourceColor, radius: 4)
-                    Text(viewModel.activeFrameSource.shortLabel)
-                        .font(.hudMono(10, weight: .semibold))
-                        .textCase(.uppercase)
-                        .tracking(1)
-                        .foregroundStyle(Color.hudMuted)
-                }
-                .frame(maxWidth: .infinity)
+                Task { await viewModel.snapPhoto() }
             }
-            .accessibilityLabel("Switch camera, currently \(viewModel.activeFrameSource.rawValue)")
+            .frame(maxWidth: .infinity)
+            micButton
+            dockButton(icon: showTextInput ? "keyboard.chevron.compact.down" : "keyboard",
+                       label: showTextInput ? "Hide keyboard" : "Type a message") {
+                haptic(.light)
+                showTextInput.toggle()
+            }
+            .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 24)
-        // Room for the reactor rings around the microphone button
-        .padding(.vertical, 18)
-        .hudPanel(border: .hudLineStrong)
-        .overlay(HUDCorners(length: 10).stroke(Color.hudCyan.opacity(0.8), lineWidth: 1.5))
+        .padding(.vertical, 10)
         .padding(.horizontal, 12)
+        .background(Color.hudSurface, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.hudLine, lineWidth: HUDMetrics.hairline))
     }
 
-    /// Microphone button; in standby ("Say 'Hey Balaur'") reactor rings rotate around it
+    private func dockButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Color.hudInk)
+                .frame(width: 48, height: 48)
+                .background(Color.hudElevated, in: Circle())
+                .overlay(Circle().strokeBorder(Color.hudLine, lineWidth: HUDMetrics.hairline))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    /// Microphone button in the head color; in standby ("Say 'Hey Balaur'") reactor rings rotate around it
     private var micButton: some View {
-        Button {
-            haptic(viewModel.state == .speaking ? .rigid : .medium)
-            if viewModel.state == .speaking {
-                viewModel.interruptSpeaking()
-            } else if viewModel.canTalk {
-                viewModel.toggleListening()
-            } else {
-                Task { await viewModel.connect() }
-            }
-        } label: {
+        Button(action: micAction) {
             ZStack {
                 Circle()
-                    .fill(RadialGradient(colors: [micButtonColor, micButtonColor.opacity(0.55)],
-                                         center: .center, startRadius: 6, endRadius: 40))
-                    .overlay(Circle().strokeBorder(micButtonColor, lineWidth: 1.5))
-                    .shadow(color: micButtonColor.opacity(micIsDimmed ? 0 : 0.6), radius: 16)
+                    .fill(micButtonColor)
+                    .shadow(color: micButtonColor.opacity(micIsDimmed ? 0 : 0.5), radius: 14)
                 if viewModel.isProcessing && viewModel.state == .thinking {
                     ProgressView().tint(micIconColor)
                 } else {
                     Image(systemName: micButtonIcon)
-                        .font(.system(size: 26, weight: .semibold))
+                        .font(.system(size: 24, weight: .semibold))
                         .foregroundStyle(micIconColor)
                         .contentTransition(.symbolEffect(.replace))
                 }
             }
-            .frame(width: 72, height: 72)
+            .frame(width: 64, height: 64)
             .background { micHalo }
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
         .accessibilityLabel(micAccessibilityLabel)
     }
 
@@ -683,14 +737,11 @@ struct ContentView: View {
     private var micHalo: some View {
         switch viewModel.state {
         case .standby:
-            ReactorRings(diameter: 112).transition(.opacity)
+            ReactorRings(diameter: 92).transition(.opacity)
         case .listening:
             ListeningPulse(color: .hudBad)
         default:
-            Circle()
-                .strokeBorder(Color.hudLineStrong, lineWidth: HUDMetrics.hairline)
-                .frame(width: 88, height: 88)
-                .allowsHitTesting(false)
+            EmptyView()
         }
     }
 
@@ -730,9 +781,8 @@ struct ContentView: View {
     private var micButtonColor: Color {
         switch viewModel.state {
         case .listening: return .hudBad
-        case .thinking: return .hudGold
-        case .speaking: return .hudCyan
-        default: return micIsDimmed ? .hudLineStrong : .hudCyan
+        case .thinking, .speaking: return headTint
+        default: return micIsDimmed ? .hudElevated : headTint
         }
     }
 
@@ -779,8 +829,8 @@ struct ContentView: View {
 
     private var routeLabel: String {
         switch viewModel.route {
-        case .pc: return viewModel.viaTailscale ? "PC · away" : "PC"
-        case .direct: return "Direct"
+        case .pc: return viewModel.viaTailscale ? "Tailscale • PC online" : "Wi-Fi • PC online"
+        case .direct: return "Direct • Claude API"
         case .none: return "Offline"
         }
     }
@@ -790,16 +840,6 @@ struct ContentView: View {
         case .pc: return viewModel.viaTailscale ? "Connected to the PC via Tailscale while away" : "Connected to the PC"
         case .direct: return "No PC, connected directly to Claude"
         case .none: return "Not connected"
-        }
-    }
-
-    private var frameSourceColor: Color {
-        switch viewModel.frameSourceStatus {
-        case .connected: return .hudOK
-        case .standby: return .hudOK.opacity(0.7)
-        case .connecting: return .hudWarn
-        case .error: return .hudBad
-        case .disconnected: return .hudMuted
         }
     }
 
@@ -900,64 +940,6 @@ struct CameraPreviewView: UIViewRepresentable {
 }
 
 // MARK: - Glasses preview
-
-/// Separate subview so that only it is redrawn on every video frame.
-struct RayBanLayer: View {
-    @ObservedObject var rayBanManager: RayBanManager
-    let status: FrameSourceStatus
-    let isConnected: Bool
-
-    var body: some View {
-        ZStack {
-            RayBanVideoView(rayBanManager: rayBanManager)
-            if rayBanManager.latestImage == nil {
-                HUDBackdrop()
-                VStack(spacing: 18) {
-                    lens
-                    if status == .standby && isConnected {
-                        HUDLabel("Camera off")
-                        Text("The glasses only take a photo on demand – when you show or ask something (\"What is that?\").")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.hudMuted)
-                            .multilineTextAlignment(.center)
-                    } else if status.isConnected {
-                        ProgressView().tint(.hudCyan)
-                        HUDLabel("Receiving image from the glasses …")
-                    } else {
-                        Text(isConnected ? status.label : "Connect to the PC first")
-                            .font(.hudMono(13))
-                            .foregroundStyle(Color.hudMuted)
-                            .multilineTextAlignment(.center)
-                    }
-                }
-                .padding(.horizontal, 28)
-                .padding(.vertical, 32)
-                .overlay(HUDCorners(length: 18).stroke(Color.hudCyan.opacity(0.7), lineWidth: 2))
-                .padding(.horizontal, 32)
-                .accessibilityElement(children: .combine)
-            }
-        }
-    }
-
-    /// Glasses icon inside a stationary lens made of hairlines
-    private var lens: some View {
-        ZStack {
-            Circle()
-                .fill(RadialGradient(colors: [Color.hudGlow, .clear], center: .center, startRadius: 0, endRadius: 64))
-            Circle()
-                .strokeBorder(Color.hudLineStrong, lineWidth: HUDMetrics.hairline)
-            Circle()
-                .stroke(Color.hudRing, style: StrokeStyle(lineWidth: HUDMetrics.hairline, dash: [3, 4]))
-                .padding(10)
-            Image(systemName: "eyeglasses")
-                .font(.system(size: 46, weight: .thin))
-                .foregroundStyle(Color.hudCyan)
-                .hudGlow(radius: 10)
-        }
-        .frame(width: 128, height: 128)
-        .accessibilityHidden(true)
-    }
-}
 
 struct BatteryBadge: View {
     @ObservedObject var rayBanManager: RayBanManager

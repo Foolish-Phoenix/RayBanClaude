@@ -33,7 +33,20 @@ enum Head: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var color: Color {
+    /// Two or three words under the head's name on the Live screen
+    var tagline: String {
+        switch self {
+        case .atlas: return "Tech & Trades"
+        case .sage: return "Calm & General"
+        case .bella: return "Creative & Food"
+        }
+    }
+
+    /// The head's color – the user's pick from Settings → Colors, else the built-in one
+    var color: Color { HeadColors.color(for: self) }
+
+    /// Built-in color (amber, green, purple)
+    var defaultColor: Color {
         switch self {
         case .atlas: return .hudGold
         case .sage: return .hudCyan

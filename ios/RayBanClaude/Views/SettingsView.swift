@@ -6,6 +6,10 @@ struct SettingsView: View {
     @ObservedObject var modeManager: ModeManager
     /// Shown as a tab (Balaur 3.1) – no "Done" button then
     var embedded = false
+    // Head colors (Settings → Heads): reading them here redraws the page when one changes
+    @AppStorage(HeadColors.key(for: .atlas)) private var atlasColor = ""
+    @AppStorage(HeadColors.key(for: .sage)) private var sageColor = ""
+    @AppStorage(HeadColors.key(for: .bella)) private var bellaColor = ""
     @Environment(\.dismiss) private var dismiss
 
     @State private var portText = ""
@@ -369,15 +373,24 @@ struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(Color.hudInk.opacity(0.85))
                     }
+                    ColorPicker("\(head.name) color", selection: colorBinding(for: head), supportsOpacity: false)
+                        .labelsHidden()
                 }
                 .padding(.vertical, 2)
-                .accessibilityElement(children: .combine)
+            }
+            if !(atlasColor + sageColor + bellaColor).isEmpty {
+                Button("Reset colors") { HeadColors.reset() }
             }
         } header: {
             HUDLabel("Heads")
         } footer: {
-            Text("Say \"Hey Balaur\" and Claude picks the head that fits your question – or call one by name and it answers, follow-ups included. Each head's voice is set in the PC dashboard (local voices like Kokoro); without the PC the iPhone voice changes its pitch and pace per head.")
+            Text("Tap a color dot to give a head your own color – the app tints itself with the head that is answering. Say \"Hey Balaur\" and Claude picks the head that fits your question – or call one by name and it answers, follow-ups included. Each head's voice is set in the PC dashboard (local voices like Kokoro); without the PC the iPhone voice changes its pitch and pace per head.")
         }
+    }
+
+    /// Color picker of a head: writes through the same keys the @AppStorage properties read
+    private func colorBinding(for head: Head) -> Binding<Color> {
+        Binding(get: { head.color }, set: { HeadColors.set($0, for: head) })
     }
 
     // MARK: - Language
