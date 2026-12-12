@@ -62,8 +62,10 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
     static let shared = AudioDataPlayer()
     private var player: AVAudioPlayer?
     private var completion: (() -> Void)?
-    /// Playback volume (0–1); lowered for whispered answers
-    var volume: Float = 1
+    /// Playback volume (0–1); lowered for whispered answers. Normal is a little below full: the Bluetooth call
+    /// link to the glasses distorts (crackles) on loud, full-scale voice audio.
+    var volume: Float = AudioDataPlayer.normalVolume
+    static let normalVolume: Float = 0.8
 
     /// Plays in the existing voice chat session – no switching to `.playback`
     /// (that broke the Bluetooth route on the glasses).
@@ -137,7 +139,7 @@ final class SpeechManager: NSObject, ObservableObject {
     static let whisperLevel: Float = -40
     /// Play answers quietly (a whispered question)
     var quiet = false {
-        didSet { AudioDataPlayer.shared.volume = quiet ? Self.quietVolume : 1 }
+        didSet { AudioDataPlayer.shared.volume = quiet ? Self.quietVolume : AudioDataPlayer.normalVolume }
     }
     static let quietVolume: Float = 0.4
     /// Short diagnostic note when the PC's voice audio could not be used (shown in the transcript)
@@ -700,7 +702,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private func speakWithApple(_ text: String, head: Head? = nil) {
         try? AudioSessionManager.shared.configureForVoiceChat()
         let utterance = AVSpeechUtterance(string: text)
-        utterance.volume = quiet ? Self.quietVolume : 1
+        utterance.volume = quiet ? Self.quietVolume : AudioDataPlayer.normalVolume
         utterance.voice = Self.bestVoice(for: languageCode, gender: head?.preferredGender)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * (head?.speechRate ?? 1)
         utterance.pitchMultiplier = head?.speechPitch ?? 1

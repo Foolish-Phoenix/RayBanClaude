@@ -9,14 +9,17 @@ final class Earcons {
     static let shared = Earcons()
 
     private var players: [AVAudioPlayer] = []
-    private let click = Earcons.wav(tones: [(2_600, 0.012, 0.30)])
-    private let shutter = Earcons.wav(tones: [(1_900, 0.018, 0.35), (0, 0.035, 0), (1_400, 0.025, 0.30)], noise: true)
-    /// A low, slow "breath" (soft swell and fade, no hard edge) – not a beep
-    private let pulse = Earcons.wav(tones: [(196, 0.5, 0.22)], fade: 0.22, softOctave: true)
+    // With the glasses' microphone open, sound reaches them over the Bluetooth call link, which only carries about
+    // 300–3,400 Hz. Every sound stays inside that band: no noise bursts (they turn into static), nothing very low
+    // (it disappears) and nothing very high (it aliases into hiss).
+    private let click = Earcons.wav(tones: [(1_200, 0.025, 0.25)], fade: 0.008)
+    private let shutter = Earcons.wav(tones: [(1_500, 0.03, 0.25), (0, 0.04, 0), (1_000, 0.04, 0.22)], fade: 0.008)
+    /// A slow, soft swell (no hard edge) – not a beep
+    private let pulse = Earcons.wav(tones: [(392, 0.5, 0.22)], fade: 0.22, softOctave: true)
     private let clickVolume: Float = 0.5
     private let shutterVolume: Float = 0.6
     private let pulseVolume: Float = 0.12
-    private let fillerVolume: Float = 0.9
+    private let fillerVolume: Float = AudioDataPlayer.normalVolume
 
     /// The microphone heard you and the question is on its way
     func playClick() { play(click, volume: clickVolume) }
@@ -35,16 +38,14 @@ final class Earcons {
         players.append(player)
     }
 
-    /// 16-bit mono WAV from (frequency, seconds, loudness) parts; frequency 0 = silence. `noise` mixes in a
-    /// burst of noise – a mechanical shutter rather than a beep.
+    /// 16-bit mono WAV from (frequency, seconds, loudness) parts; frequency 0 = silence.
     /// - Parameters:
     ///   - fade: seconds of fade-in and fade-out (a raised-cosine curve – a long fade has no attack at all)
     ///   - softOctave: adds a quiet octave above for a rounder, less electronic tone
-    private static func wav(tones: [(frequency: Double, seconds: Double, level: Double)], noise: Bool = false,
+    private static func wav(tones: [(frequency: Double, seconds: Double, level: Double)],
                             fade fadeSeconds: Double = 0.003, softOctave: Bool = false) -> Data {
         let sampleRate = 44_100.0
         var samples: [Int16] = []
-        var generator = SystemRandomNumberGenerator()
         for tone in tones {
             let count = Int(sampleRate * tone.seconds)
             let fade = max(1, min(count / 2, Int(sampleRate * fadeSeconds)))
@@ -53,8 +54,7 @@ final class Earcons {
                 let envelope = 0.5 - 0.5 * cos(.pi * ramp)
                 let phase = 2 * .pi * tone.frequency * Double(i) / sampleRate
                 let sine = tone.frequency > 0 ? (softOctave ? 0.8 * sin(phase) + 0.2 * sin(2 * phase) : sin(phase)) : 0
-                let hiss = noise && tone.frequency > 0 ? Double.random(in: -1...1, using: &generator) : 0
-                let value = (noise ? 0.4 * sine + 0.6 * hiss : sine) * envelope * tone.level
+                let value = sine * envelope * tone.level
                 samples.append(Int16(value * Double(Int16.max)))
             }
         }
