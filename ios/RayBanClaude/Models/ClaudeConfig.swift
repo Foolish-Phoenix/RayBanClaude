@@ -30,7 +30,10 @@ struct ClaudeConfig: Codable, Equatable {
     var connectionMode: ConnectionMode = .channel
     var videoFrameInterval: TimeInterval = 1.0
     var videoJPEGQuality: Double = 0.85
-    var speechPauseThreshold: TimeInterval = 1.5
+    var speechPauseThreshold: TimeInterval = 1.0
+    /// Settings written before the 1.0 s default kept the old 1.5 s; moved to 1.0 s once (`pauseDefaultUpdated`)
+    var pauseDefaultUpdated: Bool = true
+    static let oldDefaultPause: TimeInterval = 1.5
     var elevenLabsVoiceId: String = "XB0fDUnXU5powFXDhCwa" // Charlotte (multilingual)
     /// Language for speech recognition and voice, e.g. "de-DE"
     var speechLanguage: String = ClaudeConfig.defaultLanguage
@@ -100,7 +103,7 @@ struct ClaudeConfig: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
-        case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled
+        case speechPauseThreshold, pauseDefaultUpdated, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, stopByVoice, stopByGlassesTap, clearVoice
         case doubleTapAction, captureButtonAction, translationLanguage, showPhotoDiagnostics, whisperReplies, soundCues, fastReadAloud
@@ -184,6 +187,11 @@ extension ClaudeConfig {
         videoFrameInterval = try c.decodeIfPresent(TimeInterval.self, forKey: .videoFrameInterval) ?? defaults.videoFrameInterval
         videoJPEGQuality = try c.decodeIfPresent(Double.self, forKey: .videoJPEGQuality) ?? defaults.videoJPEGQuality
         speechPauseThreshold = try c.decodeIfPresent(TimeInterval.self, forKey: .speechPauseThreshold) ?? defaults.speechPauseThreshold
+        // Saved before build 32: the old default 1.5 s becomes the new 1.0 s once; a value the user picked stays
+        if try c.decodeIfPresent(Bool.self, forKey: .pauseDefaultUpdated) != true, speechPauseThreshold == Self.oldDefaultPause {
+            speechPauseThreshold = defaults.speechPauseThreshold
+        }
+        pauseDefaultUpdated = true
         elevenLabsVoiceId = try c.decodeIfPresent(String.self, forKey: .elevenLabsVoiceId) ?? defaults.elevenLabsVoiceId
         speechLanguage = try c.decodeIfPresent(String.self, forKey: .speechLanguage) ?? defaults.speechLanguage
         autoListen = try c.decodeIfPresent(Bool.self, forKey: .autoListen) ?? defaults.autoListen
