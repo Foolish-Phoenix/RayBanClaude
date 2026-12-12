@@ -244,7 +244,8 @@ final class SessionViewModel: ObservableObject {
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.gesturesEnabled = config.glassesGestures
-        speechManager.stopByVoiceEnabled = config.stopByVoice
+        speechManager.stopByVoiceEnabled = config.stopByVoice && !config.clearVoice
+        speechManager.clearVoiceEnabled = config.clearVoice
         RemoteStopControl.shared.enabled = config.stopByGlassesTap
     }
 
@@ -445,6 +446,11 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func setupSpeechCallbacks() {
+        // Meta warns against switching the audio session while a glasses camera or gesture session is open
+        speechManager.canSwitchAudioLink = { [weak self] in
+            guard let self else { return false }
+            return !self.rayBanManager.isRunning && !self.config.glassesGestures
+        }
         speechManager.onSpeechPause = { [weak self] text in
             if self?.config.soundCues == true { Earcons.shared.playClick() }
             Task { await self?.handleUserSpeech(text) }

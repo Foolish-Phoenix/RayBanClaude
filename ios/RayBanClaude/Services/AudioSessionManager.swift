@@ -31,8 +31,32 @@ final class AudioSessionManager {
         }
     }
 
+    /// "Clear voice": an answer is playing over the glasses' music link (A2DP) – the microphone is off meanwhile
+    private(set) var isClearVoice = false
+
+    /// Answers sound clean on the glasses: the music link instead of the call link. Only while nothing listens –
+    /// the next listen switches back via `configureForVoiceChat`.
+    func configureForClearVoice() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, mode: .spokenAudio, options: [])
+        try session.setActive(true)
+        isHoldingSession = true
+        isClearVoice = true
+    }
+
+    /// For playing sound: keeps the clear-voice link while it is on, otherwise the voice chat session
+    func configureForOutput() throws {
+        if !isClearVoice { try configureForVoiceChat() }
+    }
+
+    /// The glasses are heard over their call link right now (the microphone is open)
+    var isOutputOnCallLink: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .bluetoothHFP }
+    }
+
     /// Voice chat with Bluetooth microphone (glasses). Idempotent: changes nothing if already suitable.
     func configureForVoiceChat() throws {
+        isClearVoice = false
         let session = AVAudioSession.sharedInstance()
         let alreadyConfigured = session.category == .playAndRecord
             && session.mode == .voiceChat
@@ -101,6 +125,10 @@ final class AudioSessionManager {
     /// Ray-Ban Meta / Oakley Meta is recognized by the Bluetooth device name
     static func isMetaGlasses(_ port: AVAudioSessionPortDescription) -> Bool {
         guard isBluetooth(port) else { return false }
+        return hasMetaName(port)
+    }
+
+    private static func hasMetaName(_ port: AVAudioSessionPortDescription) -> Bool {
         let name = port.portName.lowercased()
         return ["ray-ban", "rayban", "ray ban", "meta", "oakley"].contains { name.contains($0) }
     }
@@ -110,6 +138,8 @@ final class AudioSessionManager {
         let session = AVAudioSession.sharedInstance()
         return (session.availableInputs ?? []).contains(where: Self.isMetaGlasses)
             || session.currentRoute.inputs.contains(where: Self.isMetaGlasses)
+            // During a clear-voice answer the glasses are a music output, not a microphone
+            || (isClearVoice && session.currentRoute.outputs.contains { $0.portType == .bluetoothA2DP && Self.hasMetaName($0) })
     }
 
     var isBluetoothInputActive: Bool {
@@ -158,7 +188,7 @@ final class AudioSessionManager {
         }
         // Glasses (back) or route changed externally → take the glasses back, but only while the app is
         // using the audio itself – never touch the route of another app's music.
-        guard isHoldingSession else { return }
+        guard isHoldingSession, !isClearVoice else { return }
         if reason == .newDeviceAvailable || reason == .override || reason == .routeConfigurationChange {
             routeToBluetoothMicIfAvailable()
         }

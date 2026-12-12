@@ -67,18 +67,22 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
     var volume: Float = AudioDataPlayer.normalVolume
     static let normalVolume: Float = 0.8
 
-    /// Plays in the existing voice chat session – no switching to `.playback`
-    /// (that broke the Bluetooth route on the glasses).
+    /// Wait before the next sound starts – the glasses need a moment to switch to their music link
+    var startDelay: TimeInterval = 0
+
+    /// Plays in the voice chat session – or on the music link while "clear voice" switched to it for this answer
     func play(data: Data, completion: @escaping () -> Void) {
         stop()
         do {
-            try AudioSessionManager.shared.configureForVoiceChat()
+            try AudioSessionManager.shared.configureForOutput()
             let player = try AVAudioPlayer(data: data)
             player.delegate = self
             player.volume = volume
             self.player = player
             self.completion = completion
-            if !player.play() { finish() }
+            let delay = startDelay
+            startDelay = 0
+            if !(delay > 0 ? player.play(atTime: player.deviceCurrentTime + delay) : player.play()) { finish() }
         } catch {
             print("[Audio] Playback failed: \(error)")
             completion()
@@ -609,6 +613,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private func playPart(_ data: Data) {
         partPlaying = true
         AudioDataPlayer.shared.play(data: data) { [weak self] in self?.partFinished() }
+        appleStartDelay = 0
     }
 
     private func partFinished() {
@@ -654,13 +659,47 @@ final class SpeechManager: NSObject, ObservableObject {
         endBargeIn()
     }
 
+    /// "Clear voice on the glasses": answers play over the music link (clean sound), the mic is off meanwhile
+    var clearVoiceEnabled = false
+    /// Whether switching the audio link is safe right now (no glasses camera or gesture session open)
+    var canSwitchAudioLink: () -> Bool = { false }
+    /// The glasses need about this long to bring up their music link – without it the first word is cut off
+    private let clearVoiceSwitchDelay: TimeInterval = 0.6
+
     /// An answer starts: listen for "stop" and the glasses tap while it plays
     private func beginSpeaking(_ text: String) {
         isSpeaking = true
         spokenText = text
-        startBargeIn()
+        if !enterClearVoiceIfWanted() { startBargeIn() }
         RemoteStopControl.shared.activate()
     }
+
+    /// Switch to the glasses' music link for this answer. The microphone goes off until the next listen.
+    /// - Returns: true when the answer plays on the music link (then there is no "stop" by voice)
+    private func enterClearVoiceIfWanted() -> Bool {
+        let session = AudioSessionManager.shared
+        if session.isClearVoice { return true }
+        guard clearVoiceEnabled, !isRecording, session.isOutputOnCallLink, canSwitchAudioLink() else { return false }
+        stopListening()
+        if audioEngine.isRunning { audioEngine.stop() }
+        if tapInstalled {
+            audioEngine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
+        do {
+            try session.configureForClearVoice()
+        } catch {
+            print("[Audio] Clear voice not possible: \(error.localizedDescription)")
+            try? session.configureForVoiceChat()
+            return false
+        }
+        AudioDataPlayer.shared.startDelay = clearVoiceSwitchDelay
+        appleStartDelay = clearVoiceSwitchDelay
+        return true
+    }
+
+    /// Same wait for the iPhone voice
+    private var appleStartDelay: TimeInterval = 0
 
     /// Stop the sound only – listening (e.g. the command after "Hey Balaur") continues
     private func haltPlayback() {
@@ -700,8 +739,11 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// iPhone voice; each head sounds a little different (voice gender, pitch, rate)
     private func speakWithApple(_ text: String, head: Head? = nil) {
-        try? AudioSessionManager.shared.configureForVoiceChat()
+        try? AudioSessionManager.shared.configureForOutput()
         let utterance = AVSpeechUtterance(string: text)
+        utterance.preUtteranceDelay = appleStartDelay
+        appleStartDelay = 0
+        AudioDataPlayer.shared.startDelay = 0
         utterance.volume = quiet ? Self.quietVolume : AudioDataPlayer.normalVolume
         utterance.voice = Self.bestVoice(for: languageCode, gender: head?.preferredGender)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * (head?.speechRate ?? 1)

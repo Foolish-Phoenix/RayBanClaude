@@ -54,7 +54,9 @@ struct ClaudeConfig: Codable, Equatable {
     /// Off by default – experimental until tested on real glasses.
     var glassesGestures: Bool = false
     /// Say "stop" (or "Hey Balaur …") while an answer is being read out → it stops at once
-    var stopByVoice: Bool = true
+    var stopByVoice: Bool = false
+    /// Answers play over the glasses' music link – no call-link static, but no "stop" by voice while one plays
+    var clearVoice: Bool = true
     /// A single tap on the glasses (the tap that pauses music) stops an answer
     var stopByGlassesTap: Bool = true
     /// What a double tap on the touchpad does (with gestures on)
@@ -100,7 +102,7 @@ struct ClaudeConfig: Codable, Equatable {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
-        case glassesGestures, stopByVoice, stopByGlassesTap
+        case glassesGestures, stopByVoice, stopByGlassesTap, clearVoice
         case doubleTapAction, captureButtonAction, translationLanguage, showPhotoDiagnostics, whisperReplies, soundCues, fastReadAloud
     }
 
@@ -194,6 +196,7 @@ extension ClaudeConfig {
         keepScreenOn = try c.decodeIfPresent(Bool.self, forKey: .keepScreenOn) ?? defaults.keepScreenOn
         glassesGestures = try c.decodeIfPresent(Bool.self, forKey: .glassesGestures) ?? defaults.glassesGestures
         stopByVoice = try c.decodeIfPresent(Bool.self, forKey: .stopByVoice) ?? defaults.stopByVoice
+        clearVoice = try c.decodeIfPresent(Bool.self, forKey: .clearVoice) ?? defaults.clearVoice
         stopByGlassesTap = try c.decodeIfPresent(Bool.self, forKey: .stopByGlassesTap) ?? defaults.stopByGlassesTap
         // An unknown action (from a newer build) falls back instead of wiping all settings
         doubleTapAction = (try? c.decodeIfPresent(GestureAction.self, forKey: .doubleTapAction)) ?? defaults.doubleTapAction
