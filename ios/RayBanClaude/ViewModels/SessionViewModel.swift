@@ -145,6 +145,11 @@ final class SessionViewModel: ObservableObject {
     private var speculativePhoto: (task: Task<Data?, Never>, started: Date)?
     /// An early photo older than this is stale (the user asked something else in between)
     private let speculativePhotoValidity: TimeInterval = 10
+    /// "One sec." in each head's voice, from the PC's local voice server
+    private var fillerClips: [Head: [Data]] = [:]
+    /// Soft pulse every so often while Claude is thinking
+    private var thinkingPulse: Task<Void, Never>?
+    private let thinkingPulseInterval: UInt64 = 1_200_000_000
     private var recordingURL: URL?
     /// Checks that the recording still has the microphone (another app or a call can take it)
     private var recordingCheck: Task<Void, Never>?
@@ -405,6 +410,7 @@ final class SessionViewModel: ObservableObject {
             self?.notesLoading = false
         }
         bridge.onPhotoSaved = { [weak self] ok, message in self?.photoSaved(ok: ok, message: message) }
+        bridge.onFillers = { [weak self] clips in self?.fillerClips = clips }
         bridge.onReply = { [weak self] reply in self?.handleReply(reply) }
         bridge.onAudioPart = { [weak self] id, text, audio in
             guard let self, id == self.splitReplyId else { return }
@@ -440,6 +446,7 @@ final class SessionViewModel: ObservableObject {
 
     private func setupSpeechCallbacks() {
         speechManager.onSpeechPause = { [weak self] text in
+            if self?.config.soundCues == true { Earcons.shared.playClick() }
             Task { await self?.handleUserSpeech(text) }
         }
         speechManager.onVoiceNote = { [weak self] note in
@@ -1004,6 +1011,11 @@ final class SessionViewModel: ObservableObject {
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off (never while translating)
         let wantsPhoto = translatorLanguage == nil && (forcePhoto || VisionIntent.needsImage(shown))
         if !wantsPhoto { discardSpeculativePhoto() }
+        startThinkingPulse()
+        // The photo takes a moment to go out – "One sec." in the head's own voice fills the gap
+        if wantsPhoto, viaChannel, config.soundCues, let clip = fillerClips[effectiveHead ?? .sage]?.randomElement() {
+            Earcons.shared.playFiller(clip)
+        }
         let image = wantsPhoto ? await photoForQuestion() : nil
         // Small text (serial numbers, fine print): a sharp crop helps Claude read it
         var crop: Data?
@@ -1068,10 +1080,24 @@ final class SessionViewModel: ObservableObject {
 
     /// A photo is used: glasses photos go to the gallery, and it becomes "the photo from just now"
     private func acceptPhoto(_ photo: Data, fromGlasses: Bool, forClaude: Bool) -> Data {
+        if config.soundCues { Earcons.shared.playShutter() }
         if fromGlasses { photoAwaitingCaption = gallery.save(photo) }
         lastPhoto = (photo, Date())
         if forClaude { transcript.append(TranscriptMessage(role: .system, text: "📸 Photo sent to Claude")) }
         return photo
+    }
+
+    /// A soft pulse while Claude works, so a slow answer never feels like a dropped connection
+    private func startThinkingPulse() {
+        thinkingPulse?.cancel()
+        guard config.soundCues else { return }
+        thinkingPulse = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: self?.thinkingPulseInterval ?? 0)
+                guard let self, !Task.isCancelled, self.isProcessing else { return }
+                if !self.speechManager.isSpeaking { Earcons.shared.playPulse() }
+            }
+        }
     }
 
     /// "Look at this …" while still talking: the glasses take the photo now instead of after the speech pause.
@@ -1282,6 +1308,8 @@ final class SessionViewModel: ObservableObject {
     private func finishProcessing() {
         watchdog?.cancel()
         watchdog = nil
+        thinkingPulse?.cancel()
+        thinkingPulse = nil
         isProcessing = false
         if state == .thinking { state = restingState }
     }
@@ -1449,7 +1477,9 @@ extension SessionViewModel {
     /// true = handled here (also when it only explains why it can't be done)
     private func runLocal(_ intent: LocalIntent, said: String) async -> Bool {
         // Claude reads text and keeps notes better – the iPhone only steps in without it
-        if intent.onlyOffline && canTalk { return false }
+        // …unless "Read text with the iPhone (faster)" is on
+        let iPhoneReads = intent == .readText && config.fastReadAloud
+        if intent.onlyOffline && canTalk && !iPhoneReads { return false }
         currentTranscription = ""
         switch intent {
         case .time:
@@ -1524,12 +1554,27 @@ extension SessionViewModel {
         case .convert(let answer):
             answerLocally(said, answer)
         case .readText:
-            rayBanManager.prepareCapture()
-            guard let photo = await takePhoto(forClaude: false) else {
+            var photo: Data?
+            if let early = speculativePhoto {
+                speculativePhoto = nil
+                if Date().timeIntervalSince(early.started) < speculativePhotoValidity, let data = await early.task.value {
+                    photo = acceptPhoto(data, fromGlasses: true, forClaude: false)
+                }
+            }
+            if photo == nil {
+                rayBanManager.prepareCapture()
+                photo = await takePhoto(forClaude: false)
+            }
+            guard let photo else {
                 answerLocally(said, "I couldn't get a photo – are the glasses ready?")
                 return true
             }
             let text = await PhotoAnalyzer.readText(photo) ?? ""
+            if text.isEmpty && canTalk {
+                // Handwriting or a fancy font the iPhone can't read – Claude takes over
+                await ask(said, shownAs: said, forcePhoto: true)
+                return true
+            }
             answerLocally(said, text.isEmpty ? "I can't see any text – try holding it closer." : "It says: \(text)")
         case .offlineNote(let text):
             offlineNotes.add(text)

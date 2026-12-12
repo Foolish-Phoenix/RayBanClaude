@@ -68,6 +68,11 @@ struct ClaudeConfig: Codable, Equatable {
     var showPhotoDiagnostics: Bool = false
     /// A whispered question gets a short answer played quietly
     var whisperReplies: Bool = true
+    /// Click when a question is sent, shutter on a photo, soft pulse while Claude thinks, "One sec." while a photo goes out
+    var soundCues: Bool = true
+    /// "Read this" is read by the iPhone itself (about half a second) even with Claude reachable – Claude reads fancy
+    /// fonts and handwriting better
+    var fastReadAloud: Bool = false
 
     // Secrets are stored in the Keychain, not in UserDefaults
     var channelToken: String = ""
@@ -96,7 +101,7 @@ struct ClaudeConfig: Codable, Equatable {
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, stopByVoice, stopByGlassesTap
-        case doubleTapAction, captureButtonAction, translationLanguage, showPhotoDiagnostics, whisperReplies
+        case doubleTapAction, captureButtonAction, translationLanguage, showPhotoDiagnostics, whisperReplies, soundCues, fastReadAloud
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
@@ -196,5 +201,7 @@ extension ClaudeConfig {
         translationLanguage = try c.decodeIfPresent(String.self, forKey: .translationLanguage) ?? defaults.translationLanguage
         showPhotoDiagnostics = try c.decodeIfPresent(Bool.self, forKey: .showPhotoDiagnostics) ?? defaults.showPhotoDiagnostics
         whisperReplies = try c.decodeIfPresent(Bool.self, forKey: .whisperReplies) ?? defaults.whisperReplies
+        soundCues = try c.decodeIfPresent(Bool.self, forKey: .soundCues) ?? defaults.soundCues
+        fastReadAloud = try c.decodeIfPresent(Bool.self, forKey: .fastReadAloud) ?? defaults.fastReadAloud
     }
 }

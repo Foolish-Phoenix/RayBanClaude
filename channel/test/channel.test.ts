@@ -295,8 +295,12 @@ describe('Message flow app ↔ Claude', () => {
       const reply = await waitFor(() => inbox.find(m => m.type === 'reply' && m.text === 'Hello from Kokoro.'), 'reply with audio')
       expect(String(reply.audio_url)).toStartWith('/files/tts-')
       expect(reply.audio_b64).toBe(Buffer.from(fakeMp3).toString('base64'))
-      // No head named → Sage's voice
-      expect(speechRequests[0]).toEqual({ model: 'kokoro', voice: 'af_heart', input: 'Hello from Kokoro.', response_format: 'mp3', speed: 0.95 })
+      // No head named → Sage's voice (the warm-up's filler phrases are requested too)
+      expect(speechRequests.find(r => r.input === 'Hello from Kokoro.')).toEqual({ model: 'kokoro', voice: 'af_heart', input: 'Hello from Kokoro.', response_format: 'mp3', speed: 0.95 })
+      // Switching to the local voice warms it up and sends every head's "One sec." clips to the app
+      const fillers = await waitFor(() => inbox.find(m => m.type === 'fillers'), 'filler clips')
+      expect(Object.keys(fillers.clips as Record<string, unknown>).sort()).toEqual(['atlas', 'bella', 'sage'])
+      expect(speechRequests.some(r => r.input === 'One sec.')).toBe(true)
       ws.close()
     } finally {
       expect((await save({ backend: 'iphone' })).status).toBe(HTTP_OK)

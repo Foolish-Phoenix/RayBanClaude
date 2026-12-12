@@ -409,6 +409,8 @@ struct SettingsView: View {
             }
             Toggle("Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
             Toggle("Answer softly when I whisper", isOn: $viewModel.config.whisperReplies)
+            Toggle("Sound cues (click, shutter, thinking pulse)", isOn: $viewModel.config.soundCues)
+            Toggle("Read text with the iPhone (faster)", isOn: $viewModel.config.fastReadAloud)
             Toggle("Say \"stop\" to cut an answer short", isOn: $viewModel.config.stopByVoice)
                 .disabled(!viewModel.config.wakeWordEnabled)
             Toggle("Tap the glasses to cut an answer short", isOn: $viewModel.config.stopByGlassesTap)

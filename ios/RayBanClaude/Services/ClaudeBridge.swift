@@ -73,6 +73,8 @@ final class ClaudeBridge: NSObject, ObservableObject {
     var onNotes: (([NoteInfo]) -> Void)?
     /// "Send this to the server": the photo was saved (or not)
     var onPhotoSaved: ((_ ok: Bool, _ message: String) -> Void)?
+    /// "One sec." clips in each head's voice (mp3), made by the PC's local voice server
+    var onFillers: (([Head: [Data]]) -> Void)?
     /// The heads' names as set in the dashboard
     @Published private(set) var headNames: [Head: String] = [:]
     var onConnected: (() -> Void)?
@@ -345,6 +347,11 @@ final class ClaudeBridge: NSObject, ObservableObject {
         case "memory":
             guard let op = json["op"] as? String, let items = json["items"] as? [String] else { return }
             onMemory?(op, items)
+        case "fillers":
+            let clips = json["clips"] as? [String: [String]] ?? [:]
+            onFillers?(Dictionary(uniqueKeysWithValues: Head.allCases.compactMap { head in
+                clips[head.rawValue].map { (head, $0.compactMap { Data(base64Encoded: $0) }) }
+            }))
         case "error":
             let message = json["message"] as? String ?? "Unknown server error"
             ErrorLog.shared.add(message, source: "Server")

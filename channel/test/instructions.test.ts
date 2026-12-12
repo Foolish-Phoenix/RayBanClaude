@@ -31,4 +31,12 @@ describe('feature instructions', () => {
     expect(text).toContain('[Meeting recording transcript')
     expect(text).toContain('note_save')
   })
+
+  test('colour readings: resistor bands, no doneness temperature from colour; heads can hand over', () => {
+    const text = FEATURE_INSTRUCTIONS.join('\n')
+    expect(text).toContain('COLOURS')
+    expect(text).toContain('yellow, violet, red = 4.7 kΩ')
+    expect(text).toContain('Never give a doneness temperature from colour')
+    expect(text).toContain('HANDING OVER BETWEEN HEADS')
+  })
 })

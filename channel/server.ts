@@ -146,6 +146,9 @@ const PHOTOS_ROOT = photosRoot(process.env)
 const HOME_ASSISTANT = haConfig(process.env)
 
 /** Does the server produce voice audio right now? (otherwise the app speaks with the iPhone voice) */
+/** Short "One sec." clips in each head's voice (base64 mp3) – the app plays one while a photo goes to Claude */
+let fillerClips: Partial<Record<HeadId, readonly string[]>> = {}
+
 function serverVoiceActive(): boolean {
   const ready: Readonly<Record<TtsBackend, boolean>> = {
     iphone: false,
@@ -275,6 +278,7 @@ type WireOut =
   | ({ readonly type: 'phone_action'; readonly id: string } & PhoneActionPayload)
   | { readonly type: 'memory'; readonly op: 'add' | 'remove'; readonly items: readonly string[] }
   | { readonly type: 'error'; readonly message: string }
+  | { readonly type: 'fillers'; readonly clips: Partial<Record<HeadId, readonly string[]>> }
 
 interface WsData { readonly ip: string }
 type Socket = ServerWebSocket<WsData>
@@ -1030,6 +1034,7 @@ async function handleTtsConfig({ req }: Ctx): Promise<Response> {
   tts.heads = headVoices({ ...Object.fromEntries(readEnvFile()), ...headUpdates })
   heads = headProfiles({ ...Object.fromEntries(readEnvFile()), ...headUpdates })
   log(`🎙 Voice output: ${TTS_BACKEND_LABELS[tts.backend]} (active immediately)`)
+  void warmUpVoice()
   return json({ ok: true, ...ttsStatus() })
 }
 
@@ -1252,6 +1257,7 @@ function startHttp(): BunServer<WsData> | undefined {
           clients.add(ws)
           log(`📱 App connected (${clients.size} active)`)
           ws.send(JSON.stringify({ type: 'status', status: 'connected', version: C.VERSION, tts: serverVoiceActive(), head_names: headNames() } satisfies WireOut))
+          if (Object.keys(fillerClips).length) ws.send(JSON.stringify({ type: 'fillers', clips: fillerClips } satisfies WireOut))
         },
         close(ws) {
           clients.delete(ws)
@@ -1299,13 +1305,27 @@ if (httpServer) {
   void warmUpVoice()
 }
 
+/** One filler phrase in one head's voice; undefined if the voice server can't say it */
+async function fillerClip(phrase: string, head: HeadId): Promise<string | undefined> {
+  const resp = await openAiTtsRequest(phrase, head).catch(() => undefined)
+  return resp?.ok ? Buffer.from(await resp.arrayBuffer()).toString('base64') : undefined
+}
+
 /**
- * A local voice server (Kokoro) loads its model and voices on the first request – say one word in every head's
- * voice at start-up, so the first real answer does not wait for that.
+ * A local voice server (Kokoro) loads its model and voices on the first request. Saying the filler phrases in every
+ * head's voice at start-up (and after the voices change) warms it up, so the first real answer does not wait –
+ * and gives the app its filler clips. Only for the local voice server: it is free, ElevenLabs is not.
  */
 async function warmUpVoice(): Promise<void> {
-  if (tts.backend !== 'openai' || !serverVoiceActive()) return
-  const results = await Promise.allSettled(HEAD_IDS.map(head => openAiTtsRequest(C.VOICE_WARM_UP_TEXT, head)))
-  const ready = results.filter(r => r.status === 'fulfilled' && r.value.ok).length
-  log(`   Voice warm-up: ${ready}/${HEAD_IDS.length} head voices ready`)
+  if (tts.backend !== 'openai' || !serverVoiceActive()) {
+    fillerClips = {}
+    return
+  }
+  const perHead = await Promise.all(HEAD_IDS.map(async head => {
+    const clips = await Promise.all(C.FILLER_PHRASES.map(phrase => fillerClip(phrase, head)))
+    return [head, clips.filter((c): c is string => c !== undefined)] as const
+  }))
+  fillerClips = Object.fromEntries(perHead.filter(([, clips]) => clips.length > 0))
+  log(`   Voice warm-up: ${Object.keys(fillerClips).length}/${HEAD_IDS.length} head voices ready`)
+  if (Object.keys(fillerClips).length) broadcast({ type: 'fillers', clips: fillerClips })
 }

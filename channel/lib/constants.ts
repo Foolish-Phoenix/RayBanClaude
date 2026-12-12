@@ -96,8 +96,8 @@ export const ELEVENLABS_SIMILARITY = 0.75
 export const OPENAI_TTS_EXAMPLE_URL = 'http://localhost:8880/v1/audio/speech'
 export const OPENAI_TTS_DEFAULT_VOICE = 'af_heart' // Kokoro's default English voice
 export const OPENAI_TTS_DEFAULT_MODEL = 'kokoro'
-// Said once per head at start-up so the local voice server has its model loaded before the first answer
-export const VOICE_WARM_UP_TEXT = 'Ready.'
+// Said in every head's voice at start-up (warms up the local voice server) – the app plays one while a photo is sent
+export const FILLER_PHRASES = ['One sec.', 'Looking.', 'Let me see.'] as const
 export const OPENAI_TTS_FORMAT = 'mp3' // the app plays MP3 directly
 
 // ── Balaur's heads: default Kokoro voice and speed per head ─────────────────────
