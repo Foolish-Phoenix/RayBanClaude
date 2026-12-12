@@ -10,6 +10,9 @@
 # session in tmux (session name "raybanclaude", started with ./start.sh). Local changes are never
 # overwritten: if the checkout has any (other than bun's lockfile), the update is skipped and logged.
 # Log: ~/.raybanclaude-update.log
+# The whole script sits in one { … } block: bash reads it completely before running it, so an update that
+# rewrites this file while it runs cannot make bash continue in the middle of the new version.
+{
 set -euo pipefail
 cd "$(dirname "$0")"
 DIR="$(pwd)"
@@ -48,7 +51,8 @@ accept_dev_prompt() {
 # shows why it stopped instead of a bare "[exited]".
 start_session() {
   # --neu: a fresh conversation – a long one makes every answer slower
-  tmux new-session -d -s "$SESSION" -c "$DIR" "./start.sh --neu"
+  # 9>&-: the tmux server lives on – it must not inherit the update lock, or every later check skips silently
+  tmux new-session -d -s "$SESSION" -c "$DIR" "./start.sh --neu" 9>&-
   tmux set-option -t "$SESSION" remain-on-exit on >/dev/null
   accept_dev_prompt
 }
@@ -120,3 +124,5 @@ if tmux has-session -t "$SESSION" 2>/dev/null; then
 fi
 start_session
 log "restarted the '$SESSION' session"
+exit 0
+}
