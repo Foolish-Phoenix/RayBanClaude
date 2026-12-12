@@ -164,9 +164,11 @@ struct RunningModeBanner: View {
                 if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(Color.hudMuted).lineLimit(2) }
             }
             Spacer()
-            Button(stopLabel, action: onStop)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(color)
+            if !stopLabel.isEmpty {
+                Button(stopLabel, action: onStop)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(color)
+            }
         }
         .padding(12)
         .hudPanel(border: color.opacity(0.5), accent: color)
@@ -194,6 +196,32 @@ struct ReplyActionButtons: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+}
+
+/// One meeting recording: play/share the audio and the transcript
+struct RecordingRow: View {
+    let recording: MeetingRecordings.Recording
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "waveform").foregroundStyle(Color.hudCyan)
+                Text(recording.name).font(.headline).foregroundStyle(Color.hudInk).lineLimit(1)
+                Spacer()
+                Text(ContentView.clock(recording.duration)).font(.caption).monospacedDigit().foregroundStyle(Color.hudMuted)
+            }
+            HStack(spacing: 8) {
+                ShareLink(item: recording.url) { Label("Audio", systemImage: "square.and.arrow.up") }
+                if let transcript = recording.transcriptURL {
+                    ShareLink(item: transcript) { Label("Transcript", systemImage: "doc.text") }
+                }
+            }
+            .buttonStyle(.bordered)
+            .font(.caption)
+            .tint(.hudCyan)
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -242,6 +270,25 @@ struct MemoryTab: View {
                     }
 
                     Section {
+                        if viewModel.recordings.isEmpty {
+                            Text("No recordings yet – say “Hey Balaur, record this meeting”.")
+                                .foregroundStyle(Color.hudMuted)
+                        }
+                        ForEach(viewModel.recordings) { recording in
+                            RecordingRow(recording: recording)
+                                .swipeActions {
+                                    Button(role: .destructive) { viewModel.deleteRecording(recording) } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
+                                }
+                        }
+                    } header: {
+                        Text("Meeting recordings")
+                    } footer: {
+                        Text("Kept on this iPhone only. When you stop, Balaur writes it down and Claude saves a summary as a note.")
+                    }
+
+                    Section {
                         NavigationLink {
                             MemoryView(memory: viewModel.memory, enabled: $viewModel.config.memoryEnabled)
                                 .navigationTitle("What Claude remembers")
@@ -255,8 +302,8 @@ struct MemoryTab: View {
             .listStyle(.insetGrouped)
             .navigationTitle("Memory")
             .hudList()
-            .refreshable { viewModel.requestNotes() }
-            .onAppear { viewModel.requestNotes() }
+            .refreshable { viewModel.requestNotes(); viewModel.refreshRecordings() }
+            .onAppear { viewModel.requestNotes(); viewModel.refreshRecordings() }
         }
     }
 }

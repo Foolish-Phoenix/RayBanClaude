@@ -27,6 +27,9 @@ enum LocalIntent: Equatable {
     case stopTranslator
     /// "Good morning", "brief me"
     case briefing
+    /// "I'm going into a meeting, start recording" – records until "stop recording"
+    case startRecording
+    case stopRecording
 
     /// nil = not a local command (send it to Claude)
     /// - Parameter ownLanguage: the user's speech language code ("en-US") – the translator picks the other language
@@ -38,6 +41,12 @@ enum LocalIntent: Equatable {
         let has = { (phrase: String) in text.contains(phrase) }
         let startsWithAny = { (phrases: [String]) in phrases.contains { text.hasPrefix($0) } }
 
+        if startsWithAny(["stop recording", "stop the recording", "end the recording", "end recording", "finish recording"]) {
+            return .stopRecording
+        }
+        if has("start recording") || has("start a recording") || startsWithAny(["record this meeting", "record the meeting", "record this conversation"]) {
+            return .startRecording
+        }
         // Short questions only – "what time does the store close" is for Claude
         if words.count <= 6, startsWithAny(["what time is it", "what's the time", "whats the time", "what is the time", "time please"]) {
             return .time

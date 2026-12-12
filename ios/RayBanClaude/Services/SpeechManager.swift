@@ -369,6 +369,29 @@ final class SpeechManager: NSObject, ObservableObject {
         }
     }
 
+    /// A meeting is being recorded (the microphone stays on even without the wake word)
+    private(set) var isRecording = false
+
+    /// Record the microphone into an .m4a file until `stopRecording`
+    func startRecording(to url: URL) throws {
+        try ensureEngineRunning()
+        let format = audioEngine.inputNode.outputFormat(forBus: 0)
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: format.sampleRate,
+                                       AVNumberOfChannelsKey: format.channelCount]
+        let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32,
+                                   interleaved: format.isInterleaved)
+        sink.setRecording(file)
+        isRecording = true
+    }
+
+    /// - Returns: false when part of the recording could not be written (the microphone route changed)
+    @discardableResult
+    func stopRecording() -> Bool {
+        guard isRecording else { return true }
+        isRecording = false
+        return !sink.setRecording(nil)
+    }
+
     /// Release the microphone completely (no wake word, pause, other app, app disconnected) – the orange dot
     /// disappears too.
     /// - Parameter deactivateSession: also deactivate the audio session so other apps (dictation, Voice Memos)
@@ -376,6 +399,9 @@ final class SpeechManager: NSObject, ObservableObject {
     ///   session while the glasses are connected, so it is not done on every normal stop.
     func releaseMicrophone(deactivateSession: Bool = false) {
         stopListening()
+        // A meeting recording keeps the microphone – unless it really has to go (another app, a call)
+        if isRecording && !deactivateSession { return }
+        if isRecording { stopRecording() }
         let wasHolding = audioEngine.isRunning || tapInstalled
         if audioEngine.isRunning { audioEngine.stop() }
         if tapInstalled {
@@ -402,6 +428,8 @@ final class SpeechManager: NSObject, ObservableObject {
             startBargeIn()
         case nil: break
         }
+        // Keep a meeting recording going even when nothing else listens (a new format is flagged by the sink)
+        if isRecording && !audioEngine.isRunning { try? ensureEngineRunning() }
     }
 
     private func handleTranscript(_ text: String, isFinal: Bool) {
@@ -700,6 +728,9 @@ final class RecognitionSink: @unchecked Sendable {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     /// Loudest buffer (dBFS) since the last request started – a whisper stays far below normal speech
     private var peak: Float = RecognitionSink.silence
+    /// Meeting recording: every microphone buffer is also written here (the wake word keeps working)
+    private var recording: AVAudioFile?
+    private var recordingFailed = false
 
     static let silence: Float = -160
 
@@ -722,8 +753,30 @@ final class RecognitionSink: @unchecked Sendable {
         lock.lock()
         let current = request
         if current != nil { peak = max(peak, level) }
+        let file = recording
         lock.unlock()
         current?.append(buffer)
+        if let file {
+            do {
+                try file.write(from: buffer)
+            } catch {
+                // A route change (glasses ↔ iPhone) changes the format mid-recording – the rest is lost, say so once
+                lock.lock()
+                recordingFailed = true
+                lock.unlock()
+            }
+        }
+    }
+
+    /// Start (file) or stop (nil) writing the microphone to a file; returns whether writing failed on the way
+    @discardableResult
+    func setRecording(_ file: AVAudioFile?) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let failed = recordingFailed
+        recording = file
+        recordingFailed = false
+        return failed
     }
 
     /// RMS level of the first channel in dBFS

@@ -23,4 +23,12 @@ describe('feature instructions', () => {
     expect(text).toContain('credit card (85.6 × 54 mm)')
     expect(text).toContain('whisper: true')
   })
+
+  test('made files are attached with reply files; meeting transcripts become a note with a summary', () => {
+    const text = FEATURE_INSTRUCTIONS.join('\n')
+    expect(text).toContain('MAKING FILES')
+    expect(text).toContain('attach it with reply files')
+    expect(text).toContain('[Meeting recording transcript')
+    expect(text).toContain('note_save')
+  })
 })

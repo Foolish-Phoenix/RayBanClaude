@@ -292,6 +292,13 @@ struct ContentView: View {
 
     private static let recentLimit = 20
 
+    /// 75 → "1:15", 3725 → "1:02:05"
+    static func clock(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds))
+        let hours = total / 3600, minutes = (total % 3600) / 60, rest = total % 60
+        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
+    }
+
     /// Guide, pinned photo, watch and translator – what is running right now
     private var modeCards: some View {
         VStack(spacing: 0) {
@@ -309,6 +316,20 @@ struct ContentView: View {
             if let target = viewModel.watchTarget {
                 RunningModeBanner(icon: "eye", color: .hudGold, title: "Watching: \(target)",
                                   detail: viewModel.watchStatus, stopLabel: "Stop") { viewModel.stopWatch() }
+                    .padding(.horizontal, 16).padding(.top, 8)
+            }
+            if let started = viewModel.recordingStarted {
+                TimelineView(.periodic(from: started, by: 1)) { context in
+                    RunningModeBanner(icon: "record.circle", color: .red,
+                                      title: "Recording · \(Self.clock(context.date.timeIntervalSince(started)))",
+                                      detail: "Saved on this iPhone, transcribed when you stop", stopLabel: "Stop") {
+                        Task { await viewModel.stopMeetingRecording() }
+                    }
+                }
+                .padding(.horizontal, 16).padding(.top, 8)
+            } else if viewModel.transcribing {
+                RunningModeBanner(icon: "text.bubble", color: .hudCyan, title: "Writing down the recording …",
+                                  detail: "", stopLabel: "") {}
                     .padding(.horizontal, 16).padding(.top, 8)
             }
             if let language = viewModel.translatorLanguage {

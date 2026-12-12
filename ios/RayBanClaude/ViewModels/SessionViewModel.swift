@@ -121,6 +121,12 @@ final class SessionViewModel: ObservableObject {
     @Published private(set) var translatorLanguage: String?
     /// Phone battery low: the wake word is off, tap the mic to talk
     @Published private(set) var lowBatteryMode = false
+    /// Meeting recording running since (nil = not recording)
+    @Published private(set) var recordingStarted: Date?
+    /// Meeting recordings on the iPhone (Memory tab)
+    @Published private(set) var recordings: [MeetingRecordings.Recording] = []
+    /// A finished recording is being turned into text
+    @Published private(set) var transcribing = false
 
     /// "Would you like me to open the app?" – a yes opens this link via a notification
     private var pendingOpenApp: URL?
@@ -133,6 +139,12 @@ final class SessionViewModel: ObservableObject {
     /// Voice asked to send it: say the result too
     private var announcePhotoSaved = false
     private var watchTask: Task<Void, Never>?
+    private var recordingURL: URL?
+    /// Checks that the recording still has the microphone (another app or a call can take it)
+    private var recordingCheck: Task<Void, Never>?
+    private let recordingCheckInterval: UInt64 = 2_000_000_000
+    /// The server takes up to 8000 characters per message – a longer transcript is cut, the full text stays on the phone
+    private let maxTranscriptChars = 7000
     /// Translator: true while the other person is speaking (recognizer in their language)
     private var translatorHearsOther = false
     /// Watch & alert: a photo every … seconds, at most … photos (10 minutes)
@@ -867,6 +879,24 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    /// Images Claude made on the server (a schematic, a diagram, a picture) land in the gallery too
+    private func addMadeImages(_ reply: ClaudeBridge.Reply) async {
+        for (offset, file) in reply.attachments.filter(\.isImage).enumerated() {
+            guard let request = bridge.fileRequest(file.path),
+                  let (data, response) = try? await URLSession.shared.data(for: request),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let jpeg = UIImage(data: data)?.jpegData(compressionQuality: Self.madeImageQuality) else {
+                ErrorLog.shared.add("Could not add \(file.name) to the gallery", source: "Gallery")
+                continue
+            }
+            // One second apart: gallery file names are per second
+            guard let photo = gallery.save(jpeg, at: Date().addingTimeInterval(TimeInterval(offset))) else { continue }
+            gallery.setCaption("Made by Balaur: \(reply.caption ?? file.name)", for: photo)
+        }
+    }
+
+    private static let madeImageQuality: CGFloat = 0.9
+
     /// Camera button on the Live screen: a photo straight into the gallery
     func snapPhoto() async {
         await snapToGallery()
@@ -1155,6 +1185,9 @@ final class SessionViewModel: ObservableObject {
         transcript.append(TranscriptMessage(id: reply.id, role: .assistant, text: reply.text, attachments: reply.attachments,
                                             head: reply.head, actions: reply.actions))
         finishProcessing()
+        if reply.attachments.contains(where: \.isImage) {
+            Task { await addMadeImages(reply) }
+        }
         if let caption = reply.caption, let photo = photoAwaitingCaption {
             gallery.setCaption(caption, for: photo)
             photoAwaitingCaption = nil
@@ -1452,6 +1485,15 @@ extension SessionViewModel {
             }
             let data = await BriefingCollector.collect(timers: phoneActions.timers, glassesBattery: rayBanManager.batteryLevel)
             await ask("[Briefing data: \(data)] \(said)", shownAs: said)
+        case .startRecording:
+            startMeetingRecording(said: said)
+        case .stopRecording:
+            guard recordingStarted != nil else {
+                answerLocally(said, "I wasn't recording.")
+                return true
+            }
+            transcript.append(TranscriptMessage(role: .user, text: said))
+            await stopMeetingRecording()
         }
         return true
     }
@@ -1642,6 +1684,78 @@ extension SessionViewModel {
         watchTask = nil
         watchTarget = nil
         watchStatus = ""
+    }
+
+    // MARK: Meeting recording
+
+    private func startMeetingRecording(said: String) {
+        guard recordingStarted == nil else {
+            answerLocally(said, "I'm already recording.")
+            return
+        }
+        let url = MeetingRecordings.newURL()
+        do {
+            try speechManager.startRecording(to: url)
+        } catch {
+            ErrorLog.shared.add("Recording could not start: \(error.localizedDescription)", source: "Recording")
+            answerLocally(said, "I couldn't start recording – the microphone is busy.")
+            return
+        }
+        recordingURL = url
+        recordingStarted = Date()
+        answerLocally(said, "Recording. Say “Hey Balaur, stop recording” or tap Stop.")
+        recordingCheck = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: self?.recordingCheckInterval ?? 0)
+                guard let self, !Task.isCancelled, self.recordingStarted != nil else { return }
+                if !self.speechManager.isRecording {
+                    self.transcript.append(TranscriptMessage(role: .system, text: "🎙 Recording stopped – another app or a call took the microphone"))
+                    await self.stopMeetingRecording()
+                    return
+                }
+            }
+        }
+    }
+
+    /// Stop button and "stop recording": saves the audio, writes a transcript and gives it to Claude to summarise
+    func stopMeetingRecording() async {
+        guard let url = recordingURL, let started = recordingStarted else { return }
+        recordingCheck?.cancel()
+        recordingCheck = nil
+        let complete = speechManager.stopRecording()
+        recordingURL = nil
+        recordingStarted = nil
+        let length = Self.spoken(seconds: max(1, Int(Date().timeIntervalSince(started))))
+        speak(complete ? "Recording saved, \(length). I'm writing it down now." : "Recording saved, but part of it was lost when the microphone changed.",
+              audioPath: nil, head: .sage)
+        transcribing = true
+        let text = await MeetingRecordings.transcribe(url, language: config.speechLanguage)
+        transcribing = false
+        refreshRecordings()
+        guard let text, !text.isEmpty else {
+            ErrorLog.shared.add("No transcript for \(url.lastPathComponent)", source: "Recording")
+            speak("I couldn't make out any words. The audio is in the Memory tab.", audioPath: nil, head: .sage)
+            return
+        }
+        MeetingRecordings.saveTranscript(text, for: url)
+        guard canTalk else {
+            speak("The transcript is in the Memory tab. Claude can summarise it once the PC is connected.", audioPath: nil, head: .sage)
+            return
+        }
+        let cut = text.count > maxTranscriptChars
+        let body = cut ? String(text.prefix(maxTranscriptChars)) + " …" : text
+        let date = started.formatted(date: .abbreviated, time: .shortened)
+        await ask("[Meeting recording transcript, \(length)\(cut ? ", cut short" : "")] \(body)\n\nSave it as a note called “Meeting \(date)” with a short summary and the action items at the top, then tell me the summary in two sentences.",
+                  shownAs: "🎙 Meeting recording (\(length))")
+    }
+
+    func refreshRecordings() {
+        recordings = MeetingRecordings.all()
+    }
+
+    func deleteRecording(_ recording: MeetingRecordings.Recording) {
+        MeetingRecordings.delete(recording)
+        refreshRecordings()
     }
 
     // MARK: Live translator
