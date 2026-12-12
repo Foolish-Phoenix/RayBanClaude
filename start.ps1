@@ -48,6 +48,17 @@ if (-not $Neu -and (Test-Path (Join-Path $sessionDir '*.jsonl'))) {
 # Only RayBan Claude's own tools are pre-approved – everything else still asks
 # (on request, right on the phone via permission relay). Calls, messages and navigation
 # are always confirmed by the user on the iPhone anyway.
-claude @resume --dangerously-load-development-channels server:raybanclaude `
+# Spoken answers should come fast: a quick model at low effort. Override with the environment variables
+# RAYBANCLAUDE_MODEL / RAYBANCLAUDE_EFFORT (e.g. opus / high); set one to "none" for Claude Code's own default.
+$speed = @()
+$model = if ($null -ne $env:RAYBANCLAUDE_MODEL) { $env:RAYBANCLAUDE_MODEL } else { 'sonnet' }
+$effort = if ($null -ne $env:RAYBANCLAUDE_EFFORT) { $env:RAYBANCLAUDE_EFFORT } else { 'low' }
+if ($model -and $model -ne 'none') { $speed += @('--model', $model) }
+if ($effort -and $effort -ne 'none') { $speed += @('--effort', $effort) }
+# Thinking is what made answers slow: off unless RAYBANCLAUDE_THINKING=on.
+$thinking = if ($env:RAYBANCLAUDE_THINKING -eq 'on') { 'on' } else { 'off' }
+if ($thinking -ne 'on') { $speed += @('--settings', (Join-Path $PSScriptRoot 'no-thinking.json')) }
+Write-Host "  Model: $model · effort: $effort · thinking: $thinking" -ForegroundColor Gray
+claude @resume @speed --dangerously-load-development-channels server:raybanclaude `
     --allowedTools "mcp__raybanclaude__reply" "mcp__raybanclaude__edit_message" "mcp__raybanclaude__request_photo" `
     "mcp__raybanclaude__phone_action" "mcp__raybanclaude__remember" "mcp__raybanclaude__forget"

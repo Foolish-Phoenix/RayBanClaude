@@ -1,0 +1,64 @@
+import AVFoundation
+import Foundation
+
+/// Tiny sounds that confirm what is happening while Claude works: a click when the question is sent, a shutter when a
+/// photo is taken, a soft pulse while Claude thinks – and, with the PC's local voice, a short "One sec." in the head's
+/// own voice while a photo is on its way. All generated here, no sound files.
+@MainActor
+final class Earcons {
+    static let shared = Earcons()
+
+    private var players: [AVAudioPlayer] = []
+    private let click = Earcons.wav(tones: [(2_600, 0.012, 0.30)])
+    private let shutter = Earcons.wav(tones: [(1_900, 0.018, 0.35), (0, 0.035, 0), (1_400, 0.025, 0.30)], noise: true)
+    private let pulse = Earcons.wav(tones: [(330, 0.11, 0.18)])
+    private let clickVolume: Float = 0.5
+    private let shutterVolume: Float = 0.6
+    private let pulseVolume: Float = 0.25
+    private let fillerVolume: Float = 0.9
+
+    /// The microphone heard you and the question is on its way
+    func playClick() { play(click, volume: clickVolume) }
+    /// A photo was taken
+    func playShutter() { play(shutter, volume: shutterVolume) }
+    /// Claude is still working
+    func playPulse() { play(pulse, volume: pulseVolume) }
+    /// "One sec." in a head's voice (mp3 from the PC)
+    func playFiller(_ mp3: Data) { play(mp3, volume: fillerVolume) }
+
+    private func play(_ data: Data, volume: Float) {
+        players.removeAll { !$0.isPlaying }
+        guard let player = try? AVAudioPlayer(data: data) else { return }
+        player.volume = volume
+        player.play()
+        players.append(player)
+    }
+
+    /// 16-bit mono WAV from (frequency, seconds, loudness) parts; frequency 0 = silence. `noise` mixes in a
+    /// burst of noise – a mechanical shutter rather than a beep.
+    private static func wav(tones: [(frequency: Double, seconds: Double, level: Double)], noise: Bool = false) -> Data {
+        let sampleRate = 44_100.0
+        var samples: [Int16] = []
+        var generator = SystemRandomNumberGenerator()
+        for tone in tones {
+            let count = Int(sampleRate * tone.seconds)
+            let fade = max(1, Int(sampleRate * 0.003))
+            for i in 0..<count {
+                let envelope = min(1.0, Double(min(i, count - i)) / Double(fade))
+                let sine = tone.frequency > 0 ? sin(2 * .pi * tone.frequency * Double(i) / sampleRate) : 0
+                let hiss = noise && tone.frequency > 0 ? Double.random(in: -1...1, using: &generator) : 0
+                let value = (noise ? 0.4 * sine + 0.6 * hiss : sine) * envelope * tone.level
+                samples.append(Int16(value * Double(Int16.max)))
+            }
+        }
+        var data = Data()
+        func append<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        let byteCount = UInt32(samples.count * 2)
+        data.append(contentsOf: Array("RIFF".utf8)); append(UInt32(36) + byteCount)
+        data.append(contentsOf: Array("WAVEfmt ".utf8)); append(UInt32(16)); append(UInt16(1)); append(UInt16(1))
+        append(UInt32(sampleRate)); append(UInt32(sampleRate) * 2); append(UInt16(2)); append(UInt16(16))
+        data.append(contentsOf: Array("data".utf8)); append(byteCount)
+        samples.forEach { append($0) }
+        return data
+    }
+}

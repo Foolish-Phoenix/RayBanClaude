@@ -1,9 +1,12 @@
-// RayBan Claude – dashboard (runs on http://localhost only, see server.ts)
+// Balaur – dashboard (runs on http://localhost only, see server.ts)
 'use strict'
 
 const REFRESH_MS = 3000
 const COPY_FEEDBACK_MS = 1800
-const state = { token: '', port: 0, host: '', tailscale: '' }
+const state = { token: '', port: 0, host: '', tailscale: '', ttsLoaded: false }
+const TTS_LABELS = { iphone: 'iPhone (free)', elevenlabs: 'ElevenLabs', openai: 'Local TTS (3 heads)' }
+const HEADS = ['atlas', 'sage', 'bella']
+const TTS_BACKENDS = Object.keys(TTS_LABELS)
 
 const $ = id => document.getElementById(id)
 
@@ -64,8 +67,31 @@ function renderBadges(status) {
   $('badge-voice').innerHTML = ''
   const vdot = document.createElement('span')
   vdot.className = 'dot ok'
-  $('badge-voice').append(vdot, document.createTextNode(status.tts ? 'Voice: ElevenLabs' : 'Voice: iPhone (free)'))
+  const label = status.tts ? TTS_LABELS[status.backend] || 'PC' : TTS_LABELS.iphone
+  $('badge-voice').append(vdot, document.createTextNode('Voice: ' + label))
+  // Fill the form once – later refreshes must not overwrite what you are typing
+  if (state.ttsLoaded) return
+  state.ttsLoaded = true
   if (status.voice) $('eleven-voice').value = status.voice
+  $('tts-backend').value = TTS_BACKENDS.includes(status.backend) ? status.backend : 'iphone'
+  $('openai-url').value = status.openai_url || ''
+  HEADS.forEach(head => {
+    const voice = (status.heads || {})[head] || {}
+    $('head-' + head + '-voice').value = voice.voice || ''
+    $('head-' + head + '-speed').value = voice.speed || ''
+  })
+  $('openai-model').value = status.openai_model || ''
+  HEADS.forEach(head => {
+    const profile = (status.head_profiles || {})[head] || {}
+    $('head-' + head + '-name').value = profile.name || ''
+    $('head-' + head + '-personality').value = profile.personality || ''
+  })
+  showTtsRow()
+}
+
+function showTtsRow() {
+  const selected = $('tts-backend').value
+  TTS_BACKENDS.forEach(backend => { $('tts-row-' + backend).hidden = backend !== selected })
 }
 
 function renderActivity(entries) {
@@ -151,21 +177,66 @@ async function init() {
     try {
       const r = await api('/api/tts', { method: 'POST', body: JSON.stringify(body) })
       $('eleven-key').value = ''
-      setStatus(status, r.tts ? 'ElevenLabs active ✓' : 'iPhone voice active (free) ✓', 'ok')
+      $('tts-backend').value = r.tts ? r.backend : 'iphone'
+      showTtsRow()
+      setStatus(status, (r.tts ? TTS_LABELS[r.backend] : TTS_LABELS.iphone) + ' active ✓', 'ok')
       refresh()
     } catch (e) { setStatus(status, e.message, 'bad') }
   }
+  $('tts-backend').addEventListener('change', showTtsRow)
+  $('btn-tts-iphone').addEventListener('click', () => saveTts({ backend: 'iphone' }))
   $('btn-tts').addEventListener('click', () => {
     const key = $('eleven-key').value.trim()
-    saveTts(key ? { key, voice_id: $('eleven-voice').value } : { voice_id: $('eleven-voice').value })
+    const voice = { backend: 'elevenlabs', voice_id: $('eleven-voice').value }
+    saveTts(key ? { ...voice, key } : voice)
+  })
+  $('btn-openai').addEventListener('click', () => {
+    const optional = id => { const v = $(id).value.trim(); return v ? v : undefined }
+    saveTts({
+      backend: 'openai',
+      openai_url: $('openai-url').value.trim(),
+      heads: Object.fromEntries(HEADS.map(head => {
+        const speed = optional('head-' + head + '-speed')
+        return [head, { voice: optional('head-' + head + '-voice'), speed: speed === undefined ? undefined : Number(speed) }]
+      })),
+      openai_model: optional('openai-model'),
+    })
   })
   $('btn-tts-off').addEventListener('click', () => saveTts({ key: '' }))
+  $('btn-heads').addEventListener('click', async () => {
+    const status = $('heads-status')
+    try {
+      await api('/api/tts', { method: 'POST', body: JSON.stringify({
+        heads: Object.fromEntries(HEADS.map(head => [head, {
+          name: $('head-' + head + '-name').value.trim() || undefined,
+          personality: $('head-' + head + '-personality').value.trim() || undefined,
+        }])),
+      }) })
+      setStatus(status, 'Saved ✓ – restart Balaur so Claude learns the change', 'ok')
+    } catch (e) { setStatus(status, e.message, 'bad') }
+  })
+
+  document.querySelectorAll('[data-test-head]').forEach(button => {
+    button.addEventListener('click', async () => {
+      const status = $('tts-status')
+      try {
+        const res = await fetch('/api/tts/test', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + state.token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ head: button.dataset.testHead }),
+        })
+        if (!res.ok) throw new Error((await res.json()).error || 'HTTP ' + res.status)
+        await new Audio(URL.createObjectURL(await res.blob())).play()
+        setStatus(status, 'Playing ' + button.dataset.testHead + ' ✓', 'ok')
+      } catch (e) { setStatus(status, e.message, 'bad') }
+    })
+  })
 
   $('btn-im').addEventListener('click', async () => {
     const status = $('im-status')
     try {
       const { link } = await api('/api/pair-link?host=' + encodeURIComponent(state.host))
-      const message = 'Pair RayBan Claude:\n' + link
+      const message = 'Pair Balaur:\n' + link
       await api('/api/send-imessage', { method: 'POST', body: JSON.stringify({ recipient: $('im-recipient').value, message }) })
       setStatus(status, 'Sent ✓ – tap the link on the iPhone', 'ok')
     } catch (e) { setStatus(status, e.message, 'bad') }

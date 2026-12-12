@@ -1,31 +1,48 @@
 import Foundation
 import AVFoundation
 
-/// Detects the wake word (“Hey Claude” or “Claudi”) in the speech recognition text
-/// and returns the rest of the sentence as the command.
+/// Detects the wake word ("Hey Balaur", or a head: "Hey Atlas" / "Hey Sage" / "Hey Bella") in the speech
+/// recognition text and returns the rest of the sentence as the command.
 ///
-/// “Claude” alone is deliberately not enough – otherwise every conversation *about* Claude would trigger it.
-/// The list contains typical mishearings by the speech recognizer, including German ones (“Hey Cloud”, “Klaudi”).
+/// A name alone is deliberately not enough – "sage" or "atlas" are ordinary words, and every conversation
+/// *about* Balaur would trigger it. The lists contain typical mishearings by the speech recognizer.
 enum WakeWord {
     struct Match: Equatable {
         /// The actual command starts here in the original text
         let commandStart: String.Index
+        /// Head the user named; nil = "Hey Balaur" (Claude picks the head)
+        let head: Head?
     }
 
-    /// Word sequences (already normalized: lowercase, no accents)
-    static let phrases: [[String]] = [
-        ["hey", "claude"], ["hey", "cloud"], ["hey", "claud"], ["hey", "klaud"], ["hey", "clod"], ["hey", "klod"],
-        ["hey", "claudi"], ["hey", "klaudi"],
-        ["oye", "claude"], ["oye", "claud"], ["oye", "clod"], ["oye", "claudi"], ["ey", "claude"], ["ei", "claude"], ["hola", "claude"],
-        ["hi", "claude"], ["hallo", "claude"], ["hello", "claude"], ["ok", "claude"], ["okay", "claude"], ["he", "claude"], ["hei", "claude"],
-        ["claudi"], ["klaudi"], ["claudie"], ["klaudie"], ["clodi"], ["glaudi"],
+    /// Greeting that must come first (already normalized: lowercase, no accents)
+    static let greetings = ["hey", "hi", "ok", "okay", "hello", "hallo", "oye", "he", "hei", "ey", "ei", "hay"]
+
+    /// Head names are everyday words in some languages (German "sage" = "say", "Atlas") – "Okay, sage ich dir"
+    /// or "Hallo, sage mal" must not wake the app. So a head name needs one of these greetings.
+    static let headGreetings = ["hey", "hi", "hay", "hei"]
+
+    /// Names and their mishearings → head (nil = Balaur, Claude picks the head). The recognizer often splits
+    /// "Balaur" into several words ("bay lore", "bal or"), so an entry may be a phrase; its words must follow the
+    /// greeting in order. Longer phrases come first, so "bal or" wins over "bal".
+    static let names: [(phrase: String, head: Head?)] = [
+        // Balaur, said "BAH-la-oor" or "BAY-lore"
+        ("bay lore", nil), ("bay lor", nil), ("bae lore", nil), ("bey lore", nil), ("by lore", nil),
+        ("bal or", nil), ("ball or", nil), ("bal our", nil), ("ball our", nil), ("bella or", nil),
+        ("balaur", nil), ("balor", nil), ("ballor", nil), ("balore", nil), ("ballore", nil), ("balour", nil),
+        ("ballour", nil), ("baylore", nil), ("baylor", nil), ("bailor", nil), ("valor", nil),
+        // Short forms: "Bal" and "Lore"
+        ("bal", nil), ("ball", nil), ("baal", nil),
+        ("lore", nil), ("lor", nil), ("laur", nil), ("lour", nil),
+        ("atlas", .atlas), ("atlus", .atlas), ("atles", .atlas),
+        ("sage", .sage), ("saige", .sage), ("saje", .sage),
+        ("bella", .bella), ("bela", .bella), ("bellah", .bella), ("belah", .bella), ("vella", .bella),
     ]
 
     /// Helps the speech recognizer spell these words correctly
-    static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi"]
+    static let contextualStrings = ["Hey Balaur", "Balaur", "Hey Bal", "Hey Lore", "Hey Atlas", "Hey Sage", "Hey Bella", "Atlas", "Sage", "Bella"]
 
     /// Display text in the app
-    static let displayName = "“Hey Claude”, “Oye Claude” or “Claudi”"
+    static let displayName = "“Hey Balaur” (or “Bal”, “Lore”) – or a head: “Hey Atlas”, “Hey Sage”, “Hey Bella”"
 
     static func normalize(_ word: String) -> String {
         word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US")).lowercased()
@@ -37,23 +54,95 @@ enum WakeWord {
         text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .byWords) { substring, range, _, _ in
             if let substring { words.append((normalize(substring), range)) }
         }
-        for start in words.indices {
-            for phrase in phrases where start + phrase.count <= words.count {
-                let candidate = words[start..<(start + phrase.count)].map(\.word)
-                if candidate == phrase {
-                    return Match(commandStart: words[start + phrase.count - 1].range.upperBound)
-                }
+        for index in words.indices.dropFirst() where greetings.contains(words[index - 1].word) {
+            for name in names where name.head == nil || headGreetings.contains(words[index - 1].word) {
+                let parts = name.phrase.split(separator: " ").map(String.init)
+                let end = index + parts.count
+                guard end <= words.count, words[index..<end].map(\.word) == parts else { continue }
+                return Match(commandStart: words[end - 1].range.upperBound, head: name.head)
             }
         }
         return nil
     }
 
-    /// Command after the wake word, without leading punctuation (“Hey Claude, what do you see?” → “what do you see?”)
-    static func command(in text: String) -> String? {
+    /// Head and command after the wake word, without leading punctuation
+    /// ("Hey Sage, what's the time?" → (.sage, "what's the time?"))
+    static func command(in text: String) -> (head: Head?, command: String)? {
         guard let match = match(in: text) else { return nil }
         let trimSet = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
-        return String(text[match.commandStart...]).trimmingCharacters(in: trimSet)
+        return (match.head, String(text[match.commandStart...]).trimmingCharacters(in: trimSet))
     }
+
+    #if DEBUG
+    /// Runs once at launch in debug builds
+    static func selfCheck() {
+        let cases: [(String, Bool, Head?)] = [
+            ("Hey Sage, what's the time?", true, .sage),
+            ("Ok Balaur what do you see", true, nil),
+            ("Hey bay lore, what's this?", true, nil),
+            ("Hey Bal, set a timer", true, nil),
+            ("Hey Lore, what am I looking at?", true, nil),
+            ("Hey Bella or what's this", true, nil),
+            ("Hey Bella, tell me a story", true, .bella),
+            ("I said hey atlas earlier", true, .atlas),
+            ("Okay, sage ich dir morgen", false, nil),
+            ("Hallo, sage mal", false, nil),
+            ("He, sage mir", false, nil),
+            ("Sage is a herb", false, nil),
+        ]
+        for (text, wakes, head) in cases {
+            let result = match(in: text)
+            assert((result != nil) == wakes && (result?.head == head), "WakeWord.match(\(text)) → \(String(describing: result))")
+        }
+    }
+    #endif
+}
+
+/// Words that stop an answer while it is being read out ("stop", "be quiet", "that's enough" …).
+enum StopPhrase {
+    /// Normalized (lowercase, straight apostrophes); the longest phrases come first
+    static let phrases = [
+        "that's enough", "thats enough", "stop talking", "okay stop", "ok stop", "be quiet", "never mind",
+        "stop it", "shut up", "nevermind", "enough", "silence", "cancel", "quiet", "hush", "stop", "stopp",
+    ]
+
+    static func words(_ text: String) -> [String] {
+        var result: [String] = []
+        let straight = text.replacingOccurrences(of: "\u{2019}", with: "'")
+        straight.enumerateSubstrings(in: straight.startIndex..<straight.endIndex, options: .byWords) { substring, _, _, _ in
+            if let substring { result.append(WakeWord.normalize(substring)) }
+        }
+        return result
+    }
+
+    /// The whole utterance is a stop phrase ("Stop." / "Okay, stop")
+    static func isStop(_ text: String) -> Bool {
+        phrases.contains(words(text).joined(separator: " "))
+    }
+
+    /// While an answer plays: the newest words heard are a stop phrase. A phrase that also occurs in the answer
+    /// itself is ignored – that is most likely the app hearing its own voice ("stop the water first …").
+    static func endsWithStop(_ heard: String, answer: String) -> Bool {
+        let heardWords = words(heard)
+        let answerText = " " + words(answer).joined(separator: " ") + " "
+        return phrases.contains { phrase in
+            let parts = phrase.split(separator: " ").map(String.init)
+            return Array(heardWords.suffix(parts.count)) == parts && !answerText.contains(" \(phrase) ")
+        }
+    }
+
+    #if DEBUG
+    /// Runs once at launch in debug builds
+    static func selfCheck() {
+        assert(isStop("Stop."))
+        assert(isStop("Okay, stop"))
+        assert(!isStop("Stop the timer"))
+        assert(endsWithStop("blah blah stop", answer: "Bake it for thirty minutes."))
+        assert(endsWithStop("That\u{2019}s enough", answer: "Bake it for thirty minutes."))
+        assert(!endsWithStop("first stop", answer: "First stop the water, then open the valve."))
+        assert(!endsWithStop("stop the water", answer: "Bake it for thirty minutes."))
+    }
+    #endif
 }
 
 /// Short two-tone chime as “I'm listening” feedback – generated in memory

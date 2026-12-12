@@ -4,6 +4,12 @@ struct SettingsView: View {
     @ObservedObject var viewModel: SessionViewModel
     @ObservedObject var rayBanManager: RayBanManager
     @ObservedObject var modeManager: ModeManager
+    /// Shown as a tab (Balaur 3.1) – no "Done" button then
+    var embedded = false
+    // Head colors (Settings → Heads): reading them here redraws the page when one changes
+    @AppStorage(HeadColors.key(for: .atlas)) private var atlasColor = ""
+    @AppStorage(HeadColors.key(for: .sage)) private var sageColor = ""
+    @AppStorage(HeadColors.key(for: .bella)) private var bellaColor = ""
     @Environment(\.dismiss) private var dismiss
 
     @State private var portText = ""
@@ -25,6 +31,7 @@ struct SettingsView: View {
                     cameraSection
                     rayBanSection
                     voiceSection
+                    headsSection
                     aboutSection
                 }
                 .hudSection()
@@ -35,13 +42,15 @@ struct SettingsView: View {
             .sheet(isPresented: $showRayBanInstructions) { RayBanInstructionsView() }
             .sheet(isPresented: $showAddCustomMode) { AddCustomModeView(modeManager: modeManager) }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Done") { dismiss() }.fontWeight(.semibold)
+                if !embedded {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Done") { dismiss() }.fontWeight(.semibold)
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(viewModel.isConnected ? "Reconnect" : "Connect") {
                         Task { await viewModel.connect() }
-                        dismiss()
+                        if !embedded { dismiss() }
                     }
                     .fontWeight(.semibold)
                 }
@@ -196,7 +205,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel("Memory")
         } footer: {
-            Text("\"Hey Claude, remember …\" – Claude keeps it, with or without the PC. Knowledge from your Claude chats comes in by pasting or directly through the Claude desktop app on the PC (\"Transfer what you know about me to the glasses\").")
+            Text("\"Hey Balaur, remember …\" – Claude keeps it, with or without the PC. Knowledge from your Claude chats comes in by pasting or directly through the Claude desktop app on the PC (\"Transfer what you know about me to the glasses\").")
         }
     }
 
@@ -290,6 +299,19 @@ struct SettingsView: View {
                     Label(hint, systemImage: "hand.tap").font(.caption).foregroundStyle(Color.hudWarn)
                 }
             }
+            if viewModel.config.glassesGestures {
+                Picker("Double tap", selection: $viewModel.config.doubleTapAction) {
+                    ForEach(GestureAction.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Capture button", selection: $viewModel.config.captureButtonAction) {
+                    ForEach(GestureAction.allCases) { Text($0.label).tag($0) }
+                }
+                if viewModel.config.doubleTapAction == .translate || viewModel.config.captureButtonAction == .translate {
+                    Picker("Translate into", selection: $viewModel.config.translationLanguage) {
+                        ForEach(TranslationLanguages.all, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+            }
             if rayBanManager.isRegistered {
                 Button("Unregister glasses", role: .destructive) {
                     Task { await rayBanManager.unregister() }
@@ -309,7 +331,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel("Ray-Ban Meta")
         } footer: {
-            Text("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. Gestures (experimental, off by default, not yet tested on real glasses): double-tap the touchpad – Claude listens immediately; short press of the capture button – Claude describes what you see. For this the connection to the glasses stays open.")
+            Text("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. Gestures (experimental, off by default): choose what a double tap on the touchpad and a short press of the capture button do – listen, describe, translate or read the text in a photo, or just take a photo for the gallery without Claude saying anything. For this the connection to the glasses stays open. Every glasses photo is kept in the Gallery tab. When a glasses photo fails, the reason goes to About → Error log.")
         }
     }
 
@@ -323,6 +345,53 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Heads
+
+    /// Balaur's three heads – who they are and how to call them (voices are set in the PC dashboard)
+    private var headsSection: some View {
+        Section {
+            ForEach(Head.allCases) { head in
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: head.icon)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(head.color)
+                        .hudGlow(head.color, radius: 3)
+                        .frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(head.name)
+                                .font(.hudDisplay(14))
+                                .textCase(.uppercase)
+                                .foregroundStyle(head.color)
+                            Spacer()
+                            Text("\"\(head.wakeWord)\"")
+                                .font(.hudMono(10))
+                                .foregroundStyle(Color.hudMuted)
+                        }
+                        Text(head.role)
+                            .font(.caption)
+                            .foregroundStyle(Color.hudInk.opacity(0.85))
+                    }
+                    ColorPicker("\(head.name) color", selection: colorBinding(for: head), supportsOpacity: false)
+                        .labelsHidden()
+                }
+                .padding(.vertical, 2)
+            }
+            if !(atlasColor + sageColor + bellaColor).isEmpty {
+                Button("Reset colors") { HeadColors.reset() }
+            }
+        } header: {
+            HUDLabel("Heads")
+        } footer: {
+            Text("Tap a color dot to give a head your own color – the app tints itself with the head that is answering. Say \"Hey Balaur\" and Claude picks the head that fits your question – or call one by name and it answers, follow-ups included. Each head's voice is set in the PC dashboard (local voices like Kokoro); without the PC the iPhone voice changes its pitch and pace per head.")
+        }
+    }
+
+    /// Color picker of a head: writes through the same keys the @AppStorage properties read
+    private func colorBinding(for head: Head) -> Binding<Color> {
+        Binding(get: { head.color }, set: { HeadColors.set($0, for: head) })
+    }
+
     // MARK: - Language
 
     private var voiceSection: some View {
@@ -334,9 +403,22 @@ struct SettingsView: View {
                 LabeledContent("Send after speech pause", value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
                 Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...3.0, step: 0.25)
             }
-            Toggle("Wake word \"Hey Claude\" / \"Claudi\"", isOn: $viewModel.config.wakeWordEnabled)
+            Toggle("Wake word \"Hey Balaur\"", isOn: $viewModel.config.wakeWordEnabled)
+            if viewModel.config.wakeWordEnabled {
+                wakeWordPauseRow
+            }
             Toggle("Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
-            Toggle("Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
+            Toggle("Answer softly when I whisper", isOn: $viewModel.config.whisperReplies)
+            Toggle("Sound cues (click, shutter, thinking pulse)", isOn: $viewModel.config.soundCues)
+            Toggle("Read text with the iPhone (faster)", isOn: $viewModel.config.fastReadAloud)
+            Toggle("Say \"stop\" to cut an answer short", isOn: $viewModel.config.stopByVoice)
+                .disabled(!viewModel.config.wakeWordEnabled)
+            Toggle("Tap the glasses to cut an answer short", isOn: $viewModel.config.stopByGlassesTap)
+            // Same setting as before ("Keep listening when the iPhone is locked"), shown the other way round
+            Toggle("Release mic when app is in background", isOn: Binding(
+                get: { !viewModel.config.listenWhenLocked },
+                set: { viewModel.config.listenWhenLocked = !$0 }
+            ))
             Toggle("Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
 
             if viewModel.config.connectionMode != .channel {
@@ -356,11 +438,33 @@ struct SettingsView: View {
             HUDLabel("Language & Voice")
         } footer: {
             Text((viewModel.config.wakeWordEnabled
-                  ? "With the wake word the app listens hands-free – like Meta AI, even with the iPhone locked in your pocket (the orange microphone dot then appears at the top right). Say \"Hey Claude\" or \"Claudi\" and then your question. Recognition runs only on the iPhone. "
+                  ? "With the wake word the app listens hands-free – like Meta AI, even with the iPhone locked in your pocket (the orange microphone dot then appears at the top right). Say \"Hey Balaur\" – or name a head: \"Hey Atlas\", \"Hey Sage\", \"Hey Bella\" – and then your question. Recognition runs only on the iPhone. The wake word listens only while you wear the glasses: with the glasses in their case it switches off, so your AirPods, music and podcasts are left alone – tap the microphone in the app instead. When dictation, a call or another app needs the microphone, the app lets go and comes back by itself. Need the microphone for longer? Pause the wake word here, by tapping the status at the top, or with the Shortcuts action \"Pause Wake Word\". \"Release mic when app is in background\" frees the microphone whenever you leave the app – the wake word then only works while the app is open. "
                   : "")
                  + (viewModel.config.connectionMode == .channel
                  ? "The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural."
                  : "Without an ElevenLabs key the free iPhone voice is used."))
+        }
+    }
+
+    /// Pause "Hey Balaur" so dictation and other apps can use the microphone
+    @ViewBuilder
+    private var wakeWordPauseRow: some View {
+        if viewModel.wakeWordPause.isPaused {
+            TimelineView(.periodic(from: .now, by: 30)) { _ in
+                LabeledContent {
+                    Button("Resume") { viewModel.resumeWakeWord() }
+                } label: {
+                    Label(viewModel.wakeWordPause.statusText ?? "Wake word paused", systemImage: "mic.slash")
+                }
+            }
+        } else {
+            Menu {
+                ForEach(WakeWordPauseDuration.allCases) { duration in
+                    Button(duration.label) { viewModel.pauseWakeWord(duration) }
+                }
+            } label: {
+                Label("Pause wake word…", systemImage: "pause.circle")
+            }
         }
     }
 
@@ -369,11 +473,16 @@ struct SettingsView: View {
     private var aboutSection: some View {
         Section {
             LabeledContent("Version", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–") (build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–"))")
+            NavigationLink {
+                ErrorLogView()
+            } label: {
+                Label("Error log", systemImage: "exclamationmark.bubble")
+            }
             if let url = URL(string: "https://github.com/MoinMornhart/RayBanClaude") {
                 Link(destination: url) { Label("Project on GitHub", systemImage: "chevron.left.forwardslash.chevron.right") }
             }
         } header: {
-            HUDLabel("About RayBan Claude")
+            HUDLabel("About Balaur")
         } footer: {
             Text("Open source (MIT), fork of visionclaude. Unofficial project – not affiliated with Meta, Ray-Ban/EssilorLuxottica or Anthropic.")
         }
@@ -525,7 +634,7 @@ struct RayBanInstructionsView: View {
                         Text("Developer mode can switch itself off after firmware updates – if so, turn it on again.")
                             .font(.caption).foregroundStyle(Color.hudMuted)
                     }
-                    Section(hud: "2 · Connect in RayBan Claude") {
+                    Section(hud: "2 · Connect in Balaur") {
                         step(3, "Settings → \"Connect glasses via Meta AI\"")
                         step(4, "In the Meta AI app tap \"Allow\" – you will land back here")
                         step(5, "Switch to \"Glasses\" at the bottom right and confirm the camera permission")
@@ -533,7 +642,7 @@ struct RayBanInstructionsView: View {
                     Section(hud: "Tips for Gen 2") {
                         Text("Unfold the temples – the stream stops when they are closed (it restarts automatically when you open them).")
                         Text("One tap on the touchpad pauses the connection, another resumes it.")
-                        Text("With gestures turned on (Settings → Ray-Ban Meta): double-tap the touchpad – Claude listens immediately, no \"Hey Claude\" needed. Short press of the capture button – photo, and Claude tells you what you see.")
+                        Text("With gestures turned on (Settings → Ray-Ban Meta): double-tap the touchpad – Claude listens immediately, no \"Hey Balaur\" needed. Short press of the capture button – photo, and Claude tells you what you see.")
                         Text("While gestures are on, tap-and-hold ends the connection (the app reconnects after a few seconds), and swiping on the temple may not change the volume – adjust it on the iPhone or turn the gestures off.")
                         Text("Claude can take a sharp photo with the glasses on its own, e.g. to read text.")
                         Text("Below 10 % battery the glasses refuse the camera stream.")

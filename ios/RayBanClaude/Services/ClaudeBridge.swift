@@ -31,10 +31,33 @@ final class ClaudeBridge: NSObject, ObservableObject {
         let audioData: Data?
         let replyTo: String?
         let attachments: [Attachment]
+        /// The head that answers (the PC decides; unknown → Sage)
+        let head: Head
+        /// The audio covers only the first sentence(s); the rest follows as `onAudioPart`
+        var audioMore = false
+        /// Short title of what was photographed – becomes the gallery photo's caption
+        var caption: String?
+        /// One-tap buttons under the answer
+        var actions: [ReplyAction] = []
+        /// Step-by-step / shopping card; `guideDone` closes it
+        var guide: GuideState?
+        var guideDone = false
+        /// A background job finished: chime before speaking
+        var chime = false
+        /// Watch mode: nothing to report – show nothing, say nothing
+        var silent = false
+        /// Watch mode: it happened – alert and stop watching
+        var watchDone = false
+        /// Council mode: one head's part – plays after the part before it
+        var council = false
+        /// Answer to a whispered question – played quietly
+        var whisper = false
     }
 
     var onReply: ((Reply) -> Void)?
-    var onEdit: ((_ id: String, _ text: String) -> Void)?
+    /// Rest of a reply's voice (`audio` from the PC): its text and, if the PC could voice it, the MP3
+    var onAudioPart: ((_ id: String, _ text: String, _ audio: Data?) -> Void)?
+    var onEdit: ((_ id: String, _ text: String, _ head: Head?) -> Void)?
     var onAck: ((String) -> Void)?
     var onCaptureRequest: ((_ id: String, _ reason: String?) -> Void)?
     var onPermissionRequest: ((PermissionRequest) -> Void)?
@@ -43,6 +66,17 @@ final class ClaudeBridge: NSObject, ObservableObject {
     /// Claude remembered or forgot something (on the PC): op = "add" | "remove"
     var onMemory: ((_ op: String, _ items: [String]) -> Void)?
     var onServerError: ((String) -> Void)?
+    /// Start of the server's answer to a message type it does not know
+    private static let unknownTypePrefix = "Unknown message type"
+
+    /// Notes on the server (answer to `requestNotes`)
+    var onNotes: (([NoteInfo]) -> Void)?
+    /// "Send this to the server": the photo was saved (or not)
+    var onPhotoSaved: ((_ ok: Bool, _ message: String) -> Void)?
+    /// "One sec." clips in each head's voice (mp3), made by the PC's local voice server
+    var onFillers: (([Head: [Data]]) -> Void)?
+    /// The heads' names as set in the dashboard
+    @Published private(set) var headNames: [Head: String] = [:]
     var onConnected: (() -> Void)?
     var onDisconnected: (() -> Void)?
 
@@ -235,10 +269,16 @@ final class ClaudeBridge: NSObject, ObservableObject {
         case "status":
             if json["status"] as? String == "connected" {
                 isRemote = activeHost != config.gatewayHost.trimmingCharacters(in: .whitespacesAndNewlines)
+                let names = json["head_names"] as? [String: String] ?? [:]
+                headNames = Dictionary(uniqueKeysWithValues: Head.allCases.compactMap { head in
+                    names[head.rawValue].map { (head, $0) }
+                })
                 hostQueue.removeAll()
                 state = .connected
                 reconnectAttempts = 0
                 startPingTimer()
+                // Tell the PC this app plays a reply's voice in parts (faster start)
+                Task { try? await self.sendJSON(["type": "ping", "audio_chunks": true]) }
                 onConnected?()
             }
         case "ack":
@@ -248,16 +288,35 @@ final class ClaudeBridge: NSObject, ObservableObject {
                 guard let name = f["name"] as? String, let url = f["url"] as? String else { return nil }
                 return Attachment(name: name, path: url)
             }
+            let guide = json["guide"] as? [String: Any]
             onReply?(Reply(
                 id: json["id"] as? String ?? UUID().uuidString,
                 text: json["text"] as? String ?? "",
                 audioPath: json["audio_url"] as? String,
                 audioData: (json["audio_b64"] as? String).flatMap { Data(base64Encoded: $0) },
                 replyTo: json["reply_to"] as? String,
-                attachments: files
+                attachments: files,
+                head: Head(wire: json["head"] as? String),
+                audioMore: json["audio_more"] as? Bool ?? false,
+                caption: json["caption"] as? String,
+                actions: (json["actions"] as? [[String: Any]] ?? []).compactMap(ReplyAction.init(json:)),
+                guide: guide.flatMap(GuideState.init(json:)),
+                guideDone: guide.map(GuideState.isDone) ?? false,
+                chime: json["chime"] as? Bool ?? false,
+                silent: json["silent"] as? Bool ?? false,
+                watchDone: json["watch_done"] as? Bool ?? false,
+                council: json["council"] as? Bool ?? false,
+                whisper: json["whisper"] as? Bool ?? false
             ))
+        case "notes":
+            onNotes?((json["notes"] as? [[String: Any]] ?? []).compactMap(NoteInfo.init(json:)))
+        case "photo_saved":
+            onPhotoSaved?(json["ok"] as? Bool ?? false, json["message"] as? String ?? "")
+        case "audio":
+            guard let id = json["id"] as? String, let rest = json["text"] as? String else { return }
+            onAudioPart?(id, rest, (json["audio_b64"] as? String).flatMap { Data(base64Encoded: $0) })
         case "edit":
-            if let id = json["id"] as? String, let newText = json["text"] as? String { onEdit?(id, newText) }
+            if let id = json["id"] as? String, let newText = json["text"] as? String { onEdit?(id, newText, (json["head"] as? String).map { Head(wire: $0) }) }
         case "capture_request":
             if let id = json["id"] as? String { onCaptureRequest?(id, json["reason"] as? String) }
         case "permission_request":
@@ -288,8 +347,17 @@ final class ClaudeBridge: NSObject, ObservableObject {
         case "memory":
             guard let op = json["op"] as? String, let items = json["items"] as? [String] else { return }
             onMemory?(op, items)
+        case "fillers":
+            let clips = json["clips"] as? [String: [String]] ?? [:]
+            onFillers?(Dictionary(uniqueKeysWithValues: Head.allCases.compactMap { head in
+                clips[head.rawValue].map { (head, $0.compactMap { Data(base64Encoded: $0) }) }
+            }))
         case "error":
-            onServerError?(json["message"] as? String ?? "Unknown server error")
+            let message = json["message"] as? String ?? "Unknown server error"
+            ErrorLog.shared.add(message, source: "Server")
+            // An older server does not know a newer background request (e.g. the notes list) – the log is enough
+            guard !message.hasPrefix(Self.unknownTypePrefix) else { return }
+            onServerError?(message)
         default:
             break
         }
@@ -373,12 +441,30 @@ final class ClaudeBridge: NSObject, ObservableObject {
         let mode: VisionMode
         var image: Data?
         var inReplyTo: String?
+        /// A head the user named ("Hey Atlas") – the PC must answer as this head
+        var head: Head?
+        /// Pin & Compare: the pinned "before" photo
+        var referenceImage: Data?
+        /// Sharp crop of small text in the photo
+        var cropImage: Data?
+    }
+
+    /// Extra photos of a message, with their wire names
+    private func extraImages(_ message: Outgoing) -> [(String, Data)] {
+        [("reference_image", message.referenceImage), ("crop_image", message.cropImage)].compactMap { name, data in
+            data.map { (name, $0) }
+        }
     }
 
     /// Sends over the WebSocket; large images via HTTP upload (avoids Base64 bloat).
-    func send(_ message: Outgoing) async throws {
+    func send(_ original: Outgoing) async throws {
         guard state == .connected else { throw BridgeError.notConnected }
-        if let image = message.image, image.count > 100_000 {
+        // Smaller photos → faster upload and a faster first word (the text crop stays full size)
+        var message = original
+        message.image = message.image.map { ImageDownscaler.downscaled($0, maxEdge: ImageDownscaler.channelEdge) }
+        message.referenceImage = message.referenceImage.map { ImageDownscaler.downscaled($0, maxEdge: ImageDownscaler.channelEdge) }
+        let totalImageBytes = (message.image?.count ?? 0) + extraImages(message).reduce(0) { $0 + $1.1.count }
+        if let image = message.image, totalImageBytes > 100_000 {
             do {
                 try await upload(message, image: image)
                 return
@@ -393,10 +479,27 @@ final class ClaudeBridge: NSObject, ObservableObject {
             "source": message.source.wireName,
             "mode": message.mode.name,
             "mode_prompt": message.mode.systemPrompt,
+            "audio_chunks": true,
         ]
         if let image = message.image { payload["image"] = image.base64EncodedString() }
         if let reply = message.inReplyTo { payload["in_reply_to"] = reply }
+        if let head = message.head { payload["head"] = head.rawValue }
+        for (name, data) in extraImages(message) { payload[name] = data.base64EncodedString() }
         try await sendJSON(payload)
+    }
+
+    /// "Send this to the server": the photo goes into the server's photos folder
+    func sendSavePhoto(_ image: Data, caption: String?) async throws {
+        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
+        var payload: [String: Any] = ["type": "save_photo", "id": "ios-\(UUID().uuidString.prefix(8))", "image": image.base64EncodedString()]
+        if let caption { payload["caption"] = caption }
+        try await sendJSON(payload)
+    }
+
+    /// Ask the server for its notes; the answer arrives as `onNotes`
+    func requestNotes() async throws {
+        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
+        try await sendJSON(["type": "notes_list"])
     }
 
     /// Report the result of a phone action back to Claude
@@ -433,14 +536,18 @@ final class ClaudeBridge: NSObject, ObservableObject {
             ("mode", message.mode.name), ("mode_prompt", message.mode.systemPrompt),
         ]
         if let reply = message.inReplyTo { fields.append(("in_reply_to", reply)) }
+        if let head = message.head { fields.append(("head", head.rawValue)) }
 
         var body = Data()
         for (key, value) in fields {
             body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(key)\"\r\n\r\n\(value)\r\n".utf8))
         }
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"frame.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".utf8))
-        body.append(image)
-        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        for (name, data) in [("image", image)] + extraImages(message) {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"; filename=\"\(name).jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".utf8))
+            body.append(data)
+            body.append(Data("\r\n".utf8))
+        }
+        body.append(Data("--\(boundary)--\r\n".utf8))
         request.httpBody = body
 
         let (_, response) = try await URLSession.shared.data(for: request)

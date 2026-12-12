@@ -4,7 +4,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, readdirSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type { Subprocess } from 'bun'
@@ -128,13 +128,16 @@ afterAll(() => {
 })
 
 describe('MCP side', () => {
-  test('reports channel and permission capabilities as well as six tools', async () => {
+  test('reports channel and permission capabilities as well as all tools', async () => {
     const init = received.find(m => m.id === 1)?.result ?? {}
     const caps = (init.capabilities ?? {}) as Record<string, Record<string, unknown>>
     expect(caps.experimental?.['claude/channel']).toEqual({})
     expect(caps.experimental?.['claude/channel/permission']).toEqual({})
     const tools = (await rpc('tools/list')).tools as { name: string }[]
-    expect(tools.map(t => t.name).sort()).toEqual(['edit_message', 'forget', 'phone_action', 'remember', 'reply', 'request_photo'])
+    expect(tools.map(t => t.name).sort()).toEqual([
+      'edit_message', 'forget', 'home_control', 'home_find', 'list_add', 'list_check', 'list_items', 'list_remove',
+      'note_read', 'note_save', 'notes_list', 'phone_action', 'remember', 'reply', 'request_photo',
+    ])
   })
 })
 
@@ -206,6 +209,200 @@ describe('Message flow app ↔ Claude', () => {
     expect(reply.text).toBe('Ein roter Apfel.')
     expect(reply.reply_to).toBe('ios-1')
     ws.close()
+  })
+
+  test('pin & compare and the small-text crop reach Claude as extra file paths', async () => {
+    const { ws } = await openSocket()
+    const jpeg = Buffer.from(FAKE_JPEG).toString('base64')
+    ws.send(JSON.stringify({ id: 'ios-cmp', text: '[Compare with the pinned photo]', source: 'rayban', image: jpeg, reference_image: jpeg, crop_image: jpeg }))
+    const params = await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.message_id === 'ios-cmp')
+    const meta = params.meta as Record<string, string>
+    expect(meta.reference_path).toContain('.jpg')
+    expect(meta.crop_path).toContain('.jpg')
+    ws.close()
+  })
+
+  test('a large upload carries the pinned and cropped photos too', async () => {
+    const form = new FormData()
+    form.set('id', 'ios-upcmp')
+    form.set('text', '[Compare with the pinned photo]')
+    form.set('source', 'rayban')
+    form.set('image', new Blob([FAKE_JPEG], { type: 'image/jpeg' }), 'photo.jpg')
+    form.set('reference_image', new Blob([FAKE_JPEG], { type: 'image/jpeg' }), 'pinned.jpg')
+    form.set('crop_image', new Blob([FAKE_JPEG], { type: 'image/jpeg' }), 'crop.jpg')
+    expect((await authed('/upload', { method: 'POST', body: form })).status).toBe(HTTP_ACCEPTED)
+    const params = await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.message_id === 'ios-upcmp')
+    const meta = params.meta as Record<string, string>
+    expect(meta.reference_path).toContain('.jpg')
+    expect(meta.crop_path).toContain('.jpg')
+  })
+
+  test('"send to server" saves the photo in the photos folder; notes are listed for the app', async () => {
+    const { ws, inbox } = await openSocket()
+    ws.send(JSON.stringify({ type: 'save_photo', id: 'ios-save', image: Buffer.from(FAKE_JPEG).toString('base64'), caption: 'Oak boards' }))
+    const saved = await waitFor(() => inbox.find(m => m.type === 'photo_saved'), 'photo_saved')
+    expect(saved.ok).toBe(true)
+    expect(readdirSync(join(home, 'Balaur Photos')).some(f => f.includes('Oak boards'))).toBe(true)
+    const note = await rpc('tools/call', { name: 'note_save', arguments: { name: 'Screws', text: 'Buy 3/4 inch screws' } })
+    expect(note.isError).toBeFalsy()
+    ws.send(JSON.stringify({ type: 'notes_list' }))
+    const notes = await waitFor(() => inbox.find(m => m.type === 'notes'), 'notes')
+    expect(JSON.stringify(notes.notes)).toContain('Screws')
+    ws.close()
+  })
+
+  test('reply extras (buttons, guide, caption, chime) reach the app; invalid ones are dropped', async () => {
+    const { ws, inbox } = await openSocket()
+    await rpc('tools/call', { name: 'reply', arguments: {
+      text: 'Step two.', caption: 'Furnace control board', chime: true,
+      actions: [{ type: 'copy', label: 'Copy', value: 'R-410A' }, { type: 'nuke', label: 'x' }],
+      guide: { title: 'Igniter check', kind: 'steps', step: 2, total: 4, text: 'Check 24 V.' },
+    } })
+    const reply = await waitFor(() => inbox.find(m => m.type === 'reply' && m.text === 'Step two.'), 'reply')
+    expect(reply.caption).toBe('Furnace control board')
+    expect(reply.chime).toBe(true)
+    expect(reply.actions).toEqual([{ type: 'copy', label: 'Copy', value: 'R-410A' }])
+    expect(reply.guide).toEqual({ title: 'Igniter check', kind: 'steps', step: 2, total: 4, text: 'Check 24 V.' })
+    ws.close()
+  })
+
+  test('Home Assistant tools explain the setup when it is not configured', async () => {
+    const result = await rpc('tools/call', { name: 'home_find', arguments: {} })
+    expect(JSON.stringify(result.content)).toContain('HA_URL')
+  })
+
+  test('local OpenAI-compatible TTS speaks the reply; back to the iPhone voice afterwards', async () => {
+    const speechRequests: Record<string, unknown>[] = []
+    const fakeMp3 = new Uint8Array([0x49, 0x44, 0x33]) // eslint-disable-line ts-patterns/no-magic-numbers -- "ID3", the server does not inspect the audio
+    const kokoro = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        speechRequests.push((await req.json()) as Record<string, unknown>)
+        return new Response(fakeMp3, { headers: { 'Content-Type': 'audio/mpeg' } })
+      },
+    })
+    const save = (body: Record<string, unknown>) =>
+      authed('/api/tts', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
+    try {
+      expect((await save({ backend: 'openai', openai_url: 'file:///etc/passwd' })).status).toBe(HTTP_BAD_REQUEST)
+      expect((await save({ backend: 'openai', openai_url: `http://127.0.0.1:${kokoro.port}/v1/audio/speech` })).status).toBe(HTTP_OK)
+      const status = (await (await authed('/api/status')).json()) as Record<string, unknown> // shape of /api/status
+      expect(status.tts).toBe(true)
+      expect(status.backend).toBe('openai')
+
+      const { ws, inbox } = await openSocket()
+      await rpc('tools/call', { name: 'reply', arguments: { text: 'Hello from Kokoro.' } })
+      const reply = await waitFor(() => inbox.find(m => m.type === 'reply' && m.text === 'Hello from Kokoro.'), 'reply with audio')
+      expect(String(reply.audio_url)).toStartWith('/files/tts-')
+      expect(reply.audio_b64).toBe(Buffer.from(fakeMp3).toString('base64'))
+      // No head named → Sage's voice (the warm-up's filler phrases are requested too)
+      expect(speechRequests.find(r => r.input === 'Hello from Kokoro.')).toEqual({ model: 'kokoro', voice: 'af_heart', input: 'Hello from Kokoro.', response_format: 'mp3', speed: 0.95 })
+      // Switching to the local voice warms it up and sends every head's "One sec." clips to the app
+      const fillers = await waitFor(() => inbox.find(m => m.type === 'fillers'), 'filler clips')
+      expect(Object.keys(fillers.clips as Record<string, unknown>).sort()).toEqual(['atlas', 'bella', 'sage'])
+      expect(speechRequests.some(r => r.input === 'One sec.')).toBe(true)
+      ws.close()
+    } finally {
+      expect((await save({ backend: 'iphone' })).status).toBe(HTTP_OK)
+      kokoro.stop(true)
+    }
+  })
+
+  test('heads: requested head reaches Claude and wins; Claude\'s pick, fallback and edits use the right voice', async () => {
+    const speech: Record<string, unknown>[] = []
+    const kokoro = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        speech.push((await req.json()) as Record<string, unknown>)
+        return new Response(new Uint8Array([0x49, 0x44, 0x33]), { headers: { 'Content-Type': 'audio/mpeg' } }) // eslint-disable-line ts-patterns/no-magic-numbers -- "ID3"
+      },
+    })
+    const save = (body: Record<string, unknown>) =>
+      authed('/api/tts', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
+    const lastSpeech = () => speech[speech.length - 1] ?? {}
+    const { ws, inbox } = await openSocket()
+    const replyFor = (text: string) => waitFor(() => inbox.find(m => m.type === 'reply' && m.text === text), text)
+    try {
+      expect((await save({ backend: 'openai', openai_url: `http://127.0.0.1:${kokoro.port}/v1/audio/speech` })).status).toBe(HTTP_OK)
+
+      // The user said "Hey Sage": Claude is told, and Sage answers even if Claude picks Atlas
+      ws.send(JSON.stringify({ id: 'ios-h1', text: 'Fix my faucet', source: 'iphone', head: 'sage' }))
+      const params = await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.message_id === 'ios-h1')
+      expect(String(params.content)).toStartWith('[Head: Sage – requested by the user]')
+      expect((params.meta as Record<string, string>).head).toBe('sage')
+      await rpc('tools/call', { name: 'reply', arguments: { text: 'Turn the valve.', reply_to: 'ios-h1', head: 'atlas' } })
+      expect((await replyFor('Turn the valve.')).head).toBe('sage')
+      expect(lastSpeech()).toMatchObject({ voice: 'af_heart', speed: 0.95 })
+
+      // Claude's own pick
+      await rpc('tools/call', { name: 'reply', arguments: { text: 'Once upon a time.', head: 'bella' } })
+      const bella = await replyFor('Once upon a time.')
+      expect(bella.head).toBe('bella')
+      expect(lastSpeech()).toMatchObject({ voice: 'af_bella', speed: 1.05 })
+
+      // Unknown head → Sage, not an error
+      const unknown = await rpc('tools/call', { name: 'reply', arguments: { text: 'Hi.', head: 'balaur' } })
+      expect(unknown.isError).toBeFalsy()
+      expect((await replyFor('Hi.')).head).toBe('sage')
+
+      // A correction keeps the head of the reply it corrects
+      await rpc('tools/call', { name: 'edit_message', arguments: { message_id: bella.id, text: 'Once upon a rhyme.' } })
+      const edit = await waitFor(() => inbox.find(m => m.type === 'edit' && m.id === bella.id), 'edit')
+      expect(edit.head).toBe('bella')
+      expect(lastSpeech()).toMatchObject({ voice: 'af_bella', input: 'Once upon a rhyme.' })
+
+      // Without a server voice the head still reaches the app (it speaks with the head's iPhone voice)
+      expect((await save({ backend: 'iphone' })).status).toBe(HTTP_OK)
+      await rpc('tools/call', { name: 'reply', arguments: { text: 'Check the breaker.', head: 'atlas' } })
+      const plain = await replyFor('Check the breaker.')
+      expect(plain.head).toBe('atlas')
+      expect(plain.audio_b64).toBeUndefined()
+    } finally {
+      ws.close()
+      expect((await save({ backend: 'iphone' })).status).toBe(HTTP_OK)
+      kokoro.stop(true)
+    }
+  })
+
+  test('dashboard: voice and speed per head are saved; the test button speaks a sample in that voice', async () => {
+    const speech: Record<string, unknown>[] = []
+    const kokoro = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        speech.push((await req.json()) as Record<string, unknown>)
+        return new Response(new Uint8Array([0x49, 0x44, 0x33]), { headers: { 'Content-Type': 'audio/mpeg' } }) // eslint-disable-line ts-patterns/no-magic-numbers -- "ID3"
+      },
+    })
+    const post = (path: string, body: Record<string, unknown>) =>
+      authed(path, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
+    try {
+      expect((await post('/api/tts', { heads: { atlas: { voice: 'bad voice' } } })).status).toBe(HTTP_BAD_REQUEST)
+      expect((await post('/api/tts', { heads: { bella: { speed: 9 } } })).status).toBe(HTTP_BAD_REQUEST)
+      // Without a server voice there is nothing to test
+      expect((await post('/api/tts/test', { head: 'sage' })).status).toBe(HTTP_BAD_REQUEST)
+
+      const saved = await post('/api/tts', {
+        backend: 'openai',
+        openai_url: `http://127.0.0.1:${kokoro.port}/v1/audio/speech`,
+        heads: { bella: { voice: 'af_bella', speed: 1.2 } },
+      })
+      expect(saved.status).toBe(HTTP_OK)
+      const status = (await (await authed('/api/status')).json()) as { heads: Record<string, { voice: string; speed: number }> } // shape of /api/status
+      expect(status.heads.bella).toEqual({ voice: 'af_bella', speed: 1.2 })
+      expect(status.heads.atlas).toEqual({ voice: 'bm_george', speed: 1 })
+      const env = await Bun.file(join(home, '.claude', 'channels', 'raybanclaude', '.env')).text()
+      expect(env).toContain('HEAD_BELLA_VOICE=af_bella')
+      expect(env).toContain('HEAD_BELLA_SPEED=1.2')
+
+      const sample = await post('/api/tts/test', { head: 'bella' })
+      expect(sample.status).toBe(HTTP_OK)
+      expect(sample.headers.get('Content-Type')).toBe('audio/mpeg')
+      expect(speech[speech.length - 1]).toMatchObject({ voice: 'af_bella', speed: 1.2, input: "Hi, I'm Bella." })
+      expect((await post('/api/tts/test', { head: 'balaur' })).status).toBe(HTTP_BAD_REQUEST)
+    } finally {
+      expect((await post('/api/tts', { backend: 'iphone', heads: { bella: { voice: 'am_puck', speed: 1.1 } } })).status).toBe(HTTP_OK)
+      kokoro.stop(true)
+    }
   })
 
   test('request_photo → app uploads photo → Claude receives it with request_id', async () => {

@@ -36,7 +36,7 @@ struct ClaudeConfig: Codable, Equatable {
     var speechLanguage: String = ClaudeConfig.defaultLanguage
     /// Automatically listen again after Claude's reply (hands-free with the glasses)
     var autoListen: Bool = true
-    /// Wake word "Hey Claude" / "Claudi" – the app waits hands-free for you
+    /// Wake word "Hey Balaur" – the app waits hands-free for you
     var wakeWordEnabled: Bool = true
     /// No PC: model for the direct Claude API
     var directModel: String = DirectClaudeClient.defaultModel
@@ -46,13 +46,33 @@ struct ClaudeConfig: Codable, Equatable {
     var webSearchEnabled: Bool = true
     /// Memory: Claude remembers what you tell it about yourself (stored only on this iPhone)
     var memoryEnabled: Bool = true
-    /// Pocket mode: listen for "Hey Claude" even when the iPhone is locked (like Meta AI)
+    /// Pocket mode: listen for "Hey Balaur" even when the iPhone is locked (like Meta AI)
     var listenWhenLocked: Bool = true
     /// Don't auto-lock the display while the app is open (uses more battery)
     var keepScreenOn: Bool = false
     /// Glasses gestures: double tap = listen, capture button = "What do you see?" (keeps the session open).
     /// Off by default – experimental until tested on real glasses.
     var glassesGestures: Bool = false
+    /// Say "stop" (or "Hey Balaur …") while an answer is being read out → it stops at once
+    var stopByVoice: Bool = true
+    /// A single tap on the glasses (the tap that pauses music) stops an answer
+    var stopByGlassesTap: Bool = true
+    /// What a double tap on the touchpad does (with gestures on)
+    var doubleTapAction: GestureAction = .listen
+    /// What a short press of the capture button does (with gestures on) – "gallery only" says nothing
+    var captureButtonAction: GestureAction = .describe
+    /// Target language of "Photo – translate the text"
+    var translationLanguage: String = TranslationLanguages.fallback
+    /// Show a technical line after each glasses photo (camera start, size, brightness) – for troubleshooting
+    /// No longer shown (failed photos go to the error log); kept so older saved settings still load
+    var showPhotoDiagnostics: Bool = false
+    /// A whispered question gets a short answer played quietly
+    var whisperReplies: Bool = true
+    /// Click when a question is sent, shutter on a photo, soft pulse while Claude thinks, "One sec." while a photo goes out
+    var soundCues: Bool = true
+    /// "Read this" is read by the iPhone itself (about half a second) even with Claude reachable – Claude reads fancy
+    /// fonts and handwriting better
+    var fastReadAloud: Bool = false
 
     // Secrets are stored in the Keychain, not in UserDefaults
     var channelToken: String = ""
@@ -80,7 +100,8 @@ struct ClaudeConfig: Codable, Equatable {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
-        case glassesGestures
+        case glassesGestures, stopByVoice, stopByGlassesTap
+        case doubleTapAction, captureButtonAction, translationLanguage, showPhotoDiagnostics, whisperReplies, soundCues, fastReadAloud
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
@@ -172,5 +193,15 @@ extension ClaudeConfig {
         listenWhenLocked = try c.decodeIfPresent(Bool.self, forKey: .listenWhenLocked) ?? defaults.listenWhenLocked
         keepScreenOn = try c.decodeIfPresent(Bool.self, forKey: .keepScreenOn) ?? defaults.keepScreenOn
         glassesGestures = try c.decodeIfPresent(Bool.self, forKey: .glassesGestures) ?? defaults.glassesGestures
+        stopByVoice = try c.decodeIfPresent(Bool.self, forKey: .stopByVoice) ?? defaults.stopByVoice
+        stopByGlassesTap = try c.decodeIfPresent(Bool.self, forKey: .stopByGlassesTap) ?? defaults.stopByGlassesTap
+        // An unknown action (from a newer build) falls back instead of wiping all settings
+        doubleTapAction = (try? c.decodeIfPresent(GestureAction.self, forKey: .doubleTapAction)) ?? defaults.doubleTapAction
+        captureButtonAction = (try? c.decodeIfPresent(GestureAction.self, forKey: .captureButtonAction)) ?? defaults.captureButtonAction
+        translationLanguage = try c.decodeIfPresent(String.self, forKey: .translationLanguage) ?? defaults.translationLanguage
+        showPhotoDiagnostics = try c.decodeIfPresent(Bool.self, forKey: .showPhotoDiagnostics) ?? defaults.showPhotoDiagnostics
+        whisperReplies = try c.decodeIfPresent(Bool.self, forKey: .whisperReplies) ?? defaults.whisperReplies
+        soundCues = try c.decodeIfPresent(Bool.self, forKey: .soundCues) ?? defaults.soundCues
+        fastReadAloud = try c.decodeIfPresent(Bool.self, forKey: .fastReadAloud) ?? defaults.fastReadAloud
     }
 }

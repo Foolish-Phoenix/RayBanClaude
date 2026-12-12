@@ -55,6 +55,12 @@ export const AUTH_LOCK_MS = AUTH_WINDOW_MS
 export const CAPTURE_TTL_MINUTES = 5
 export const CAPTURE_TTL_MS = CAPTURE_TTL_MINUTES * MS_PER_MINUTE
 export const TTS_TIMEOUT_MS = 20_000
+/** The first spoken part of a reply ends after the sentence that reaches this length – long enough to sound natural, short enough to start fast */
+export const MIN_FIRST_SPEECH_CHARS = 40
+// A first part longer than this starts at a comma instead (the voice begins sooner)
+export const MAX_FIRST_SPEECH_CHARS = 100
+// …but only after this many words, so the first clip is not a lone "Yes,"
+export const MIN_CLAUSE_WORDS = 5
 export const WS_IDLE_TIMEOUT_SECONDS = 120
 export const PHONE_ACTION_TIMEOUT_MS = 25_000
 export const MAX_ACTION_RESULT_CHARS = 300
@@ -86,6 +92,26 @@ export const ELEVENLABS_DEFAULT_VOICE = 'XB0fDUnXU5powFXDhCwa' // Charlotte
 export const ELEVENLABS_STABILITY = 0.5
 export const ELEVENLABS_SIMILARITY = 0.75
 
+// ── OpenAI-compatible TTS (optional, e.g. a self-hosted Kokoro server) ──────────
+export const OPENAI_TTS_EXAMPLE_URL = 'http://localhost:8880/v1/audio/speech'
+export const OPENAI_TTS_DEFAULT_VOICE = 'af_heart' // Kokoro's default English voice
+export const OPENAI_TTS_DEFAULT_MODEL = 'kokoro'
+// Said in every head's voice at start-up (warms up the local voice server) – the app plays one while a photo is sent
+export const FILLER_PHRASES = ['One sec.', 'Looking.', 'Let me see.'] as const
+export const OPENAI_TTS_FORMAT = 'mp3' // the app plays MP3 directly
+
+// ── Balaur's heads: default Kokoro voice and speed per head ─────────────────────
+export const HEAD_ATLAS_DEFAULT_VOICE = 'bm_george' // British male, authoritative
+export const HEAD_ATLAS_DEFAULT_SPEED = 1
+export const HEAD_SAGE_DEFAULT_VOICE = 'af_heart'   // warm, even
+export const HEAD_SAGE_DEFAULT_SPEED = 0.95
+export const HEAD_BELLA_DEFAULT_VOICE = 'af_bella'  // bright, expressive
+export const HEAD_BELLA_DEFAULT_SPEED = 1.05
+export const HEAD_MIN_SPEED = 0.5
+export const HEAD_MAX_SPEED = 2
+/** How many message → head entries the server keeps (requested heads, heads of sent replies) */
+export const MAX_TRACKED_HEADS = 200
+
 // ── Image formats (magic bytes) ──────────────────────────────────────────────
 export const JPEG_MAGIC_HEX = 'ffd8ff'
 export const PNG_MAGIC_HEX = '89504e47'
@@ -97,6 +123,7 @@ export const MIN_IMAGE_HEADER_BYTES = HEIC_BRAND_END
 export const HTTP_OK = 200
 export const HTTP_ACCEPTED = 202
 export const HTTP_BAD_REQUEST = 400
+export const HTTP_BAD_GATEWAY = 502
 export const HTTP_UNAUTHORIZED = 401
 export const HTTP_FORBIDDEN = 403
 export const HTTP_NOT_FOUND = 404
@@ -108,3 +135,38 @@ export const HTTP_NOT_IMPLEMENTED = 501
 
 /** WebSocket readyState "open" (see WHATWG specification). */
 export const WS_OPEN = 1
+
+// ── Voice notes on the server ───────────────────────────────────────────────
+export const MAX_NOTE_NAME_CHARS = 60
+export const MAX_NOTE_FOLDER_DEPTH = 3
+export const MAX_NOTE_TEXT_CHARS = 20_000
+/** Read back at most this much of a note (it is spoken aloud) */
+export const MAX_NOTE_READ_CHARS = 4_000
+export const NOTE_SUMMARY_CHARS = 90
+export const MAX_NOTES_LISTED = 50
+/** "Gift ideas 2", "Gift ideas 3" … when a name is taken */
+export const FIRST_DUPLICATE_NUMBER = 2
+export const MAX_DUPLICATE_NUMBER = 99
+
+// ── Home Assistant ──────────────────────────────────────────────────────────
+export const HA_TIMEOUT_MS = 8_000
+export const MAX_HA_ENTITIES_LISTED = 40
+export const MAX_HA_LIST_ITEMS = 100
+export const HA_MIN_BRIGHTNESS = 0
+export const HA_MAX_BRIGHTNESS = 100
+export const HA_MIN_TEMPERATURE = 5
+export const HA_MAX_TEMPERATURE = 35
+
+// ── Extras of a reply (one-tap buttons, guide card, caption) ─────────────────
+export const MAX_REPLY_ACTIONS = 3
+export const MAX_ACTION_LABEL_CHARS = 40
+export const MAX_ACTION_VALUE_CHARS = 300
+export const MAX_CAPTION_CHARS = 120
+export const MAX_GUIDE_TITLE_CHARS = 60
+export const MAX_GUIDE_TEXT_CHARS = 400
+export const MAX_GUIDE_STEPS = 100
+/** Editable head names and personalities (dashboard) */
+export const MAX_HEAD_NAME_CHARS = 20
+export const MAX_HEAD_PERSONALITY_CHARS = 400
+/** How much of the caption goes into a saved photo's file name */
+export const MAX_PHOTO_NAME_CAPTION_CHARS = 50

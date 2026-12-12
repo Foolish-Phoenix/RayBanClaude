@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RayBan Claude – Dashboard</title>
+<title>Balaur – Dashboard</title>
 <link rel="stylesheet" href="/dashboard.css">
 <script src="/dashboard.js" defer></script>
 </head>
@@ -11,7 +11,7 @@
 <main class="wrap">
   <header class="top">
     <div>
-      <h1>RayBan Claude</h1>
+      <h1>Balaur</h1>
       <p class="sub">Claude sees what you see – Ray-Ban Meta Gen 2 &amp; iPhone</p>
     </div>
     <div class="badges">
@@ -32,7 +32,7 @@
         <ol class="steps">
           <li>Put your iPhone on the <b>same Wi-Fi</b> as this PC.</li>
           <li>Point the regular <b>Camera app</b> at the QR code.</li>
-          <li>Tap “Open in RayBan Claude” and confirm – done.</li>
+          <li>Tap “Open in Balaur” and confirm – done.</li>
         </ol>
         <label class="field">Network address of this PC
           <select id="ip-select"></select>
@@ -57,7 +57,7 @@
 
   <section class="card">
     <h2>2 · Start Claude</h2>
-    <p>Run this in the RayBan Claude project folder (or just double-click <code>start.cmd</code>):</p>
+    <p>Run this in the Balaur project folder (<code>RayBanClaude</code>) (or just double-click <code>start.cmd</code>):</p>
     <div class="cmd"><code id="cmd-start">claude --dangerously-load-development-channels server:raybanclaude</code><button class="btn" data-copy="cmd-start">Copy</button></div>
     <p class="hint">Free with your Claude subscription (Pro/Max) – no API costs. You can approve tool permissions directly on your phone.</p>
   </section>
@@ -73,8 +73,18 @@
 
   <section class="card">
     <h2>Voice output</h2>
-    <p>The default is the <b>free iPhone voice</b>. Optionally, ElevenLabs sounds more natural (paid, free tier available).</p>
+    <p>The default is the <b>free iPhone voice</b>. ElevenLabs sounds more natural (paid, free tier available). A <b>local TTS server</b> with an OpenAI-compatible API (e.g. Kokoro) is free and stays on your network.</p>
     <div class="row">
+      <select id="tts-backend" class="input narrow" aria-label="Voice output">
+        <option value="iphone">iPhone voice (free)</option>
+        <option value="elevenlabs">ElevenLabs (paid)</option>
+        <option value="openai">Local TTS – OpenAI-compatible (free)</option>
+      </select>
+    </div>
+    <div class="row" id="tts-row-iphone" hidden>
+      <button id="btn-tts-iphone" class="btn">Use iPhone voice</button>
+    </div>
+    <div class="row" id="tts-row-elevenlabs" hidden>
       <input id="eleven-key" class="input" type="password" autocomplete="off" placeholder="ElevenLabs API key (optional)">
       <select id="eleven-voice" class="input narrow">
         <option value="XB0fDUnXU5powFXDhCwa">Charlotte</option>
@@ -86,10 +96,60 @@
         <option value="TxGEqnHWrfWFTfGW9XjX">Josh</option>
         <option value="pNInz6obpgDQGcFmaJgB">Adam</option>
       </select>
-      <button id="btn-tts" class="btn">Save</button>
+      <button id="btn-tts" class="btn">Save &amp; use</button>
       <button id="btn-tts-off" class="btn">Remove key</button>
     </div>
+    <div id="tts-row-openai" hidden>
+      <div class="row">
+        <input id="openai-url" class="input" type="url" autocomplete="off" placeholder="http://localhost:8880/v1/audio/speech" aria-label="TTS server URL">
+      </div>
+      <p class="hint">Each of Balaur's heads speaks with its own voice. Speed: 0.5–2.</p>
+      <div class="row">
+        <span class="head-name">Atlas</span>
+        <input id="head-atlas-voice" class="input" autocomplete="off" placeholder="bm_george" aria-label="Atlas voice">
+        <input id="head-atlas-speed" class="input narrow speed" type="number" min="0.5" max="2" step="0.05" placeholder="1" aria-label="Atlas speed">
+        <button class="btn" data-test-head="atlas">Test</button>
+      </div>
+      <div class="row">
+        <span class="head-name">Sage</span>
+        <input id="head-sage-voice" class="input" autocomplete="off" placeholder="af_heart" aria-label="Sage voice">
+        <input id="head-sage-speed" class="input narrow speed" type="number" min="0.5" max="2" step="0.05" placeholder="0.95" aria-label="Sage speed">
+        <button class="btn" data-test-head="sage">Test</button>
+      </div>
+      <div class="row">
+        <span class="head-name">Bella</span>
+        <input id="head-bella-voice" class="input" autocomplete="off" placeholder="af_bella" aria-label="Bella voice">
+        <input id="head-bella-speed" class="input narrow speed" type="number" min="0.5" max="2" step="0.05" placeholder="1.1" aria-label="Bella speed">
+        <button class="btn" data-test-head="bella">Test</button>
+      </div>
+      <div class="row">
+        <input id="openai-model" class="input" autocomplete="off" placeholder="Model, e.g. kokoro" aria-label="Model">
+        <button id="btn-openai" class="btn">Save &amp; use</button>
+      </div>
+      <p class="hint">Any server with an OpenAI-compatible <code>/v1/audio/speech</code> endpoint, e.g. Kokoro-FastAPI in Docker on this machine. Save first, then use Test to hear a head.</p>
+    </div>
     <p class="hint" id="tts-status"></p>
+  </section>
+
+  <section class="card">
+    <h2>Heads</h2>
+    <p>Rename Balaur's heads and change their personalities. Claude picks up the change the next time Balaur starts; the app shows the new names right after it reconnects.</p>
+    <div class="row">
+      <input id="head-atlas-name" class="input narrow" maxlength="20" autocomplete="off" placeholder="Atlas" aria-label="Atlas name">
+      <textarea id="head-atlas-personality" class="input" rows="2" maxlength="400" aria-label="Atlas personality"></textarea>
+    </div>
+    <div class="row">
+      <input id="head-sage-name" class="input narrow" maxlength="20" autocomplete="off" placeholder="Sage" aria-label="Sage name">
+      <textarea id="head-sage-personality" class="input" rows="2" maxlength="400" aria-label="Sage personality"></textarea>
+    </div>
+    <div class="row">
+      <input id="head-bella-name" class="input narrow" maxlength="20" autocomplete="off" placeholder="Bella" aria-label="Bella name">
+      <textarea id="head-bella-personality" class="input" rows="2" maxlength="400" aria-label="Bella personality"></textarea>
+    </div>
+    <div class="row">
+      <button id="btn-heads" class="btn primary">Save heads</button>
+    </div>
+    <p class="hint" id="heads-status"></p>
   </section>
 
   <section class="card" id="card-imessage" hidden>
@@ -113,12 +173,12 @@
       <li><b>“Unauthorized”?</b> Scan the QR code again – the token has to match.</li>
       <li><b>No answer from Claude?</b> Claude Code has to be running with the command above; check <code>/mcp</code> in Claude.</li>
       <li><b>Glasses not streaming?</b> Meta AI app → glasses → turn on developer mode, unfold the temples, restart the glasses.</li>
-      <li><b>Port in use?</b> End the other Claude session running RayBan Claude or set <code>RAYBANCLAUDE_PORT</code>.</li>
+      <li><b>Port in use?</b> End the other Claude session running Balaur or set <code>RAYBANCLAUDE_PORT</code>.</li>
     </ul>
   </section>
 
   <footer class="foot">
-    RayBan Claude <span id="version"></span> · Open source (MIT) · Fork of visionclaude<br>
+    Balaur <span id="version"></span> · Open source (MIT) · Fork of visionclaude<br>
     Unofficial project – not affiliated with Meta, Ray-Ban/EssilorLuxottica or Anthropic.
   </footer>
 </main>

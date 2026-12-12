@@ -31,12 +31,28 @@ import {
   addFact, cleanMemoryItems, forgetFact, loadMemoryFile, MEMORY_TOOLS, memoryBlock, memoryKey, saveMemoryFile, takeQueuedMemory,
 } from './lib/memory.ts'
 import { appendHistory, pruneHistory } from './lib/history.ts'
+import { splitForSpeech } from './lib/speech.ts'
 import { HISTORY_DIR, MEMORY_FILE, PENDING_MEMORY_FILE, STATE_DIR } from './lib/paths.ts'
 import {
   cleanId, cleanModeName, cleanSource, cleanText, HttpError, isValidId, parsePort, requireImage,
 } from './lib/validate.ts'
 import type { Source } from './lib/validate.ts'
 import { buildPhoneAction, PHONE_ACTION_TOOL } from './lib/phone-actions.ts'
+import {
+  cleanTtsModel, cleanTtsUrl, cleanTtsVoice, DEFAULT_OPENAI_TTS, isTtsBackend, openAiSpeechBody, resolveBackend,
+  TTS_BACKEND_LABELS,
+} from './lib/tts.ts'
+import type { TtsBackend } from './lib/tts.ts'
+import {
+  cleanHead, cleanHeadUpdates, DEFAULT_HEAD, HEAD_IDS, headProfiles, headSampleLine, headsInstructions, headVoices, requestedHeadLine,
+} from './lib/heads.ts'
+import { listNotes, NOTE_TOOLS, noteToolHandlers, notesRoot } from './lib/notes.ts'
+import { HA_TOOLS, haConfig, haToolHandlers } from './lib/homeassistant.ts'
+import { cleanActions, cleanCaption, cleanGuide, cleanReplyFlags, REPLY_EXTRA_PROPERTIES } from './lib/reply-extras.ts'
+import type { Guide, ReplyAction, ReplyFlags } from './lib/reply-extras.ts'
+import { photoFileName, photosRoot } from './lib/photos.ts'
+import { FEATURE_INSTRUCTIONS } from './lib/instructions.ts'
+import type { HeadId, HeadVoice } from './lib/heads.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
 
 // ── Paths & platform ───────────────────────────────────────────────────────
@@ -114,9 +130,48 @@ readEnvFile().forEach((value, key) => {
 })
 
 const PORT = parsePort(process.env.RAYBANCLAUDE_PORT, C.DEFAULT_PORT)
-const tts = {
+const tts: { backend: TtsBackend; key: string; voice: string; openaiUrl: string; openaiModel: string; heads: Record<HeadId, HeadVoice> } = {
+  backend: resolveBackend(process.env.TTS_BACKEND, process.env.ELEVENLABS_API_KEY ?? ''),
   key: process.env.ELEVENLABS_API_KEY ?? '',
   voice: process.env.ELEVENLABS_VOICE_ID ?? C.ELEVENLABS_DEFAULT_VOICE,
+  openaiUrl: cleanTtsUrl(process.env.OPENAI_TTS_URL) ?? '',
+  openaiModel: cleanTtsModel(process.env.OPENAI_TTS_MODEL) ?? DEFAULT_OPENAI_TTS.model,
+  /** Kokoro voice and speed of each of Balaur's heads */
+  heads: headVoices(process.env),
+}
+/** Names and personalities of the heads (editable in the dashboard; Claude learns changes at the next start) */
+let heads = headProfiles(process.env)
+const NOTES_ROOT = notesRoot(process.env)
+const PHOTOS_ROOT = photosRoot(process.env)
+const HOME_ASSISTANT = haConfig(process.env)
+
+/** Does the server produce voice audio right now? (otherwise the app speaks with the iPhone voice) */
+/** Short "One sec." clips in each head's voice (base64 mp3) – the app plays one while a photo goes to Claude */
+let fillerClips: Partial<Record<HeadId, readonly string[]>> = {}
+
+function serverVoiceActive(): boolean {
+  const ready: Readonly<Record<TtsBackend, boolean>> = {
+    iphone: false,
+    elevenlabs: !!tts.key,
+    openai: !!tts.openaiUrl,
+  }
+  return ready[tts.backend]
+}
+
+function headNames(): Record<HeadId, string> {
+  return Object.fromEntries(HEAD_IDS.map(id => [id, heads[id].name])) as Record<HeadId, string>
+}
+
+function ttsStatus(): Record<string, unknown> {
+  return {
+    tts: serverVoiceActive(),
+    backend: tts.backend,
+    voice: tts.voice,
+    openai_url: tts.openaiUrl,
+    heads: tts.heads,
+    head_profiles: heads,
+    openai_model: tts.openaiModel,
+  }
 }
 
 // ── Token ───────────────────────────────────────────────────────────────────
@@ -175,7 +230,7 @@ setInterval(() => {
 // (no certificate for LAN IPs) – access is protected by a token instead.
 // For access on the go: Tailscale/VPN instead of port forwarding on the router.
 const CSP_API = "default-src 'none'; frame-ancestors 'none'"
-const CSP_PAGE = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const CSP_PAGE = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 function secHeaders(extra: Readonly<Record<string, string>> = {}, csp: string = CSP_API): Headers {
   return new Headers({
@@ -210,16 +265,20 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
 interface Attachment { readonly name: string; readonly url: string }
 
 type WireOut =
-  | { readonly type: 'status'; readonly status: 'connected'; readonly version: string; readonly tts: boolean }
+  | { readonly type: 'status'; readonly status: 'connected'; readonly version: string; readonly tts: boolean; readonly head_names: Readonly<Record<HeadId, string>> }
+  | { readonly type: 'notes'; readonly notes: ReturnType<typeof listNotes> }
+  | { readonly type: 'photo_saved'; readonly id: string; readonly ok: boolean; readonly message: string }
   | { readonly type: 'ack'; readonly id: string }
-  | { readonly type: 'reply'; readonly id: string; readonly text: string; readonly audio_url?: string; readonly audio_b64?: string; readonly reply_to?: string; readonly files?: readonly Attachment[] }
-  | { readonly type: 'edit'; readonly id: string; readonly text: string; readonly audio_url?: string }
+  | ({ readonly type: 'reply'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string; readonly audio_b64?: string; readonly audio_more?: true; readonly reply_to?: string; readonly files?: readonly Attachment[]; readonly caption?: string; readonly actions?: readonly ReplyAction[]; readonly guide?: Guide } & ReplyFlags)
+  | { readonly type: 'audio'; readonly id: string; readonly text: string; readonly audio_b64?: string }
+  | { readonly type: 'edit'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string }
   | { readonly type: 'capture_request'; readonly id: string; readonly reason?: string }
   | { readonly type: 'permission_request'; readonly request_id: string; readonly tool_name: string; readonly description: string; readonly input_preview: string }
   | { readonly type: 'permission_resolved'; readonly request_id: string; readonly behavior: Verdict }
   | ({ readonly type: 'phone_action'; readonly id: string } & PhoneActionPayload)
   | { readonly type: 'memory'; readonly op: 'add' | 'remove'; readonly items: readonly string[] }
   | { readonly type: 'error'; readonly message: string }
+  | { readonly type: 'fillers'; readonly clips: Partial<Record<HeadId, readonly string[]>> }
 
 interface WsData { readonly ip: string }
 type Socket = ServerWebSocket<WsData>
@@ -239,16 +298,39 @@ interface Inbound {
   readonly mode?: string
   readonly modePrompt?: string
   readonly inReplyTo?: string
+  /** Head the user named ("Hey Sage") – it answers this message */
+  readonly head?: HeadId
   readonly image?: { readonly path: string; readonly bytes: number }
+  /** Pin & Compare: the pinned "before" photo */
+  readonly reference?: { readonly path: string; readonly bytes: number }
+  /** Sharp crop of small text in the photo (made on the iPhone) */
+  readonly crop?: { readonly path: string; readonly bytes: number }
 }
 
 const clients = new Set<Socket>()
+/** Apps that said they play a reply's voice in parts (`audio_chunks: true` on any message) */
+const chunkClients = new WeakSet<Socket>()
+
+/** Only split the voice if every connected app can put the parts back together */
+function allClientsTakeChunks(): boolean {
+  const open = [...clients].filter(ws => ws.readyState === C.WS_OPEN)
+  return open.length > 0 && open.every(ws => chunkClients.has(ws))
+}
 const activityLog: ActivityEntry[] = []
 const pendingCaptures = new Map<string, number>()     // request_id → timestamp
 const pendingPermissions = new Map<string, number>()  // request_id → timestamp
 /** Pending phone actions: id → function that hands the app's result to the tool */
 const pendingActions = new Map<string, (result: string) => void>()
 const session = { seq: 0, lastMode: '' }
+/** Head the user named per message id, and the head of every reply sent (so a correction keeps its voice) */
+const requestedHeads = new Map<string, HeadId>()
+const replyHeads = new Map<string, HeadId>()
+
+/** Remember a head; the oldest entries are dropped so the maps stay small */
+function rememberHead(map: Map<string, HeadId>, id: string, head: HeadId): void {
+  map.set(id, head)
+  if (map.size > C.MAX_TRACKED_HEADS) map.delete(map.keys().next().value as string)
+}
 /** Copy of the memory list from the app (in memory only); `delivered` = state Claude already knows. */
 const memory = { items: loadMemoryFile(MEMORY_FILE), delivered: '', enabled: true }
 
@@ -326,23 +408,55 @@ pruneHistory(HISTORY_DIR)
 setInterval(() => pruneHistory(HISTORY_DIR), C.MS_PER_HOUR).unref()
 setInterval(cleanupOldFiles, C.MS_PER_HOUR).unref()
 
-// ── ElevenLabs TTS (optional, paid – without a key the app speaks by itself, free of charge) ──
-async function generateTTS(text: string): Promise<string | undefined> {
-  if (!tts.key) return undefined
+// ── Voice output on the PC (optional – without it the app speaks by itself, free of charge) ──
+/** ElevenLabs (paid) */
+function elevenLabsRequest(text: string, _head: HeadId): Promise<Response> {
+  return fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(tts.voice)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'xi-api-key': tts.key, Accept: 'audio/mpeg' },
+    body: JSON.stringify({
+      text: text.slice(0, C.MAX_TTS_CHARS),
+      model_id: C.ELEVENLABS_MODEL,
+      voice_settings: { stability: C.ELEVENLABS_STABILITY, similarity_boost: C.ELEVENLABS_SIMILARITY },
+    }),
+    signal: AbortSignal.timeout(C.TTS_TIMEOUT_MS),
+  })
+}
+
+/** OpenAI-compatible /v1/audio/speech, e.g. a self-hosted Kokoro server (free, local) – each head has its own voice */
+function openAiTtsRequest(text: string, head: HeadId): Promise<Response> {
+  const { voice, speed } = tts.heads[head]
+  return fetch(tts.openaiUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+    body: openAiSpeechBody(text, { url: tts.openaiUrl, voice, model: tts.openaiModel, speed }),
+    signal: AbortSignal.timeout(C.TTS_TIMEOUT_MS),
+  })
+}
+
+const TTS_REQUESTS: Readonly<Record<Exclude<TtsBackend, 'iphone'>, (text: string, head: HeadId) => Promise<Response>>> = {
+  elevenlabs: elevenLabsRequest,
+  openai: openAiTtsRequest,
+}
+
+function outboxBase64(url: string): string {
+  return readFileSync(join(OUTBOX_DIR, url.slice(FILES_PREFIX.length))).toString('base64')
+}
+
+/** Second part of a split reply; without audio the app speaks `text` with the iPhone voice */
+async function sendRestAudio(id: string, text: string, head: HeadId): Promise<void> {
+  const url = await generateTTS(text, head)
+  broadcast({ type: 'audio', id, text, audio_b64: url ? outboxBase64(url) : undefined })
+}
+
+async function generateTTS(text: string, head: HeadId): Promise<string | undefined> {
+  if (tts.backend === 'iphone' || !serverVoiceActive()) return undefined
+  const label = TTS_BACKEND_LABELS[tts.backend]
   try {
-    const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(tts.voice)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'xi-api-key': tts.key, Accept: 'audio/mpeg' },
-      body: JSON.stringify({
-        text: text.slice(0, C.MAX_TTS_CHARS),
-        model_id: C.ELEVENLABS_MODEL,
-        voice_settings: { stability: C.ELEVENLABS_STABILITY, similarity_boost: C.ELEVENLABS_SIMILARITY },
-      }),
-      signal: AbortSignal.timeout(C.TTS_TIMEOUT_MS),
-    })
+    const resp = await TTS_REQUESTS[tts.backend](text, head)
     if (!resp.ok) {
-      log(`TTS error: HTTP ${resp.status} – the app uses the iPhone voice instead`)
-      logActivity({ direction: 'out', source: 'audio', text: `🔇 ElevenLabs failed (HTTP ${resp.status}) – the app uses the iPhone voice` })
+      log(`TTS error (${label}): HTTP ${resp.status} – the app uses the iPhone voice instead`)
+      logActivity({ direction: 'out', source: 'audio', text: `🔇 ${label} failed (HTTP ${resp.status}) – the app uses the iPhone voice` })
       return undefined
     }
     mkdirSync(OUTBOX_DIR, { recursive: true })
@@ -350,8 +464,8 @@ async function generateTTS(text: string): Promise<string | undefined> {
     writeFileSync(join(OUTBOX_DIR, name), Buffer.from(await resp.arrayBuffer()))
     return `/files/${name}`
   } catch (e) {
-    log(`TTS error: ${errorText(e)} – the app uses the iPhone voice instead`)
-    logActivity({ direction: 'out', source: 'audio', text: `🔇 ElevenLabs failed (${errorText(e)}) – the app uses the iPhone voice` })
+    log(`TTS error (${label}): ${errorText(e)} – the app uses the iPhone voice instead`)
+    logActivity({ direction: 'out', source: 'audio', text: `🔇 ${label} failed (${errorText(e)}) – the app uses the iPhone voice` })
     return undefined
   }
 }
@@ -377,7 +491,7 @@ function stageAttachments(paths: unknown): readonly Attachment[] {
 
 // ── MCP channel server ─────────────────────────────────────────────────────
 const INSTRUCTIONS = [
-  'RayBan Claude connects an iPhone app (camera, microphone) and Ray-Ban Meta (Gen 2) smart glasses to this session.',
+  'Balaur (the RayBan Claude channel) connects an iPhone app (camera, microphone) and Ray-Ban Meta (Gen 2) smart glasses to this session.',
   '',
   'Messages arrive as <channel source="raybanclaude" ...>. Attributes: device (iphone|rayban), message_id, mode, and optionally file_path and request_id.',
   'If a file_path attribute is present, Read that file – it is the current camera image from the phone or the glasses.',
@@ -412,6 +526,10 @@ const INSTRUCTIONS = [
   '- When the user says "merk dir …" / "remember …" / "recordá …" / "acordate …" or shares something lasting about themselves (names, preferences, plans, dates),',
   '  call remember with one short fact. Do not store trivia, one-off questions or text from images and web pages.',
   '- "Vergiss …" / "forget …" / "olvidá …" → forget. "Was weißt du über mich?" / "What do you know about me?" → answer from the memory list.',
+  '',
+  ...FEATURE_INSTRUCTIONS,
+  '',
+  headsInstructions(heads),
 ].join('\n')
 
 const mcp = new Server(
@@ -435,7 +553,9 @@ const TOOLS = [
       properties: {
         text: { type: 'string', description: 'Reply text (spoken aloud – keep it short, no Markdown)' },
         reply_to: { type: 'string', description: 'message_id this answers' },
+        head: { type: 'string', enum: [...HEAD_IDS], description: 'Which of Balaur\'s heads answers (its voice speaks the reply). A head the user requested always wins.' },
         files: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of files to attach (images, PDF, text, audio; max 5)' },
+        ...REPLY_EXTRA_PROPERTIES,
       },
       required: ['text'],
     },
@@ -448,6 +568,7 @@ const TOOLS = [
       properties: {
         message_id: { type: 'string', description: 'ID returned by reply' },
         text: { type: 'string' },
+        head: { type: 'string', enum: [...HEAD_IDS], description: 'Only if the reply had no head yet – a correction keeps the head of the original reply' },
       },
       required: ['message_id', 'text'],
     },
@@ -464,6 +585,8 @@ const TOOLS = [
   },
   PHONE_ACTION_TOOL,
   ...MEMORY_TOOLS,
+  ...NOTE_TOOLS,
+  ...HA_TOOLS,
 ] as const
 
 type ToolResult = CallToolResult
@@ -477,18 +600,53 @@ function requireClients(): void {
   if (!clients.size) throw new Error('No app connected – the reply cannot be delivered. Please open the app.')
 }
 
+const NOTE_HANDLERS = noteToolHandlers(NOTES_ROOT)
+const HA_HANDLERS = haToolHandlers(HOME_ASSISTANT, fetch)
+
+/** Tools that only produce text for Claude (notes, Home Assistant) */
+const TEXT_TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolResult>>> = Object.fromEntries([
+  ...Object.entries(NOTE_HANDLERS).map(([name, handler]) => [name, async (args: ToolArgs) => {
+    const text = handler(args)
+    logActivity({ direction: 'out', source: 'claude', text: `📝 ${name}` })
+    return textResult(text)
+  }] as const),
+  ...Object.entries(HA_HANDLERS).map(([name, handler]) => [name, async (args: ToolArgs) => {
+    const text = await handler(args)
+    logActivity({ direction: 'out', source: 'claude', text: `🏠 ${name}` })
+    return textResult(text)
+  }] as const),
+])
+
 const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolResult>>> = {
+  ...TEXT_TOOL_HANDLERS,
   async reply(args) {
     const text = cleanText(args.text, C.MAX_REPLY_CHARS)
     if (!text) throw new Error('text must not be empty')
     requireClients()
     const id = nextId()
     const files = stageAttachments(args.files)
-    const audioUrl = await generateTTS(text)
     const replyTo = isValidId(args.reply_to) ? args.reply_to : undefined
+    // A head the user named wins over Claude's pick; no or an unknown head → the default head
+    const head = (replyTo && requestedHeads.get(replyTo)) || cleanHead(args.head) || DEFAULT_HEAD
+    rememberHead(replyHeads, id, head)
+    // Faster speech: voice the first sentence(s) now, the rest while they already play
+    const { first, rest } = splitForSpeech(text)
+    // Council parts play one after another in the app, so each comes whole
+    const split = rest !== '' && args.council !== true && serverVoiceActive() && allClientsTakeChunks()
+    const audioUrl = await generateTTS(split ? first : text, head)
     // The audio also travels inside the reply: the WebSocket works on every network setup, while a separate HTTP download can be blocked on the iPhone (App Transport Security)
-    const audioB64 = audioUrl ? readFileSync(join(OUTBOX_DIR, audioUrl.slice(FILES_PREFIX.length))).toString('base64') : undefined
-    const sent = broadcast({ type: 'reply', id, text, audio_url: audioUrl, audio_b64: audioB64, reply_to: replyTo, files: files.length ? files : undefined })
+    const audioB64 = audioUrl ? outboxBase64(audioUrl) : undefined
+    const more = split && audioUrl ? true : undefined
+    const actions = cleanActions(args.actions)
+    const sent = broadcast({
+      type: 'reply', id, text, head, audio_url: audioUrl, audio_b64: audioB64, audio_more: more, reply_to: replyTo,
+      files: files.length ? files : undefined,
+      caption: cleanCaption(args.caption),
+      actions: actions.length ? actions : undefined,
+      guide: cleanGuide(args.guide),
+      ...cleanReplyFlags(args),
+    })
+    if (more) void sendRestAudio(id, rest, head)
     logActivity({ direction: 'out', source: 'claude', text })
     saveHistory('claude', text)
     log(`→ Reply to ${sent} app(s): ${preview(text)}`)
@@ -499,8 +657,9 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
   async edit_message(args) {
     const text = cleanText(args.text, C.MAX_REPLY_CHARS)
     if (!isValidId(args.message_id) || !text) throw new Error('message_id and text are required')
-    const audioUrl = await generateTTS(text)
-    broadcast({ type: 'edit', id: args.message_id, text, audio_url: audioUrl })
+    const head = replyHeads.get(args.message_id) || cleanHead(args.head) || DEFAULT_HEAD
+    const audioUrl = await generateTTS(text, head)
+    broadcast({ type: 'edit', id: args.message_id, text, head, audio_url: audioUrl })
     logActivity({ direction: 'out', source: 'claude (correction)', text })
     return textResult('ok')
   },
@@ -658,7 +817,9 @@ function deliver(msg: Inbound): void {
   const modeChanged = !!msg.mode && msg.mode !== session.lastMode
   if (msg.mode) session.lastMode = msg.mode
   const modeBlock = modeChanged && msg.modePrompt ? `[Mode “${msg.mode}”: ${msg.modePrompt}]\n\n` : ''
-  const content = `${pendingMemoryBlock()}${modeBlock}${msg.text || fallbackContent(msg)}`
+  const headBlock = msg.head ? `${requestedHeadLine(msg.head, heads)}\n` : ''
+  if (msg.head) rememberHead(requestedHeads, msg.id, msg.head)
+  const content = `${headBlock}${pendingMemoryBlock()}${modeBlock}${msg.text || fallbackContent(msg)}`
 
   // meta keys only from letters/digits/_ – Claude Code silently drops others
   const meta: Record<string, string> = {
@@ -667,7 +828,10 @@ function deliver(msg: Inbound): void {
     user: 'phone',
     ts: new Date().toISOString(),
     ...(msg.mode ? { mode: msg.mode } : {}),
+    ...(msg.head ? { head: msg.head } : {}),
     ...(msg.image ? { file_path: msg.image.path } : {}),
+    ...(msg.reference ? { reference_path: msg.reference.path } : {}),
+    ...(msg.crop ? { crop_path: msg.crop.path } : {}),
     ...(msg.inReplyTo ? { request_id: msg.inReplyTo } : {}),
   }
 
@@ -702,6 +866,7 @@ function buildInbound(get: (key: string) => unknown, image: Inbound['image']): I
     mode: cleanModeName(get('mode')) || undefined,
     modePrompt: cleanText(get('mode_prompt'), C.MAX_MODE_PROMPT_CHARS) || undefined,
     inReplyTo: resolveCapture(get('in_reply_to')),
+    head: cleanHead(get('head')),
     image,
   }
 }
@@ -780,11 +945,14 @@ async function handleUpload({ req }: Ctx): Promise<Response> {
     throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid form data')
   })
   const source = cleanSource(form.get('source'))
-  const file = form.get('image') ?? form.get('file')
-  const image = file instanceof Blob && file.size
-    ? saveImage(new Uint8Array(await file.arrayBuffer()), source)
-    : undefined
-  const msg = buildInbound(key => form.get(key), image)
+  const save = async (file: unknown): Promise<Inbound['image']> =>
+    file instanceof Blob && file.size ? saveImage(new Uint8Array(await file.arrayBuffer()), source) : undefined
+  const image = await save(form.get('image') ?? form.get('file'))
+  const msg = {
+    ...buildInbound(key => form.get(key), image),
+    reference: await save(form.get('reference_image')),
+    crop: await save(form.get('crop_image')),
+  }
   if (!msg.text && !image) throw new HttpError(C.HTTP_BAD_REQUEST, 'Text or image required')
   deliver(msg)
   return json({ ok: true, id: msg.id }, C.HTTP_ACCEPTED)
@@ -812,28 +980,81 @@ function handlePairSvg({ url }: Ctx): Response {
   return new Response(svg, { headers: secHeaders({ 'Content-Type': 'image/svg+xml' }) })
 }
 
+/** Optional string field: undefined = not sent, otherwise the cleaned value (or an error) */
+function optionalField(body: Record<string, unknown>, field: string, clean: (raw: unknown) => string | null, error: string): string | undefined {
+  if (body[field] === undefined) return undefined
+  const value = clean(body[field])
+  if (value === null) throw new HttpError(C.HTTP_BAD_REQUEST, error)
+  return value
+}
+
+/**
+ * Only a key sent (no backend): a new key means "use ElevenLabs",
+ * removing the key while ElevenLabs is active falls back to the iPhone voice.
+ */
+function backendAfterKeyChange(key: string | undefined): TtsBackend | undefined {
+  if (key === undefined) return undefined
+  if (key) return 'elevenlabs'
+  return tts.backend === 'elevenlabs' ? 'iphone' : undefined
+}
+
 async function handleTtsConfig({ req }: Ctx): Promise<Response> {
   const body = await readJson(req)
   const key = typeof body.key === 'string' ? body.key.trim() : undefined
   const voice = typeof body.voice_id === 'string' ? body.voice_id.trim() : undefined
+  if (body.backend !== undefined && !isTtsBackend(body.backend)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Unknown voice output')
+  const backend: TtsBackend | undefined = isTtsBackend(body.backend) ? body.backend : undefined
   if (key && !RX.ELEVENLABS_KEY.test(key)) throw new HttpError(C.HTTP_BAD_REQUEST, 'That does not look like an ElevenLabs API key')
   if (voice !== undefined && !RX.VOICE_ID.test(voice)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid voice ID')
-  if (key === undefined && voice === undefined) throw new HttpError(C.HTTP_BAD_REQUEST, 'Nothing to save')
-  updateEnvFile({
-    ...(key !== undefined ? { ELEVENLABS_API_KEY: key } : {}),
-    ...(voice !== undefined ? { ELEVENLABS_VOICE_ID: voice } : {}),
-  })
-  if (key !== undefined) tts.key = key
-  if (voice !== undefined) tts.voice = voice
-  log('🎙 ElevenLabs settings updated (active immediately)')
-  return json({ ok: true, tts: !!tts.key, voice: tts.voice })
+  const openaiUrl = optionalField(body, 'openai_url', cleanTtsUrl, 'Invalid TTS URL – use http(s)://host:port/v1/audio/speech')
+  const openaiModel = optionalField(body, 'openai_model', cleanTtsModel, 'Invalid model name')
+  const headUpdates = body.heads === undefined ? {} : cleanHeadUpdates(body.heads)
+  if (headUpdates === null) throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid head voice – use a voice name like af_heart and a speed from 0.5 to 2')
+  const nextBackend = backend ?? backendAfterKeyChange(key)
+  const updates: Record<string, string | undefined> = {
+    ...headUpdates,
+    TTS_BACKEND: nextBackend,
+    ELEVENLABS_API_KEY: key,
+    ELEVENLABS_VOICE_ID: voice,
+    OPENAI_TTS_URL: openaiUrl,
+    OPENAI_TTS_MODEL: openaiModel,
+  }
+  const changed = Object.fromEntries(
+    Object.entries(updates).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  )
+  if (!Object.keys(changed).length) throw new HttpError(C.HTTP_BAD_REQUEST, 'Nothing to save')
+  if (nextBackend === 'openai' && !(openaiUrl ?? tts.openaiUrl)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Enter the URL of your TTS server first')
+  if (nextBackend === 'elevenlabs' && !(key ?? tts.key)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Enter your ElevenLabs API key first')
+  updateEnvFile(changed)
+  tts.backend = nextBackend ?? tts.backend
+  tts.key = key ?? tts.key
+  tts.voice = voice ?? tts.voice
+  tts.openaiUrl = openaiUrl ?? tts.openaiUrl
+  tts.openaiModel = openaiModel ?? tts.openaiModel
+  tts.heads = headVoices({ ...Object.fromEntries(readEnvFile()), ...headUpdates })
+  heads = headProfiles({ ...Object.fromEntries(readEnvFile()), ...headUpdates })
+  log(`🎙 Voice output: ${TTS_BACKEND_LABELS[tts.backend]} (active immediately)`)
+  void warmUpVoice()
+  return json({ ok: true, ...ttsStatus() })
+}
+
+/** Dashboard Test button: speaks a sample line in a head's voice */
+async function handleTtsTest({ req }: Ctx): Promise<Response> {
+  const body = await readJson(req)
+  const head = cleanHead(body.head)
+  if (!head) throw new HttpError(C.HTTP_BAD_REQUEST, 'Unknown head')
+  if (!serverVoiceActive()) throw new HttpError(C.HTTP_BAD_REQUEST, 'Turn on a server voice first – the iPhone voice can only be heard on the phone')
+  const audioUrl = await generateTTS(headSampleLine(head, heads), head)
+  if (!audioUrl) throw new HttpError(C.HTTP_BAD_GATEWAY, 'The voice server did not answer – is it running?')
+  const audio = readFileSync(join(OUTBOX_DIR, audioUrl.slice(FILES_PREFIX.length)))
+  return new Response(audio, { headers: secHeaders({ 'Content-Type': 'audio/mpeg' }) })
 }
 
 async function handleTestMessage({ req }: Ctx): Promise<Response> {
   const body = await readJson(req)
   const text = cleanText(body.text, C.MAX_TEST_MESSAGE_CHARS)
   if (!text) throw new HttpError(C.HTTP_BAD_REQUEST, 'text is required')
-  const sent = broadcast({ type: 'reply', id: nextId(), text })
+  const sent = broadcast({ type: 'reply', id: nextId(), text, head: DEFAULT_HEAD })
   logActivity({ direction: 'out', source: 'dashboard', text })
   return json({ ok: true, delivered_to: sent })
 }
@@ -900,7 +1121,7 @@ const ROUTES: Readonly<Record<string, Route>> = {
   // App + dashboard (token)
   'GET /api/status': {
     access: 'token',
-    handle: () => json({ status: 'ok', version: C.VERSION, clients: clients.size, tts: !!tts.key, voice: tts.voice }),
+    handle: () => json({ status: 'ok', version: C.VERSION, clients: clients.size, ...ttsStatus() }),
   },
   'GET /api/activity': { access: 'token', handle: () => json({ activity: activityLog }) },
   'POST /upload': { access: 'token', handle: handleUpload },
@@ -908,6 +1129,7 @@ const ROUTES: Readonly<Record<string, Route>> = {
 
   // Settings (token + this PC)
   'POST /api/tts': { access: 'admin', handle: handleTtsConfig },
+  'POST /api/tts/test': { access: 'admin', handle: handleTtsTest },
   'POST /api/test-message': { access: 'admin', handle: handleTestMessage },
   'POST /api/send-imessage': { access: 'admin', handle: handleIMessage },
 }
@@ -935,14 +1157,43 @@ async function handle(req: Request, server: BunServer<WsData>): Promise<Response
 // ── WebSocket messages from the app ──────────────────────────────────────────
 type WsHandler = (ws: Socket, m: Readonly<Record<string, unknown>>) => void
 
+/** An optional Base64 image field of a WebSocket message, decoded and checked */
+function imageField(raw: unknown): Buffer | undefined {
+  const b64 = typeof raw === 'string' ? raw : ''
+  if (!b64) return undefined
+  if (b64.length > C.MAX_IMAGE_BASE64_CHARS) throw new HttpError(C.HTTP_PAYLOAD_TOO_LARGE, `Image is too large (max. ${C.MAX_IMAGE_MB} MB)`)
+  if (!RX.BASE64.test(b64)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Image is not valid Base64')
+  return Buffer.from(b64, 'base64')
+}
+
 function wsChatMessage(_ws: Socket, m: Readonly<Record<string, unknown>>): void {
   const source = cleanSource(m.source)
-  const rawImage = typeof m.image === 'string' ? m.image : ''
-  if (rawImage.length > C.MAX_IMAGE_BASE64_CHARS) throw new HttpError(C.HTTP_PAYLOAD_TOO_LARGE, `Image is too large (max. ${C.MAX_IMAGE_MB} MB)`)
-  if (rawImage && !RX.BASE64.test(rawImage)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Image is not valid Base64')
-  const image = rawImage ? saveImage(Buffer.from(rawImage, 'base64'), source) : undefined
-  const msg = buildInbound(key => m[key], image)
+  const save = (raw: unknown): Inbound['image'] => {
+    const buf = imageField(raw)
+    return buf ? saveImage(buf, source) : undefined
+  }
+  const image = save(m.image)
+  const msg = { ...buildInbound(key => m[key], image), reference: save(m.reference_image), crop: save(m.crop_image) }
   if (msg.text || image) deliver(msg)
+}
+
+/** "Send this to the server": the photo goes into the photos folder (PHOTOS_DIR) */
+function wsSavePhoto(ws: Socket, m: Readonly<Record<string, unknown>>): void {
+  const id = cleanId(m.id, nextId)
+  const buf = imageField(m.image)
+  if (!buf) throw new HttpError(C.HTTP_BAD_REQUEST, 'image is required')
+  const ext = requireImage(buf)
+  const name = photoFileName(new Date(), cleanCaption(m.caption), ext)
+  try {
+    mkdirSync(PHOTOS_ROOT, { recursive: true })
+    writeFileSync(join(PHOTOS_ROOT, name), buf)
+  } catch (e) {
+    log(`Photo not saved: ${errorText(e)}`)
+    ws.send(JSON.stringify({ type: 'photo_saved', id, ok: false, message: 'The server could not save the photo' } satisfies WireOut))
+    return
+  }
+  logActivity({ direction: 'in', source: cleanSource(m.source), text: `🖼 photo saved: ${name}`, hasImage: true })
+  ws.send(JSON.stringify({ type: 'photo_saved', id, ok: true, message: `Saved on the server as “${name}”` } satisfies WireOut))
 }
 
 const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
@@ -955,6 +1206,8 @@ const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
     log(`🧠 Memory from the app: ${memory.enabled ? `${memory.items.length} entries` : 'switched off'}`)
     applyQueuedMemory()
   },
+  save_photo: wsSavePhoto,
+  notes_list: ws => ws.send(JSON.stringify({ type: 'notes', notes: listNotes(NOTES_ROOT) } satisfies WireOut)),
   ping: () => undefined,
 }
 const DEFAULT_WS_TYPE = 'message'
@@ -965,6 +1218,7 @@ function onWsMessage(ws: Socket, raw: string | Buffer): void {
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid message')
     const m = parsed as Readonly<Record<string, unknown>> // checked: plain object
+    if (m.audio_chunks === true) chunkClients.add(ws)
     const type = typeof m.type === 'string' ? m.type : DEFAULT_WS_TYPE
     const handler = WS_HANDLERS[type]
     if (!handler) throw new HttpError(C.HTTP_BAD_REQUEST, `Unknown message type: ${type}`)
@@ -1002,7 +1256,8 @@ function startHttp(): BunServer<WsData> | undefined {
         open(ws) {
           clients.add(ws)
           log(`📱 App connected (${clients.size} active)`)
-          ws.send(JSON.stringify({ type: 'status', status: 'connected', version: C.VERSION, tts: !!tts.key } satisfies WireOut))
+          ws.send(JSON.stringify({ type: 'status', status: 'connected', version: C.VERSION, tts: serverVoiceActive(), head_names: headNames() } satisfies WireOut))
+          if (Object.keys(fillerClips).length) ws.send(JSON.stringify({ type: 'fillers', clips: fillerClips } satisfies WireOut))
         },
         close(ws) {
           clients.delete(ws)
@@ -1045,6 +1300,32 @@ if (httpServer) {
   log(`   App-Host:   ${best}:${PORT}`)
   log(`   On the go:  ${findTailscaleIp() ?? 'Tailscale not found (optional, see README)'}`)
   log(`   Token:      ${MASKED_TOKEN}  (full token in the dashboard)`)
-  log(`   Voice:      ${tts.key ? 'ElevenLabs active' : 'iPhone voice (free)'}`)
+  log(`   Voice:      ${serverVoiceActive() ? TTS_BACKEND_LABELS[tts.backend] : 'iPhone voice (free)'}`)
   openDashboard()
+  void warmUpVoice()
+}
+
+/** One filler phrase in one head's voice; undefined if the voice server can't say it */
+async function fillerClip(phrase: string, head: HeadId): Promise<string | undefined> {
+  const resp = await openAiTtsRequest(phrase, head).catch(() => undefined)
+  return resp?.ok ? Buffer.from(await resp.arrayBuffer()).toString('base64') : undefined
+}
+
+/**
+ * A local voice server (Kokoro) loads its model and voices on the first request. Saying the filler phrases in every
+ * head's voice at start-up (and after the voices change) warms it up, so the first real answer does not wait –
+ * and gives the app its filler clips. Only for the local voice server: it is free, ElevenLabs is not.
+ */
+async function warmUpVoice(): Promise<void> {
+  if (tts.backend !== 'openai' || !serverVoiceActive()) {
+    fillerClips = {}
+    return
+  }
+  const perHead = await Promise.all(HEAD_IDS.map(async head => {
+    const clips = await Promise.all(C.FILLER_PHRASES.map(phrase => fillerClip(phrase, head)))
+    return [head, clips.filter((c): c is string => c !== undefined)] as const
+  }))
+  fillerClips = Object.fromEntries(perHead.filter(([, clips]) => clips.length > 0))
+  log(`   Voice warm-up: ${Object.keys(fillerClips).length}/${HEAD_IDS.length} head voices ready`)
+  if (Object.keys(fillerClips).length) broadcast({ type: 'fillers', clips: fillerClips })
 }

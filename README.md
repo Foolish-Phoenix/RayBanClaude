@@ -2,10 +2,10 @@
   <img src="ios/RayBanClaude/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="112" alt="">
 </p>
 
-<h1 align="center">RayBan Claude</h1>
+<h1 align="center">Balaur</h1>
 
 <p align="center">
-  <b>Claude sees what you see.</b><br>
+  <b>Claude sees what you see – and answers with three heads.</b><br>
   Your Ray-Ban Meta (Gen 2) or your iPhone become Claude's eyes and ears –<br>
   through your Claude subscription on your Windows PC – at home and on the go.
 </p>
@@ -38,30 +38,51 @@
 
 ---
 
-## 🗣 Just say "Hey Claude"
+## 🗣 Just say "Hey Balaur"
 
 Like Meta AI – but with Claude: the app listens hands-free through the glasses' microphone, even with the iPhone locked
-in your pocket. Say **"Hey Claude"** or **"Claudi"**, a short chime confirms, then ask your question. The glasses' camera
+in your pocket. Say **"Hey Balaur"** (or call a head by name, see below), a short chime confirms, then ask your question. The glasses' camera
 turns on **only when your question needs an image** – otherwise nothing is filmed:
 
 | You say | What happens |
 |---|---|
-| "Hey Claude, what do you see?" | Claude describes the glasses' camera image |
-| "Claudi, what does the sign say?" | Text is read out – translated on request |
-| "Hey Claude, set a timer for ten minutes for the pasta" | Timer runs on the iPhone, with an announcement and a notification |
-| "Claudi, wake me at half past six" | Alarm at 06:30 |
-| "Hey Claude, call Mom" | Contact is looked up **on the iPhone**, you confirm – call |
-| "Claudi, text Tom that I'll be ten minutes late" | Message is prepared, you tap Send |
-| "Hey Claude, take me to the nearest train station" | Route in Apple Maps after confirmation |
-| "Hey Claude, take a sharp photo and read the serial number" | Claude triggers a photo with the glasses on its own |
-| "Hey Claude, take a photo" | The glasses' photo lands in your photo library |
-| "Claudi, remind me about the dentist tomorrow at nine" | Entry in the Reminders app |
-| "Hey Claude, remember where I parked" / "Where am I?" | Location is saved or announced – later "Take me to the car" |
-| "Hey Claude, remember that my daughter's name is Mia" | Claude remembers it – tomorrow too, with or without the PC |
-| "Claudi, what do you know about me?" / "Forget the espresso thing" | Answer from memory or entry deleted |
-| "Hey Claude, email the photo to my team" *(with PC)* | Claude uses your MCP tools in Claude Code |
+| "Hey Balaur, what do you see?" | Claude describes the glasses' camera image |
+| "Hey Balaur, what does the sign say?" | Text is read out – translated on request |
+| "Hey Balaur, set a timer for ten minutes for the pasta" | Timer runs on the iPhone, with an announcement and a notification |
+| "Hey Balaur, wake me at half past six" | Alarm at 06:30 |
+| "Hey Balaur, call Mom" | Contact is looked up **on the iPhone**, you confirm – call |
+| "Hey Balaur, text Tom that I'll be ten minutes late" | Message is prepared, you tap Send |
+| "Hey Balaur, take me to the nearest train station" | Route in Apple Maps after confirmation |
+| "Hey Balaur, take a sharp photo and read the serial number" | Claude triggers a photo with the glasses on its own |
+| "Hey Balaur, take a photo" | The glasses' photo lands in your photo library |
+| "Hey Balaur, remind me about the dentist tomorrow at nine" | Entry in the Reminders app |
+| "Hey Balaur, remember where I parked" / "Where am I?" | Location is saved or announced – later "Take me to the car" |
+| "Hey Balaur, remember that my daughter's name is Mia" | Claude remembers it – tomorrow too, with or without the PC |
+| "Hey Balaur, what do you know about me?" / "Forget the espresso thing" | Answer from memory or entry deleted |
+| "Hey Balaur, email the photo to my team" *(with PC)* | Claude uses your MCP tools in Claude Code |
 
 After an answer the app keeps listening for a few seconds – follow-up questions work without the wake word.
+
+**Cut an answer short:** say **"stop"** (or "be quiet", "that's enough"), **tap the glasses once** – the tap that pauses
+music – or tap the square button in the app. "Hey Balaur, …" in the middle of an answer stops it and asks the new question.
+
+## 🔦 Three heads, three voices
+
+Balaur – named after the many-headed dragon of Romanian folklore – is one assistant – Claude – with three personalities. Claude picks the head that fits your question and
+answers in its voice; the transcript shows the head's name and color.
+
+| Head | Personality | Good for | Wake word | Kokoro voice |
+|---|---|---|---|---|
+| **Atlas** 🟡 | The know-it-all: confident, precise, explains the why | Baking, electrical, plumbing, HVAC, cars, documents | "Hey Atlas" | `bm_george` |
+| **Sage** 🔵 | Calm and collected: short, steady answers | Everyday questions, search, translation, timers and calls | "Hey Sage" | `af_heart` |
+| **Bella** 🟣 | Whimsical: playful and full of ideas | Stories, recipes, names, gift ideas, brainstorming | "Hey Bella" | `af_bella` |
+
+- **"Hey Balaur"** – Claude chooses. **"Hey Atlas / Sage / Bella"** – that head answers, follow-ups included.
+- An active expert mode (e.g. the new **Baking** mode) leans to Atlas. Safety warnings are said plainly by every head.
+- **Voices:** run a local [Kokoro](https://github.com/remsky/Kokoro-FastAPI) server (free, OpenAI-compatible,
+  `http://localhost:8880/v1/audio/speech`) and choose *Local TTS* in the dashboard under *Voice output*. There you set
+  each head's voice and speed and play a sample with **Test**. ElevenLabs keeps working as one voice for all heads.
+  Without the PC, the iPhone voice changes its pitch and pace per head.
 
 Or without words at all, like with Meta AI: **double-tap the touchpad** – Claude listens right away, **press the Capture
 button briefly** – Claude tells you what you see *(experimental and off by default, see [Like Meta AI](#-like-meta-ai--but-with-claude))*.
@@ -114,7 +135,7 @@ At home the app tries Wi-Fi first, on the go it automatically uses Tailscale –
 2. **Start "RayBan Claude"** – the first time, sign in to Claude and confirm *"Use this MCP server"* as well as
    *"I am using this for local development"* ([why?](#-faq)). The dashboard opens.
 3. **App on the iPhone** – without a Mac, for free: [guide](docs/IPHONE-OHNE-MAC.md)
-4. **Scan the QR code** and off you go: *"Hey Claude, what do you see?"*
+4. **Scan the QR code** and off you go: *"Hey Balaur, what do you see?"*
 5. *Optional for on the go:* [set up Tailscale](#-on-the-go-with-your-claude-subscription) – then it works over mobile data too.
 
 Without the installer: [download the ZIP](https://github.com/MoinMornhart/RayBanClaude/archive/refs/heads/main.zip), double-click `setup.cmd` and
@@ -125,6 +146,20 @@ conversation instead of resuming the last one, use `start.cmd -Neu` (`./start.sh
   <img src="docs/images/dashboard.png" width="640" alt="Dashboard on the PC with QR code for pairing">
   <br><sub>The dashboard at <code>http://localhost:18790</code> – reachable only from the PC itself.</sub>
 </p>
+
+**Speed:** `start.sh`/`start.cmd` run Claude with a fast model at low effort (`sonnet`, `low`) so spoken answers come
+quickly. Want deeper answers? Set `RAYBANCLAUDE_MODEL=opus` and/or `RAYBANCLAUDE_EFFORT=high` before starting. Thinking is off too (it was the slow part); `RAYBANCLAUDE_THINKING=on` turns it back on.
+
+## 🔄 Updates without your PC
+
+- **App:** install [AltStore](https://altstore.io) instead of Sideloadly and add the source
+  `https://github.com/<you>/RayBanClaude/releases/download/altstore/source.json` (Sources → +). Every app build
+  in GitHub Actions updates that feed – AltStore shows **Update** and renews the 7-day signing on its own.
+  Turn it off with the repository variable `ALTSTORE_FEED=off`. Without AltStore/SideStore, the newest app is always at
+  `https://github.com/<you>/RayBanClaude/releases/download/altstore/Balaur-latest.ipa` – drop it into Sideloadly or iLoader (*Import IPA*).
+- **Server (Linux):** `./update.sh --install https://github.com/<you>/RayBanClaude.git main` checks every 5 minutes,
+  pulls new code and, if the server part changed, restarts the `raybanclaude` tmux session with a fresh
+  conversation. Local changes are never overwritten; log in `~/.raybanclaude-update.log`; `./update.sh --uninstall` stops it.
 
 ## 🌍 On the go with your Claude subscription
 
@@ -142,7 +177,7 @@ and `start.cmd` running (tip: *Windows Settings → System → Power → Sleep: 
 
 ## 🧠 Memory and history
 
-Say *"Hey Claude, remember …"* – or Claude notes down on its own what is important long-term (names, preferences,
+Say *"Hey Balaur, remember …"* – or Claude notes down on its own what is important long-term (names, preferences,
 appointments). Next conversation Claude still knows it, whether via the PC or directly. In addition, **Claude Code
 continues the last glasses conversation** (new conversation: Start menu → *RayBan Claude → New conversation*).
 
@@ -151,6 +186,37 @@ continues the last glasses conversation** (new conversation: Start menu → *Ray
   conversation history of the last 30 days in your user folder (`%USERPROFILE%\.claude\channels\raybanclaude`) –
   for the link with the Claude app. Turn memory off: switch in the app; turn history off:
   `RAYBANCLAUDE_VERLAUF=0` in `%USERPROFILE%\.claude\channels\raybanclaude\.env`.
+
+## 🆕 New in Balaur 3.1
+
+The app now has four tabs – **Live, Gallery, Memory, Settings** – in a calm green look, and a head picker in the top
+bar (*Auto* lets Claude pick; or pin Atlas, Sage or Bella).
+
+| Say | What happens |
+|---|---|
+| "Show me photos of the oak boards" | Opens the gallery with that search (type in the search bar works too). Locked phone: "unlock your phone first"; in your pocket: "would you like me to open the app?" – a yes sends a notification that opens it |
+| "Pin this" … later "compare now" | Pin & Compare: Claude says what changed between the pinned photo and a fresh one |
+| "Send this to the server" | Saves the photo in the server's photos folder (`PHOTOS_DIR`, default `~/Balaur Photos`) |
+| "Note: buy 3/4 inch screws" · "What notes do I have?" | Voice notes as text files on the server (`NOTES_DIR`, default `~/notes`); the Memory tab lists them with *Read it to me* and *Add to it* |
+| "Watch the pot and tell me when it boils" | A photo every 10 s for up to 10 minutes; Balaur only speaks when it happens |
+| "Be my translator for Spanish" | Live translator: each sentence is translated into the other language, spoken by the iPhone voice |
+| "Walk me through this recipe" · "Shop with me" | One step or list item at a time on a card (Back / Repeat / Next) |
+| "Good morning" | Morning briefing: weather, today's calendar and reminders, timers and battery |
+| "Turn off the garage lights" · "Read my shopping list" | Home Assistant devices and to-do lists (the Alexa shopping list too, through Home Assistant's Alexa integration) |
+
+The iPhone answers the time, date, battery and simple timers by itself – instantly and also without the PC. Answers can
+carry one-tap buttons (copy, remind me, add to calendar, save contact); nothing runs until you tap. Small text in a photo
+gets a sharp crop so serial numbers come out right. Below 15 % phone battery the wake word turns off (tap the mic).
+
+**Home Assistant:** create a long-lived access token (your profile → Security in Home Assistant) and add two lines to
+the channel's `.env` (`~/.claude/channels/raybanclaude/.env`) – never paste the token into a chat:
+
+```
+HA_URL=http://homeassistant.local:8123
+HA_TOKEN=<your long-lived token>
+```
+
+Locks and alarms are deliberately not controllable.
 
 ## 🔗 Linked to your Claude app
 
@@ -172,7 +238,7 @@ the Claude app, and you paste its answer back in.
 
 | Meta AI on the glasses | RayBan Claude | |
 |---|---|---|
-| "Hey Meta" | "Hey Claude" / "Claudi" – recognized by the iPhone through the glasses' microphone, even when locked | ✅ |
+| "Hey Meta" | "Hey Balaur" (or "Hey Atlas / Sage / Bella") – recognized by the iPhone through the glasses' microphone, even when locked | ✅ |
 | "Look, what is this?" | Photo only when needed, Claude describes, reads, translates | ✅ |
 | Double-tap on the touchpad | Claude listens right away – without a wake word, even in the middle of an answer | 🧪 |
 | Press the Capture button briefly | Photo with the glasses, Claude tells you what you see | 🧪 |
@@ -197,7 +263,7 @@ Ray-Ban Meta → Gestures (experimental)*. When off, the app only connects to th
 | With PC: Claude Code with a Claude subscription (Pro/Max) | included in the subscription |
 | On the go via the subscription: Tailscale | **free** (personal plan) |
 | Without PC: Claude API with your own key | Opus 5.5 approx. 1–3 ct/question · Sonnet 5.5 about half · Haiku 5.5 a fraction · web search approx. 1 ct |
-| Speech output | **free iPhone voice** (ElevenLabs optional) |
+| Speech output | **free iPhone voice** (ElevenLabs or a local OpenAI-compatible TTS server such as Kokoro optional) |
 | Building the iPhone app | **free** via GitHub Actions |
 | App on the iPhone | **free** with Sideloadly + a regular Apple ID (refresh every 7 days) |
 
@@ -268,11 +334,13 @@ that chat then sits in your Claude account like any other.
 </details>
 
 <details>
-<summary><b>Does "Hey Claude" also work with the iPhone locked?</b></summary>
+<summary><b>Does "Hey Balaur" also work with the iPhone locked?</b></summary>
 
-Yes – with pocket mode (*Settings → Speech & voice → Keep listening while iPhone is locked*, on by default)
+Yes – as long as *Settings → Language & Voice → Release mic when app is in background* is off (the default)
 the app keeps listening through the glasses, and iOS shows the orange microphone dot at the top right. The app has to have been opened
-once; if you swipe it away, it stops listening. Not yet tested on real hardware.
+once; if you swipe it away, it stops listening. When dictation, a call or another app needs the microphone, Balaur lets go
+and takes it back afterwards; tap the status chip to pause the wake word for 15 minutes, an hour or until you reopen the app
+(also as a Shortcuts action). Not yet tested on real hardware.
 </details>
 
 <details>

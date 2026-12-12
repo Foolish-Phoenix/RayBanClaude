@@ -34,6 +34,15 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     @Published private(set) var isRunning: Bool = false
     @Published private(set) var connectionStatus: FrameSourceStatus = .disconnected
     @Published private(set) var frameCount: Int = 0
+    /// What the last photo attempt did, in one line – shown in the transcript to find out why photos fail
+    private(set) var lastCaptureReport = ""
+    /// Stream and session events during the current photo, with the seconds since it began
+    private var captureTrace: [String] = []
+    private var captureStartedAt = Date()
+
+    private func trace(_ event: String) {
+        captureTrace.append(String(format: "%.1fs %@", Date().timeIntervalSince(captureStartedAt), event))
+    }
     let sourceType: FrameSourceType = .rayBan
 
     // MARK: Device status
@@ -124,13 +133,15 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     private let streamReadyTimeout: TimeInterval = 15
     /// Camera restart on the running session – then fall back: rebuild the session
     private let cameraRestartTimeout: TimeInterval = 8
-    /// Let the exposure settle briefly after the camera starts
-    private let exposureSettleDelay: UInt64 = 400_000_000      // 0.4 s
+    /// Short pause after the camera starts; a shot that still comes out dark is retried after `blackRetryDelay`
+    /// (a fixed 1.5 s wait cost every photo question time, also in good light)
+    private let exposureSettleDelay: UInt64 = 300_000_000      // 0.3 s
     /// A photo that is nearly black is retried this many times, after `blackRetryDelay`
-    private let blackPhotoRetries = 2
-    private let blackRetryDelay: UInt64 = 1_000_000_000        // 1 s
-    /// Average brightness (0–255) below which an image counts as black
-    private static let blackLuminanceThreshold = 6
+    private let blackPhotoRetries = 3
+    private let blackRetryDelay: UInt64 = 700_000_000          // 0.7 s
+    /// Average brightness (0–255) below which an image counts as black (an underexposed first shot
+    /// with a faint light band averaged above 6, so it slipped through)
+    private static let blackLuminanceThreshold = 20
     private static let luminanceProbeSize = 8
     private let pollInterval: UInt64 = 100_000_000             // 0.1 s
     /// Wait at most this long for the SDK to list the paired glasses
@@ -257,30 +268,56 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     /// Trigger a photo directly on the glasses (sharper than a video frame). Starts the camera on
     /// demand and switches it off again after a short grace period.
     func capturePhoto() async -> Data? {
-        guard isArmed else { return nil }
+        guard isArmed else {
+            lastCaptureReport = "glasses not selected"
+            return nil
+        }
+        var steps: [String] = []
+        let started = Date()
+        captureStartedAt = started
+        captureTrace = []
+        let framesBefore = frameCount
         if !isRunning {
             guard await bringUpCamera() else {
+                lastCaptureReport = "camera did not start (\(connectionStatus.label)) – " + captureTrace.joined(separator: ", ")
                 scheduleIdleStop()
                 return nil
             }
+            steps.append(String(format: "camera on after %.1f s", Date().timeIntervalSince(started)))
             try? await Task.sleep(nanoseconds: exposureSettleDelay)
         }
         idleStopTask?.cancel()
-        var photo = await takePhoto()
-        var attempt = 0
-        while let data = photo, Self.isNearlyBlack(data), attempt < blackPhotoRetries {
-            attempt += 1
-            print("[Glasses] Photo is black (\(data.count) bytes) – retry \(attempt)/\(blackPhotoRetries)")
-            try? await Task.sleep(nanoseconds: blackRetryDelay)
-            photo = await takePhoto()
+        var best: Data?
+        var bestLuminance = -1
+        for attempt in 0...blackPhotoRetries {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: blackRetryDelay) }
+            let shot = await takePhoto()
+            guard let data = shot.data else {
+                steps.append("shot \(attempt + 1): nothing")
+                continue
+            }
+            let luminance = Self.averageLuminance(data) ?? Self.unknownLuminance
+            steps.append("shot \(attempt + 1): \(shot.fromPhoto ? "photo" : "video frame") \(data.count / 1024) KB, brightness \(luminance)")
+            if luminance > bestLuminance {
+                best = data
+                bestLuminance = luminance
+            }
+            if luminance >= Self.blackLuminanceThreshold { break }
         }
+        steps.append("\(frameCount - framesBefore) video frames")
+        if !captureTrace.isEmpty { steps.append(captureTrace.joined(separator: ", ")) }
+        lastCaptureReport = steps.joined(separator: " · ")
+        print("[Glasses] \(lastCaptureReport)")
         scheduleIdleStop()
-        return photo
+        return best
     }
 
-    /// True if the JPEG is (almost) completely black. Undecodable data counts as not black.
-    private static func isNearlyBlack(_ data: Data) -> Bool {
-        guard let cgImage = UIImage(data: data)?.cgImage else { return false }
+    /// Brightness that undecodable data reports – counts as bright enough, so the photo is kept
+    private static let unknownLuminance = 255
+
+    /// Average brightness (0–255) of the JPEG, or nil if it cannot be decoded
+    private static func averageLuminance(_ data: Data) -> Int? {
+        guard let cgImage = UIImage(data: data)?.cgImage else { return nil }
         let side = luminanceProbeSize
         var pixels = [UInt8](repeating: 0, count: side * side)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
@@ -293,9 +330,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
             return true
         }
-        guard drawn else { return false }
-        let average = pixels.reduce(0) { $0 + Int($1) } / pixels.count
-        return average < blackLuminanceThreshold
+        guard drawn else { return nil }
+        return pixels.reduce(0) { $0 + Int($1) } / pixels.count
     }
 
     /// Start the camera and wait for the stream. If it doesn't restart on the continuing session
@@ -345,8 +381,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         }
     }
 
-    private func takePhoto() async -> Data? {
-        guard let stream = camera?.stream, stream.state == .streaming else { return latestFrame }
+    private func takePhoto() async -> (data: Data?, fromPhoto: Bool) {
+        guard let stream = camera?.stream, stream.state == .streaming else { return (latestFrame, false) }
         photoWaiter?.resume(returning: nil)
         let photo: Data? = await withCheckedContinuation { continuation in
             photoWaiter = continuation
@@ -360,7 +396,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             }
         }
         // A photo from the glasses wins; the video frame is only the fallback
-        return photo ?? latestFrame
+        if let photo { return (photo, true) }
+        return (latestFrame, false)
     }
 
     private func resolvePhoto(_ data: Data?) {
@@ -507,7 +544,11 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         connectionStatus = .connecting
 
         // 1.–2. Registration, permission and session (usually already running for gestures)
-        guard let session = await startedSession(), !Task.isCancelled, camera == nil else { return }
+        guard let session = await startedSession(), !Task.isCancelled, camera == nil else {
+            trace("no session (\(connectionStatus.label))")
+            return
+        }
+        trace("session ready")
 
         // 3. Camera + stream – a stopped camera is invalid, so add it anew for every photo
         let cam: Camera
@@ -521,6 +562,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             failCamera(describe(error))
             return
         }
+        trace("camera added")
         camera = cam
         sessionHadCamera = true
         subscribe(to: cam)
@@ -531,7 +573,11 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             try? await Task.sleep(nanoseconds: hfpSettleDelay)
             audioSettled = true
         }
-        guard !Task.isCancelled, camera === cam else { return }
+        guard !Task.isCancelled, camera === cam else {
+            trace("start cancelled")
+            return
+        }
+        trace("stream start")
         cam.stream.start()
     }
 
@@ -574,6 +620,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     }
 
     private func handle(state: StreamState) {
+        trace("stream \(state)")
         switch state {
         case .streaming:
             isRunning = true
@@ -598,6 +645,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     }
 
     private func handle(error: StreamError) {
+        trace("error \(describe(error))")
         if error == .photoCaptureFailed {
             resolvePhoto(nil)
             return // Stream keeps running
@@ -705,6 +753,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
 
     private func handle(sessionState state: DeviceSessionState, of session: DeviceSession) {
         guard deviceSession === session else { return } // old session
+        trace("session \(state)")
         switch state {
         case .paused:
             sessionPaused = true
@@ -910,7 +959,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         apply(DeviceState(linkState: device.linkState, batteryLevel: device.batteryLevel, hingeState: device.hingeState))
         switch device.compatibility() {
         case .deviceUpdateRequired: updateHint = "Glasses update required: open the Meta AI app and update the firmware."
-        case .sdkUpdateRequired: updateHint = "This app version is too old for the glasses firmware – please update RayBan Claude."
+        case .sdkUpdateRequired: updateHint = "This app version is too old for the glasses firmware – please update Balaur."
         default: updateHint = nil
         }
         device.addDeviceStateListener { [weak self] state in
@@ -960,7 +1009,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         case .batteryCritical: return "Glasses battery almost empty – please charge."
         case .peakPowerShutdown: return "Glasses shut down due to a power spike – wait a moment."
         case .datAppOnTheGlassesUpdateRequired: return "Update needed on the glasses – the Meta AI app will open."
-        case .insufficientSDKVersion: return "This app version is too old for the glasses – please update RayBan Claude."
+        case .insufficientSDKVersion: return "This app version is too old for the glasses – please update Balaur."
         case .dwaUnavailable, .dwaOutOfStuRange: return "Glasses software reports a problem – open the Meta AI app and update the glasses."
         default: return "Glasses session failed: \(error.localizedDescription)"
         }
