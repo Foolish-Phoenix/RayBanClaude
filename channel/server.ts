@@ -136,6 +136,18 @@ readEnvFile().forEach((value, key) => {
 })
 
 const PORT = parsePort(process.env.RAYBANCLAUDE_PORT, C.DEFAULT_PORT)
+/** Which code the server runs: "47766c8 · 2026-12-12" (commit and its date) – shown in the app's About, so you can
+ * see whether the server has updated. Undefined without git (e.g. an installer copy). */
+const SERVER_BUILD = gitBuild()
+function gitBuild(): string | undefined {
+  try {
+    const out = Bun.spawnSync(['git', 'log', '-1', '--format=%h · %cs'], { cwd: join(import.meta.dir, '..'), stderr: 'ignore' })
+    const text = out.success ? out.stdout.toString().trim() : ''
+    return text || undefined
+  } catch {
+    return undefined
+  }
+}
 const tts: { backend: TtsBackend; key: string; voice: string; openaiUrl: string; openaiModel: string; heads: Record<HeadId, HeadVoice> } = {
   backend: resolveBackend(process.env.TTS_BACKEND, process.env.ELEVENLABS_API_KEY ?? ''),
   key: process.env.ELEVENLABS_API_KEY ?? '',
@@ -271,7 +283,7 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
 interface Attachment { readonly name: string; readonly url: string }
 
 type WireOut =
-  | { readonly type: 'status'; readonly status: 'connected'; readonly version: string; readonly tts: boolean; readonly head_names: Readonly<Record<HeadId, string>> }
+  | { readonly type: 'status'; readonly status: 'connected'; readonly version: string; readonly server_build?: string; readonly tts: boolean; readonly head_names: Readonly<Record<HeadId, string>> }
   | { readonly type: 'notes'; readonly notes: ReturnType<typeof listNotes> }
   | { readonly type: 'photo_saved'; readonly id: string; readonly ok: boolean; readonly message: string }
   | { readonly type: 'ack'; readonly id: string }
@@ -1447,7 +1459,7 @@ function startHttp(): BunServer<WsData> | undefined {
         open(ws) {
           clients.add(ws)
           log(`📱 App connected (${clients.size} active)`)
-          ws.send(JSON.stringify({ type: 'status', status: 'connected', version: C.VERSION, tts: serverVoiceActive(), head_names: headNames() } satisfies WireOut))
+          ws.send(JSON.stringify({ type: 'status', status: 'connected', version: C.VERSION, server_build: SERVER_BUILD, tts: serverVoiceActive(), head_names: headNames() } satisfies WireOut))
           if (Object.keys(fillerClips).length) ws.send(JSON.stringify({ type: 'fillers', clips: fillerClips } satisfies WireOut))
         },
         close(ws) {

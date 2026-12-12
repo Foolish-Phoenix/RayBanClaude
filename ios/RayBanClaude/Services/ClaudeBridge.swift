@@ -77,6 +77,8 @@ final class ClaudeBridge: NSObject, ObservableObject {
     var onFillers: (([Head: [Data]]) -> Void)?
     /// The heads' names as set in the dashboard
     @Published private(set) var headNames: [Head: String] = [:]
+    /// Which code the PC's server runs ("47766c8 · 2026-12-12"), nil for an older server – shown in Settings → About
+    @Published private(set) var serverBuild: String?
     var onConnected: (() -> Void)?
     /// A meeting is being recorded: the PC then keeps Claude's conversation even after an hour of quiet
     var isRecordingMeeting = false {
@@ -277,6 +279,7 @@ final class ClaudeBridge: NSObject, ObservableObject {
             if json["status"] as? String == "connected" {
                 isRemote = activeHost != config.gatewayHost.trimmingCharacters(in: .whitespacesAndNewlines)
                 let names = json["head_names"] as? [String: String] ?? [:]
+                serverBuild = json["server_build"] as? String
                 headNames = Dictionary(uniqueKeysWithValues: Head.allCases.compactMap { head in
                     names[head.rawValue].map { (head, $0) }
                 })

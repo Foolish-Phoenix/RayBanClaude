@@ -511,6 +511,7 @@ struct SettingsView: View {
     private var aboutSection: some View {
         Section {
             LabeledContent("Version", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–") (build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–"))")
+            ServerBuildRow(bridge: viewModel.bridge)
             NavigationLink {
                 ErrorLogView()
             } label: {
@@ -714,5 +715,14 @@ struct RayBanInstructionsView: View {
         if let url = URL(string: urlString) {
             Link(destination: url) { Label(title, systemImage: "arrow.up.right.square") }
         }
+    }
+}
+
+/// "Server · 47766c8 · 2026-12-12" – the code the PC runs, to see whether it has updated
+private struct ServerBuildRow: View {
+    @ObservedObject var bridge: ClaudeBridge
+
+    var body: some View {
+        LabeledContent("Server", value: bridge.state == .connected ? (bridge.serverBuild ?? "older version") : "not connected")
     }
 }

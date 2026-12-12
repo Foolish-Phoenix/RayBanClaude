@@ -187,9 +187,12 @@ struct ContentView: View {
         .accessibilityLabel("Balaur menu")
     }
 
+    /// "3.1 · 33" – version and build, so the installed build is visible at a glance
     private var appVersionShort: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        return version.split(separator: ".").prefix(2).joined(separator: ".")
+        let short = version.split(separator: ".").prefix(2).joined(separator: ".")
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        return build.map { "\(short) · \($0)" } ?? short
     }
 
     /// "Tailscale • PC online" – tapping it reconnects
