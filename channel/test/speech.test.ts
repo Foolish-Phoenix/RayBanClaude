@@ -30,4 +30,17 @@ describe('splitting a reply for speech', () => {
       rest: 'Want the address?',
     })
   })
+
+  test('a very long first sentence starts at a comma once five words are there', () => {
+    const text = 'The heating element in your oven is the coiled bar at the bottom, and if it no longer glows red after ten minutes it has most likely burnt out. Replace it.'
+    expect(splitForSpeech(text)).toEqual({
+      first: 'The heating element in your oven is the coiled bar at the bottom,',
+      rest: 'and if it no longer glows red after ten minutes it has most likely burnt out. Replace it.',
+    })
+  })
+
+  test('a comma after fewer than five words does not split', () => {
+    const text = 'Yes, the heating element in your oven is the coiled bar at the bottom of the oven behind the panel and it is burnt out.'
+    expect(splitForSpeech(text)).toEqual({ first: text, rest: '' })
+  })
 })

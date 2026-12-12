@@ -132,6 +132,11 @@ export const WIFI_IFACE = /wi-?fi|wlan|wireless|en0/i
 // https://regex101.com/?flavor=javascript&regex=%28%3F%3C%3D%5B.%21%3F%E2%80%A6%5D%29%5Cs%2B&flags=gu&testString=Sure.%20The%20pie%20bakes%20for%2045%20minutes%21%20Ready%3F%0AIt%20costs%203.50%20dollars
 export const SENTENCE_GAP = /(?<=[.!?…])\s+/u
 
+// Whitespace after a clause break (, ; : – —) – a long first sentence is voiced from here on separately.
+// Matches: "at the bottom, and if" → split after "bottom,"; rejects: "1,000 dollars" (no space after the comma).
+// https://regex101.com/?flavor=javascript&regex=%28%3F%3C%3D%5B%2C%3B%3A%E2%80%93%E2%80%94%5D%29%5Cs%2B&flags=gu&testString=at%20the%20bottom%2C%20and%20if%0A1%2C000%20dollars
+export const CLAUSE_GAP = /(?<=[,;:–—])\s+/u
+
 // Characters not allowed in a note name (everything except letters, digits, space, _ and -). Matches: "!" in "Cut list!", "/" in "3/4"; rejects: "Oak shelf 2".
 // https://regex101.com/?flavor=javascript&regex=%5B%5E%5Cp%7BL%7D%5Cp%7BN%7D%20_-%5D&flags=gu&testString=Cut%20list%21%0A3%2F4%22%20screws%0AOak%20shelf%202
 export const NOTE_NAME_DISALLOWED = /[^\p{L}\p{N} _-]/gu

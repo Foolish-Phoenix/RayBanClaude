@@ -57,6 +57,10 @@ export const CAPTURE_TTL_MS = CAPTURE_TTL_MINUTES * MS_PER_MINUTE
 export const TTS_TIMEOUT_MS = 20_000
 /** The first spoken part of a reply ends after the sentence that reaches this length – long enough to sound natural, short enough to start fast */
 export const MIN_FIRST_SPEECH_CHARS = 40
+// A first part longer than this starts at a comma instead (the voice begins sooner)
+export const MAX_FIRST_SPEECH_CHARS = 100
+// …but only after this many words, so the first clip is not a lone "Yes,"
+export const MIN_CLAUSE_WORDS = 5
 export const WS_IDLE_TIMEOUT_SECONDS = 120
 export const PHONE_ACTION_TIMEOUT_MS = 25_000
 export const MAX_ACTION_RESULT_CHARS = 300
@@ -92,6 +96,8 @@ export const ELEVENLABS_SIMILARITY = 0.75
 export const OPENAI_TTS_EXAMPLE_URL = 'http://localhost:8880/v1/audio/speech'
 export const OPENAI_TTS_DEFAULT_VOICE = 'af_heart' // Kokoro's default English voice
 export const OPENAI_TTS_DEFAULT_MODEL = 'kokoro'
+// Said once per head at start-up so the local voice server has its model loaded before the first answer
+export const VOICE_WARM_UP_TEXT = 'Ready.'
 export const OPENAI_TTS_FORMAT = 'mp3' // the app plays MP3 directly
 
 // ── Balaur's heads: default Kokoro voice and speed per head ─────────────────────

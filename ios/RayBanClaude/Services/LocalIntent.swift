@@ -37,6 +37,29 @@ enum LocalIntent: Equatable {
     /// "Note: buy screws" – only without the PC and Claude; kept on the iPhone until sent to the server
     case offlineNote(text: String)
 
+    /// Complete as soon as it is said – the app need not wait the full speech pause for more words
+    var isClosed: Bool {
+        switch self {
+        case .time, .date, .phoneBattery, .glassesBattery, .timer, .stopRecording, .stopWatch, .stopTranslator, .briefing,
+             .convert, .pinPhoto, .snapPhoto:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Short replies and controls that never continue
+    private static let closedPhrases: Set<String> = [
+        "stop", "next", "previous", "back", "repeat", "again", "cancel", "yes", "no", "yeah", "nope", "okay", "ok",
+        "pause", "continue", "go on", "thanks", "thank you", "done", "next step", "say that again", "never mind",
+    ]
+
+    /// "Stop", "what time is it", "set a timer for 5 minutes" → a short pause is enough
+    static func isClosedCommand(_ raw: String) -> Bool {
+        let text = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        return closedPhrases.contains(text) || (parse(raw)?.isClosed ?? false)
+    }
+
     /// Handled by the iPhone only when Claude can't be reached
     var onlyOffline: Bool {
         switch self {

@@ -252,17 +252,7 @@ final class DirectClaudeClient {
 
     /// Downscales to max. 1280 px long edge – saves image tokens (cost), sufficient for text and details
     private func downscaled(_ jpeg: Data) -> Data? {
-        guard let image = UIImage(data: jpeg) else { return nil }
-        let longEdge = max(image.size.width, image.size.height)
-        guard longEdge > maxImageEdge else { return jpeg }
-        let scale = maxImageEdge / longEdge
-        let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        return resized.jpegData(compressionQuality: 0.8)
+        ImageDownscaler.downscaled(jpeg, maxEdge: maxImageEdge)
     }
 
     // MARK: - Prompt and tools (unchanged during a history)

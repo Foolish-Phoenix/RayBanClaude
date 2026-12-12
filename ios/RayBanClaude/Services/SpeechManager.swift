@@ -515,10 +515,14 @@ final class SpeechManager: NSObject, ObservableObject {
         }
     }
 
+    /// Pause after a short closed command ("stop", "what time is it") – nothing more is coming
+    private let closedCommandPause: TimeInterval = 0.5
+
     private func resetSilenceTimer() {
         silenceTimer?.invalidate()
         let session = generation
-        silenceTimer = Timer.scheduledTimer(withTimeInterval: pauseThreshold, repeats: false) { [weak self] _ in
+        let pause = LocalIntent.isClosedCommand(transcribedText) ? min(closedCommandPause, pauseThreshold) : pauseThreshold
+        silenceTimer = Timer.scheduledTimer(withTimeInterval: pause, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.generation == session else { return }
                 self.handlePause()

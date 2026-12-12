@@ -1296,4 +1296,16 @@ if (httpServer) {
   log(`   Token:      ${MASKED_TOKEN}  (full token in the dashboard)`)
   log(`   Voice:      ${serverVoiceActive() ? TTS_BACKEND_LABELS[tts.backend] : 'iPhone voice (free)'}`)
   openDashboard()
+  void warmUpVoice()
+}
+
+/**
+ * A local voice server (Kokoro) loads its model and voices on the first request – say one word in every head's
+ * voice at start-up, so the first real answer does not wait for that.
+ */
+async function warmUpVoice(): Promise<void> {
+  if (tts.backend !== 'openai' || !serverVoiceActive()) return
+  const results = await Promise.allSettled(HEAD_IDS.map(head => openAiTtsRequest(C.VOICE_WARM_UP_TEXT, head)))
+  const ready = results.filter(r => r.status === 'fulfilled' && r.value.ok).length
+  log(`   Voice warm-up: ${ready}/${HEAD_IDS.length} head voices ready`)
 }

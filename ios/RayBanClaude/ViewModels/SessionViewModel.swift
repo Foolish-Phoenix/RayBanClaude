@@ -141,6 +141,10 @@ final class SessionViewModel: ObservableObject {
     /// Voice asked to send it: say the result too
     private var announcePhotoSaved = false
     private var watchTask: Task<Void, Never>?
+    /// Glasses photo taken while the question is still being spoken ("look at this …") – used if the question wants one
+    private var speculativePhoto: (task: Task<Data?, Never>, started: Date)?
+    /// An early photo older than this is stale (the user asked something else in between)
+    private let speculativePhotoValidity: TimeInterval = 10
     private var recordingURL: URL?
     /// Checks that the recording still has the microphone (another app or a call can take it)
     private var recordingCheck: Task<Void, Never>?
@@ -322,6 +326,7 @@ final class SessionViewModel: ObservableObject {
                 // Wake the camera while the question is still being spoken ("What does it say on the …") – saves waiting time
                 if self.speechManager.listenMode == .command, VisionIntent.needsImage(text) {
                     self.activeSource.prepareCapture()
+                    self.startSpeculativePhoto()
                 }
             }
             .store(in: &cancellables)
@@ -442,6 +447,7 @@ final class SessionViewModel: ObservableObject {
         }
         speechManager.onWakeWord = { [weak self] head in
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            self?.discardSpeculativePhoto()
             // "Hey Atlas" forces Atlas; "Hey Balaur" lets Claude pick again
             self?.forcedHead = head
             self?.activeHead = head
@@ -997,6 +1003,7 @@ final class SessionViewModel: ObservableObject {
         goIdle() // while Claude is thinking, the app keeps responding to "Hey Balaur"
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off (never while translating)
         let wantsPhoto = translatorLanguage == nil && (forcePhoto || VisionIntent.needsImage(shown))
+        if !wantsPhoto { discardSpeculativePhoto() }
         let image = wantsPhoto ? await photoForQuestion() : nil
         // Small text (serial numbers, fine print): a sharp crop helps Claude read it
         var crop: Data?
@@ -1022,6 +1029,12 @@ final class SessionViewModel: ObservableObject {
 
     /// Photo for a question: iPhone viewfinder → current frame; glasses → briefly turn the camera on, take a photo, turn it off again
     private func photoForQuestion() async -> Data? {
+        if let early = speculativePhoto {
+            speculativePhoto = nil
+            if Date().timeIntervalSince(early.started) < speculativePhotoValidity, let photo = await early.task.value {
+                return acceptPhoto(photo, fromGlasses: true, forClaude: true)
+            }
+        }
         if activeFrameSource == .iPhone, let frame = activeSource.consumeFrame() {
             lastPhoto = (frame, Date())
             return frame
@@ -1045,15 +1058,34 @@ final class SessionViewModel: ObservableObject {
             // Why a glasses photo is missing – Settings → About → Error log
             ErrorLog.shared.add(rayBanManager.lastCaptureReport, source: "Glasses photo")
         }
-        if let photo = captured, fromGlasses { photoAwaitingCaption = gallery.save(photo) }
         if forClaude, captured == nil, activeFrameSource == .rayBan, let fallback = await iPhoneFallbackPhoto() {
             notice = "Glasses not ready – photo with the iPhone camera"
             captured = fallback
         }
         guard let photo = captured else { return nil }
+        return acceptPhoto(photo, fromGlasses: fromGlasses, forClaude: forClaude)
+    }
+
+    /// A photo is used: glasses photos go to the gallery, and it becomes "the photo from just now"
+    private func acceptPhoto(_ photo: Data, fromGlasses: Bool, forClaude: Bool) -> Data {
+        if fromGlasses { photoAwaitingCaption = gallery.save(photo) }
         lastPhoto = (photo, Date())
         if forClaude { transcript.append(TranscriptMessage(role: .system, text: "📸 Photo sent to Claude")) }
         return photo
+    }
+
+    /// "Look at this …" while still talking: the glasses take the photo now instead of after the speech pause.
+    /// Nothing is kept unless the question uses it.
+    private func startSpeculativePhoto() {
+        guard activeFrameSource == .rayBan, translatorLanguage == nil, !isProcessing else { return }
+        if let early = speculativePhoto, Date().timeIntervalSince(early.started) < speculativePhotoValidity { return }
+        let source = activeSource
+        speculativePhoto = (Task { await source.capturePhoto() }, Date())
+    }
+
+    private func discardSpeculativePhoto() {
+        speculativePhoto?.task.cancel()
+        speculativePhoto = nil
     }
 
     /// Fallback photo with the iPhone camera (only when the app is in the foreground – otherwise iOS blocks the camera)

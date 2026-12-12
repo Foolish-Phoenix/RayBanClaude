@@ -450,8 +450,12 @@ final class ClaudeBridge: NSObject, ObservableObject {
     }
 
     /// Sends over the WebSocket; large images via HTTP upload (avoids Base64 bloat).
-    func send(_ message: Outgoing) async throws {
+    func send(_ original: Outgoing) async throws {
         guard state == .connected else { throw BridgeError.notConnected }
+        // Smaller photos → faster upload and a faster first word (the text crop stays full size)
+        var message = original
+        message.image = message.image.map { ImageDownscaler.downscaled($0, maxEdge: ImageDownscaler.channelEdge) }
+        message.referenceImage = message.referenceImage.map { ImageDownscaler.downscaled($0, maxEdge: ImageDownscaler.channelEdge) }
         let totalImageBytes = (message.image?.count ?? 0) + extraImages(message).reduce(0) { $0 + $1.1.count }
         if let image = message.image, totalImageBytes > 100_000 {
             do {
