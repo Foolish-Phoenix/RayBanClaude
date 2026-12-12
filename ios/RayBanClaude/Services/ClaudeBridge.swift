@@ -62,10 +62,10 @@ final class ClaudeBridge: NSObject, ObservableObject {
     /// Claude remembered or forgot something (on the PC): op = "add" | "remove"
     var onMemory: ((_ op: String, _ items: [String]) -> Void)?
     var onServerError: ((String) -> Void)?
-    /// Notes on the server (answer to `requestNotes`)
     /// Start of the server's answer to a message type it does not know
     private static let unknownTypePrefix = "Unknown message type"
 
+    /// Notes on the server (answer to `requestNotes`)
     var onNotes: (([NoteInfo]) -> Void)?
     /// "Send this to the server": the photo was saved (or not)
     var onPhotoSaved: ((_ ok: Bool, _ message: String) -> Void)?
@@ -341,7 +341,8 @@ final class ClaudeBridge: NSObject, ObservableObject {
             onMemory?(op, items)
         case "error":
             let message = json["message"] as? String ?? "Unknown server error"
-            // An older server does not know a newer background request (e.g. the notes list) – not worth a red banner
+            ErrorLog.shared.add(message, source: "Server")
+            // An older server does not know a newer background request (e.g. the notes list) – the log is enough
             guard !message.hasPrefix(Self.unknownTypePrefix) else { return }
             onServerError?(message)
         default:

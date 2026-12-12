@@ -64,6 +64,7 @@ struct ClaudeConfig: Codable, Equatable {
     /// Target language of "Photo – translate the text"
     var translationLanguage: String = TranslationLanguages.fallback
     /// Show a technical line after each glasses photo (camera start, size, brightness) – for troubleshooting
+    /// No longer shown (failed photos go to the error log); kept so older saved settings still load
     var showPhotoDiagnostics: Bool = false
 
     // Secrets are stored in the Keychain, not in UserDefaults

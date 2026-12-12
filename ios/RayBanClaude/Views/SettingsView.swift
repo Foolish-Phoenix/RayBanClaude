@@ -312,7 +312,6 @@ struct SettingsView: View {
                     }
                 }
             }
-            Toggle("Photo diagnostics", isOn: $viewModel.config.showPhotoDiagnostics)
             if rayBanManager.isRegistered {
                 Button("Unregister glasses", role: .destructive) {
                     Task { await rayBanManager.unregister() }
@@ -332,7 +331,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel("Ray-Ban Meta")
         } footer: {
-            Text("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. Gestures (experimental, off by default): choose what a double tap on the touchpad and a short press of the capture button do – listen, describe, translate or read the text in a photo, or just take a photo for the gallery without Claude saying anything. For this the connection to the glasses stays open. Every glasses photo is kept in the gallery (photo icon at the top). Photo diagnostics shows a technical line after each glasses photo, for troubleshooting.")
+            Text("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. Gestures (experimental, off by default): choose what a double tap on the touchpad and a short press of the capture button do – listen, describe, translate or read the text in a photo, or just take a photo for the gallery without Claude saying anything. For this the connection to the glasses stays open. Every glasses photo is kept in the Gallery tab. When a glasses photo fails, the reason goes to About → Error log.")
         }
     }
 
@@ -471,6 +470,11 @@ struct SettingsView: View {
     private var aboutSection: some View {
         Section {
             LabeledContent("Version", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–") (build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–"))")
+            NavigationLink {
+                ErrorLogView()
+            } label: {
+                Label("Error log", systemImage: "exclamationmark.bubble")
+            }
             if let url = URL(string: "https://github.com/MoinMornhart/RayBanClaude") {
                 Link(destination: url) { Label("Project on GitHub", systemImage: "chevron.left.forwardslash.chevron.right") }
             }

@@ -31,7 +31,12 @@ final class SessionViewModel: ObservableObject {
     @Published private(set) var currentTranscription: String = ""
     @Published private(set) var isConnected: Bool = false
     @Published private(set) var isProcessing: Bool = false
-    @Published var errorMessage: String?
+    /// Red banner on the Live screen; every one also lands in Settings → About → Error log
+    @Published var errorMessage: String? {
+        didSet {
+            if let errorMessage, errorMessage != oldValue { ErrorLog.shared.add(errorMessage, source: "App") }
+        }
+    }
     @Published var notice: String?
 
     @Published var config: ClaudeConfig {
@@ -987,9 +992,9 @@ final class SessionViewModel: ObservableObject {
     private func takePhoto(forClaude: Bool = true) async -> Data? {
         var captured = await activeSource.capturePhoto()
         let fromGlasses = activeFrameSource == .rayBan && captured != nil
-        if activeFrameSource == .rayBan, config.showPhotoDiagnostics, !rayBanManager.lastCaptureReport.isEmpty {
-            // Settings → Ray-Ban Meta → "Photo diagnostics": why a glasses photo is dark or missing
-            transcript.append(TranscriptMessage(role: .system, text: "👓 \(rayBanManager.lastCaptureReport)"))
+        if activeFrameSource == .rayBan, captured == nil, !rayBanManager.lastCaptureReport.isEmpty {
+            // Why a glasses photo is missing – Settings → About → Error log
+            ErrorLog.shared.add(rayBanManager.lastCaptureReport, source: "Glasses photo")
         }
         if let photo = captured, fromGlasses { photoAwaitingCaption = gallery.save(photo) }
         if forClaude, captured == nil, activeFrameSource == .rayBan, let fallback = await iPhoneFallbackPhoto() {
