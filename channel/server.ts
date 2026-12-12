@@ -51,7 +51,7 @@ import { HA_TOOLS, haConfig, haToolHandlers } from './lib/homeassistant.ts'
 import { cleanActions, cleanCaption, cleanGuide, cleanReplyFlags, REPLY_EXTRA_PROPERTIES } from './lib/reply-extras.ts'
 import type { Guide, ReplyAction, ReplyFlags } from './lib/reply-extras.ts'
 import { photoFileName, photosRoot } from './lib/photos.ts'
-import { FEATURE_INSTRUCTIONS } from './lib/instructions.ts'
+import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/instructions.ts'
 import type { HeadId, HeadVoice } from './lib/heads.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
 
@@ -84,6 +84,8 @@ const OPEN_BROWSER: Readonly<Partial<Record<NodeJS.Platform, (url: string) => st
 }
 
 mkdirSync(STATE_DIR, { recursive: true })
+// The handbook Claude reads on demand (rarely needed instructions – keeps every message's prompt short)
+writeFileSync(HANDBOOK_FILE, handbookMarkdown())
 
 // ── Logging ────────────────────────────────────────────────────────────────
 // stdout belongs to the MCP protocol – logs go to stderr only.
@@ -510,6 +512,8 @@ const INSTRUCTIONS = [
   '- Answer in the language the user speaks (usually German). The answer is read aloud: 1–3 short sentences,',
   '  no Markdown, no lists, no emojis, unless the user asks for detail.',
   '- Before risky actions (sending messages or emails, purchases, deleting) ask the user via reply and wait for a yes.',
+  '- Answer first: when you can answer from what you know (or from the photo), reply right away. Look things up (memory, notes, the web)',
+  '  only when the answer needs it – and if that takes more than a moment, reply "One moment…" first, then the result with chime: true.',
   '',
   'PHONE:',
   '- For timers, alarms, phone calls, text messages and navigation use phone_action – it runs on the user\'s iPhone.',

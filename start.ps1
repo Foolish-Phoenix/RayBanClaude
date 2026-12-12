@@ -59,6 +59,13 @@ if ($effort -and $effort -ne 'none') { $speed += @('--effort', $effort) }
 $thinking = if ($env:RAYBANCLAUDE_THINKING -eq 'on') { 'on' } else { 'off' }
 if ($thinking -ne 'on') { $speed += @('--settings', (Join-Path $PSScriptRoot 'no-thinking.json')) }
 Write-Host "  Model: $model · effort: $effort · thinking: $thinking" -ForegroundColor Gray
-claude @resume @speed --dangerously-load-development-channels server:raybanclaude `
-    --allowedTools "mcp__raybanclaude__reply" "mcp__raybanclaude__edit_message" "mcp__raybanclaude__request_photo" `
-    "mcp__raybanclaude__phone_action" "mcp__raybanclaude__remember" "mcp__raybanclaude__forget"
+# Reading the glasses photo and the note/list tools never wait for an approval on the phone; Home Assistant control still asks
+$allowed = @(
+    'mcp__raybanclaude__reply', 'mcp__raybanclaude__edit_message', 'mcp__raybanclaude__request_photo',
+    'mcp__raybanclaude__phone_action', 'mcp__raybanclaude__remember', 'mcp__raybanclaude__forget',
+    'mcp__raybanclaude__note_save', 'mcp__raybanclaude__notes_list', 'mcp__raybanclaude__note_read',
+    'mcp__raybanclaude__list_items', 'mcp__raybanclaude__list_add', 'mcp__raybanclaude__list_check', 'mcp__raybanclaude__list_remove',
+    'mcp__raybanclaude__home_find',
+    'Read(~/.claude/channels/raybanclaude/inbox/**)', 'Read(~/.claude/channels/raybanclaude/handbook.md)'
+)
+claude @resume @speed --dangerously-load-development-channels server:raybanclaude --allowedTools @allowed

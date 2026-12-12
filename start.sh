@@ -37,6 +37,15 @@ effort="${RAYBANCLAUDE_EFFORT-low}"
 # Thinking is what made answers slow: off unless RAYBANCLAUDE_THINKING=on.
 [[ "${RAYBANCLAUDE_THINKING-off}" != on ]] && speed+=(--settings "$(dirname "$0")/no-thinking.json")
 echo "  Model: ${model:-default} · effort: ${effort:-default} · thinking: ${RAYBANCLAUDE_THINKING-off}"
+# Reading the photo from the glasses and the note/list tools never wait for an approval on the phone – each
+# approval was a round trip through the phone before Claude could even look. Home Assistant control still asks.
+allowed=(
+  "mcp__raybanclaude__reply" "mcp__raybanclaude__edit_message" "mcp__raybanclaude__request_photo"
+  "mcp__raybanclaude__phone_action" "mcp__raybanclaude__remember" "mcp__raybanclaude__forget"
+  "mcp__raybanclaude__note_save" "mcp__raybanclaude__notes_list" "mcp__raybanclaude__note_read"
+  "mcp__raybanclaude__list_items" "mcp__raybanclaude__list_add" "mcp__raybanclaude__list_check" "mcp__raybanclaude__list_remove"
+  "mcp__raybanclaude__home_find"
+  "Read(~/.claude/channels/raybanclaude/inbox/**)" "Read(~/.claude/channels/raybanclaude/handbook.md)"
+)
 exec claude "${resume[@]}" "${speed[@]}" --dangerously-load-development-channels server:raybanclaude \
-  --allowedTools "mcp__raybanclaude__reply" "mcp__raybanclaude__edit_message" "mcp__raybanclaude__request_photo" \
-                 "mcp__raybanclaude__phone_action" "mcp__raybanclaude__remember" "mcp__raybanclaude__forget"
+  --allowedTools "${allowed[@]}"

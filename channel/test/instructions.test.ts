@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { FEATURE_INSTRUCTIONS } from '../lib/instructions.ts'
+import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from '../lib/instructions.ts'
+
+/** Everything Claude can know: the inline instructions plus the handbook it reads on demand */
+const allText = () => `${FEATURE_INSTRUCTIONS.join('\n')}\n${handbookMarkdown()}`
 
 describe('feature instructions', () => {
   test('"what can you do?" is answered with an overview, app-only features included', () => {
-    const text = FEATURE_INSTRUCTIONS.join('\n')
+    const text = allText()
     expect(text).toContain('WHAT BALAUR CAN DO')
     expect(text).toContain('Without the PC the app itself answers')
     expect(text).toContain('AirPods')
@@ -11,21 +14,21 @@ describe('feature instructions', () => {
   })
 
   test('council mode only on request, and in a fixed order of heads', () => {
-    const text = FEATURE_INSTRUCTIONS.join('\n')
+    const text = allText()
     expect(text).toContain('only when the user says "council"')
     expect(text.indexOf('Atlas – the strict')).toBeLessThan(text.indexOf('Bella – a creative'))
     expect(text.indexOf('Bella – a creative')).toBeLessThan(text.indexOf('Sage – a one-sentence'))
   })
 
   test('server changes need a yes; sizes are estimates; whispers get whisper: true', () => {
-    const text = FEATURE_INSTRUCTIONS.join('\n')
+    const text = allText()
     expect(text).toContain('ONLY after the user says yes')
     expect(text).toContain('credit card (85.6 × 54 mm)')
     expect(text).toContain('whisper: true')
   })
 
   test('made files are attached with reply files; meeting transcripts become a note with a summary', () => {
-    const text = FEATURE_INSTRUCTIONS.join('\n')
+    const text = allText()
     expect(text).toContain('MAKING FILES')
     expect(text).toContain('attach it with reply files')
     expect(text).toContain('[Meeting recording transcript')
@@ -33,10 +36,20 @@ describe('feature instructions', () => {
   })
 
   test('colour readings: resistor bands, no doneness temperature from colour; heads can hand over', () => {
-    const text = FEATURE_INSTRUCTIONS.join('\n')
+    const text = allText()
     expect(text).toContain('COLOURS')
     expect(text).toContain('yellow, violet, red = 4.7 kΩ')
     expect(text).toContain('Never give a doneness temperature from colour')
     expect(text).toContain('HANDING OVER BETWEEN HEADS')
+  })
+
+  test('rare topics live in the handbook; the inline part points to it and keeps the safety rules', () => {
+    const inline = FEATURE_INSTRUCTIONS.join('\n')
+    expect(inline).toContain(`Read ${HANDBOOK_FILE} first`)
+    expect(inline).toContain('server changes only after the user says yes')
+    expect(inline).toContain('never a meat temperature from')
+    expect(inline).not.toContain('WHAT BALAUR CAN DO')
+    expect(handbookMarkdown()).toContain('WHAT BALAUR CAN DO')
+    expect(inline).toContain('LIVE TRANSLATOR') // needed on every translated sentence – stays inline
   })
 })
