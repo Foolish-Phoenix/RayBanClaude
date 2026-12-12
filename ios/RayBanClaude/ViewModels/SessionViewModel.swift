@@ -149,7 +149,7 @@ final class SessionViewModel: ObservableObject {
     private var fillerClips: [Head: [Data]] = [:]
     /// Soft pulse every so often while Claude is thinking
     private var thinkingPulse: Task<Void, Never>?
-    private let thinkingPulseInterval: UInt64 = 1_200_000_000
+    private let thinkingPulseInterval: UInt64 = 2_000_000_000
     private var recordingURL: URL?
     /// Checks that the recording still has the microphone (another app or a call can take it)
     private var recordingCheck: Task<Void, Never>?
