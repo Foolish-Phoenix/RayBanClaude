@@ -627,7 +627,8 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
     rememberHead(replyHeads, id, head)
     // Faster speech: voice the first sentence(s) now, the rest while they already play
     const { first, rest } = splitForSpeech(text)
-    const split = rest !== '' && serverVoiceActive() && allClientsTakeChunks()
+    // Council parts play one after another in the app, so each comes whole
+    const split = rest !== '' && args.council !== true && serverVoiceActive() && allClientsTakeChunks()
     const audioUrl = await generateTTS(split ? first : text, head)
     // The audio also travels inside the reply: the WebSocket works on every network setup, while a separate HTTP download can be blocked on the iPhone (App Transport Security)
     const audioB64 = audioUrl ? outboxBase64(audioUrl) : undefined

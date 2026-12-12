@@ -48,6 +48,10 @@ final class ClaudeBridge: NSObject, ObservableObject {
         var silent = false
         /// Watch mode: it happened – alert and stop watching
         var watchDone = false
+        /// Council mode: one head's part – plays after the part before it
+        var council = false
+        /// Answer to a whispered question – played quietly
+        var whisper = false
     }
 
     var onReply: ((Reply) -> Void)?
@@ -298,7 +302,9 @@ final class ClaudeBridge: NSObject, ObservableObject {
                 guideDone: guide.map(GuideState.isDone) ?? false,
                 chime: json["chime"] as? Bool ?? false,
                 silent: json["silent"] as? Bool ?? false,
-                watchDone: json["watch_done"] as? Bool ?? false
+                watchDone: json["watch_done"] as? Bool ?? false,
+                council: json["council"] as? Bool ?? false,
+                whisper: json["whisper"] as? Bool ?? false
             ))
         case "notes":
             onNotes?((json["notes"] as? [[String: Any]] ?? []).compactMap(NoteInfo.init(json:)))

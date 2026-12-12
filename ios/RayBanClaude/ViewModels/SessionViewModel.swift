@@ -435,6 +435,12 @@ final class SessionViewModel: ObservableObject {
         }
         speechManager.onSpeechFinished = { [weak self] in
             guard let self, self.state == .speaking else { return }
+            // Council mode: the next head's turn
+            if !self.councilQueue.isEmpty {
+                self.handleReply(self.councilQueue.removeFirst(), queued: true)
+                return
+            }
+            self.speechManager.quiet = false
             // canTalk instead of isConnected – otherwise there was never a follow-up without a PC (direct)
             if self.config.autoListen && self.canTalk {
                 // Wait briefly for a follow-up – with the wake word, return to standby afterwards
@@ -463,6 +469,7 @@ final class SessionViewModel: ObservableObject {
 
     /// The user cut the answer short (voice or glasses tap) – no follow-up listening, just rest
     private func answerStoppedByUser() {
+        councilQueue.removeAll()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         endExchange()
         goIdle()
@@ -813,6 +820,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     func interruptSpeaking() {
+        councilQueue.removeAll()
         speechManager.stopSpeaking()
         state = restingState
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -915,8 +923,17 @@ final class SessionViewModel: ObservableObject {
             text = "Add this to my note “\(note)”: \(spoken)"
         } else if let language = translatorLanguage {
             text = "[Translate: \(ownLanguageName) ⇄ \(language)] \(spoken)"
+        } else if wasWhispered {
+            text = "[Whispered] \(spoken)"
         }
         await ask(text, shownAs: spoken)
+    }
+
+    /// The last thing the user said was whispered (Settings → voice, "Answer softly when I whisper")
+    private var wasWhispered: Bool {
+        let peak = speechManager.lastUtterancePeak
+        // No level at all (no audio buffers) is not a whisper
+        return config.whisperReplies && peak > RecognitionSink.silence && peak < SpeechManager.whisperLevel
     }
 
     /// Send a question to Claude (PC, direct or gateway)
@@ -1110,7 +1127,17 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
-    private func handleReply(_ reply: ClaudeBridge.Reply) {
+    /// Council mode: the heads' parts that wait for the one speaking now
+    private var councilQueue: [ClaudeBridge.Reply] = []
+
+    /// - Parameter queued: a council part whose turn has come (it is not queued again)
+    private func handleReply(_ reply: ClaudeBridge.Reply, queued: Bool = false) {
+        // Council mode: Atlas, Bella and Sage speak one after another instead of cutting each other off
+        if reply.council, !queued, state == .speaking || !councilQueue.isEmpty {
+            councilQueue.append(reply)
+            finishProcessing()
+            return
+        }
         // Watch & alert: "not yet" stays quiet; "it happened" alerts and ends the watch
         if reply.silent {
             if watchTarget != nil { watchStatus = reply.text }
@@ -1150,6 +1177,7 @@ final class SessionViewModel: ObservableObject {
         if reply.audioPath == nil && reply.audioData == nil {
             transcript.append(TranscriptMessage(role: .system, text: "🔈 [build \(Self.buildNumber)] The PC sent no voice audio – using the iPhone voice"))
         }
+        speechManager.quiet = reply.whisper
         splitReplyId = reply.audioMore ? reply.id : nil
         speak(reply.text, audioPath: reply.audioPath, audioData: reply.audioData, head: reply.head, moreAudio: reply.audioMore)
     }

@@ -61,5 +61,6 @@ describe('caption and flags', () => {
   test('flags are only true when set to true', () => {
     expect(cleanReplyFlags({ chime: true, silent: 'yes', watch_done: true })).toEqual({ chime: true, watch_done: true })
     expect(cleanReplyFlags({})).toEqual({})
+    expect(cleanReplyFlags({ council: true, whisper: true, chime: 1 })).toEqual({ council: true, whisper: true })
   })
 })

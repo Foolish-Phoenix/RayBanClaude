@@ -408,6 +408,7 @@ struct SettingsView: View {
                 wakeWordPauseRow
             }
             Toggle("Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
+            Toggle("Answer softly when I whisper", isOn: $viewModel.config.whisperReplies)
             Toggle("Say \"stop\" to cut an answer short", isOn: $viewModel.config.stopByVoice)
                 .disabled(!viewModel.config.wakeWordEnabled)
             Toggle("Tap the glasses to cut an answer short", isOn: $viewModel.config.stopByGlassesTap)

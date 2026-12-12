@@ -62,6 +62,8 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
     static let shared = AudioDataPlayer()
     private var player: AVAudioPlayer?
     private var completion: (() -> Void)?
+    /// Playback volume (0–1); lowered for whispered answers
+    var volume: Float = 1
 
     /// Plays in the existing voice chat session – no switching to `.playback`
     /// (that broke the Bluetooth route on the glasses).
@@ -71,6 +73,7 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
             try AudioSessionManager.shared.configureForVoiceChat()
             let player = try AVAudioPlayer(data: data)
             player.delegate = self
+            player.volume = volume
             self.player = player
             self.completion = completion
             if !player.play() { finish() }
@@ -127,6 +130,16 @@ final class SpeechManager: NSObject, ObservableObject {
     var onWakeWord: ((Head?) -> Void)?
     /// Speech output finished naturally (not on cancellation)
     var onSpeechFinished: (() -> Void)?
+
+    /// Peak level (dBFS) of the last thing the user said – below `whisperLevel` it was whispered
+    var lastUtterancePeak: Float { sink.peakLevel }
+    /// Speech peaks below this were whispered (normal speech into the glasses or iPhone peaks around -25 to -10 dBFS)
+    static let whisperLevel: Float = -40
+    /// Play answers quietly (a whispered question)
+    var quiet = false {
+        didSet { AudioDataPlayer.shared.volume = quiet ? Self.quietVolume : 1 }
+    }
+    static let quietVolume: Float = 0.4
     /// Short diagnostic note when the PC's voice audio could not be used (shown in the transcript)
     var onVoiceNote: ((String) -> Void)?
     /// Command listening ended without a command (error, timeout, nothing said)
@@ -655,6 +668,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private func speakWithApple(_ text: String, head: Head? = nil) {
         try? AudioSessionManager.shared.configureForVoiceChat()
         let utterance = AVSpeechUtterance(string: text)
+        utterance.volume = quiet ? Self.quietVolume : 1
         utterance.voice = Self.bestVoice(for: languageCode, gender: head?.preferredGender)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * (head?.speechRate ?? 1)
         utterance.pitchMultiplier = head?.speechPitch ?? 1
@@ -684,18 +698,42 @@ extension SpeechManager: AVSpeechSynthesizerDelegate {
 final class RecognitionSink: @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
+    /// Loudest buffer (dBFS) since the last request started – a whisper stays far below normal speech
+    private var peak: Float = RecognitionSink.silence
 
+    static let silence: Float = -160
+
+    /// A new request starts a new utterance; nil only stops feeding (the level of the last utterance stays readable)
     func set(_ request: SFSpeechAudioBufferRecognitionRequest?) {
         lock.lock()
         self.request = request
+        if request != nil { peak = Self.silence }
         lock.unlock()
     }
 
+    var peakLevel: Float {
+        lock.lock()
+        defer { lock.unlock() }
+        return peak
+    }
+
     func append(_ buffer: AVAudioPCMBuffer) {
+        let level = Self.level(of: buffer)
         lock.lock()
         let current = request
+        if current != nil { peak = max(peak, level) }
         lock.unlock()
         current?.append(buffer)
+    }
+
+    /// RMS level of the first channel in dBFS
+    private static func level(of buffer: AVAudioPCMBuffer) -> Float {
+        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return silence }
+        let count = Int(buffer.frameLength)
+        var sum: Float = 0
+        for index in 0..<count { sum += samples[index] * samples[index] }
+        let rms = (sum / Float(count)).squareRoot()
+        return rms > 0 ? 20 * log10(rms) : silence
     }
 }
 

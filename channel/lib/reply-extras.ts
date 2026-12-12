@@ -96,9 +96,13 @@ export interface ReplyFlags {
   readonly silent?: true
   /** Watch mode: the thing happened – the app alerts and stops watching */
   readonly watch_done?: true
+  /** Council mode: one of the three heads' parts – the app plays it after the part before instead of cutting it off */
+  readonly council?: true
+  /** The question was whispered – the app plays the answer quietly */
+  readonly whisper?: true
 }
 
-const FLAG_NAMES = ['chime', 'silent', 'watch_done'] as const
+const FLAG_NAMES = ['chime', 'silent', 'watch_done', 'council', 'whisper'] as const
 
 export function cleanReplyFlags(raw: Raw): ReplyFlags {
   return Object.fromEntries(FLAG_NAMES.filter(f => raw[f] === true).map(f => [f, true]))
@@ -128,4 +132,6 @@ export const REPLY_EXTRA_PROPERTIES = {
   chime: { type: 'boolean', description: 'true when this reply delivers the result of a background job – the glasses chime first' },
   silent: { type: 'boolean', description: 'Watch mode only: true when the watched thing has not happened yet (nothing is spoken)' },
   watch_done: { type: 'boolean', description: 'Watch mode only: true when the watched thing happened – the app alerts the user and stops watching' },
+  council: { type: 'boolean', description: 'Council mode only ("Council: …"): true on each of the three heads\' replies – they play one after another' },
+  whisper: { type: 'boolean', description: 'true when answering a "[Whispered]" message – the app plays the answer quietly' },
 } as const

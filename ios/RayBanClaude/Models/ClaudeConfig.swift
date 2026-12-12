@@ -66,6 +66,8 @@ struct ClaudeConfig: Codable, Equatable {
     /// Show a technical line after each glasses photo (camera start, size, brightness) – for troubleshooting
     /// No longer shown (failed photos go to the error log); kept so older saved settings still load
     var showPhotoDiagnostics: Bool = false
+    /// A whispered question gets a short answer played quietly
+    var whisperReplies: Bool = true
 
     // Secrets are stored in the Keychain, not in UserDefaults
     var channelToken: String = ""
@@ -94,7 +96,7 @@ struct ClaudeConfig: Codable, Equatable {
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, stopByVoice, stopByGlassesTap
-        case doubleTapAction, captureButtonAction, translationLanguage, showPhotoDiagnostics
+        case doubleTapAction, captureButtonAction, translationLanguage, showPhotoDiagnostics, whisperReplies
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
@@ -193,5 +195,6 @@ extension ClaudeConfig {
         captureButtonAction = (try? c.decodeIfPresent(GestureAction.self, forKey: .captureButtonAction)) ?? defaults.captureButtonAction
         translationLanguage = try c.decodeIfPresent(String.self, forKey: .translationLanguage) ?? defaults.translationLanguage
         showPhotoDiagnostics = try c.decodeIfPresent(Bool.self, forKey: .showPhotoDiagnostics) ?? defaults.showPhotoDiagnostics
+        whisperReplies = try c.decodeIfPresent(Bool.self, forKey: .whisperReplies) ?? defaults.whisperReplies
     }
 }
