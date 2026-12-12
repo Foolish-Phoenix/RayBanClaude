@@ -122,6 +122,7 @@ export const MIN_IMAGE_HEADER_BYTES = HEIC_BRAND_END
 // ── HTTP status ────────────────────────────────────────────────────────────
 export const HTTP_OK = 200
 export const HTTP_ACCEPTED = 202
+export const HTTP_NO_CONTENT = 204
 export const HTTP_BAD_REQUEST = 400
 export const HTTP_BAD_GATEWAY = 502
 export const HTTP_UNAUTHORIZED = 401
@@ -177,3 +178,23 @@ export const IDLE_CLEAR_MS = MS_PER_HOUR
 const RECORDING_FLAG_MAX_HOURS = 4
 export const RECORDING_FLAG_MAX_MS = RECORDING_FLAG_MAX_HOURS * MS_PER_HOUR
 export const IDLE_FILE_NAME = 'idle-state'
+
+// ── Quick session (Claude Code on Haiku answers Sage/Bella small talk; worker.ts, lib/worker-route.ts) ──
+/** Longer questions are rarely small talk – the main session takes them */
+export const MAX_QUICK_TEXT_CHARS = 400
+/** A worker poll waits this long for a message before it asks again */
+export const WORKER_POLL_MS = 25_000
+/** The worker counts as running if it asked within this time */
+export const WORKER_ALIVE_MS = 40_000
+/** Pause after a failed poll (primary restarting) */
+export const WORKER_RETRY_MS = 3_000
+/** Lines of recent conversation passed along when the answering session changes */
+export const MAX_RECENT_LINES = 6
+export const MAX_RECENT_LINE_CHARS = 200
+/** Routed messages kept for a hand-over to the main session */
+export const MAX_ROUTED_MESSAGES = 50
+export const WORKER_SECRET_BYTES = 32
+export const WORKER_SECRET_FILE_NAME = 'worker-secret'
+export const WORKER_SECRET_HEADER = 'x-worker-secret'
+/** Expert mode in which the quick session may answer */
+export const QUICK_MODE = 'General'

@@ -7,6 +7,31 @@ PORT="${RAYBANCLAUDE_PORT:-18790}"
 command -v claude >/dev/null || { echo "Claude Code is missing – please run ./setup.sh first."; exit 1; }
 [[ -d channel/node_modules ]] || { echo "Dependencies are missing – please run ./setup.sh first."; exit 1; }
 
+# --worker: the quick session – Claude Code on Haiku for Sage/Bella small talk, next to the main session.
+# Its channel (channel/worker.ts) takes its messages from the main channel, so start this after ./start.sh.
+# It runs in its own folder (.quick) so its conversations never mix with the main session's.
+if [[ "${1:-}" == "--worker" ]]; then
+  for _ in $(seq 1 120); do
+    curl -fsS "http://localhost:$PORT/health" >/dev/null 2>&1 && break
+    sleep 1
+  done
+  mkdir -p .quick
+  cd .quick
+  quick_allowed=(
+    "mcp__raybanclaude__reply" "mcp__raybanclaude__edit_message" "mcp__raybanclaude__phone_action"
+    "mcp__raybanclaude__remember" "mcp__raybanclaude__forget" "mcp__raybanclaude__escalate"
+    "mcp__raybanclaude__note_save" "mcp__raybanclaude__notes_list" "mcp__raybanclaude__note_read"
+    "mcp__raybanclaude__list_items" "mcp__raybanclaude__list_add" "mcp__raybanclaude__list_check" "mcp__raybanclaude__list_remove"
+    "WebSearch" "WebFetch" "Read(~/.claude/channels/raybanclaude/handbook.md)"
+  )
+  echo "◉ Balaur quick session (${RAYBANCLAUDE_QUICK_MODEL-haiku}) is starting …"
+  # dontAsk: anything not listed above is refused instead of waiting for someone at the keyboard
+  exec claude --model "${RAYBANCLAUDE_QUICK_MODEL-haiku}" --settings ../no-thinking.json \
+    --mcp-config ../channel/quick-mcp.json --strict-mcp-config \
+    --dangerously-load-development-channels server:raybanclaude \
+    --permission-mode dontAsk --allowedTools "${quick_allowed[@]}"
+fi
+
 # Open the dashboard as soon as the channel is running
 (
   for _ in $(seq 1 90); do

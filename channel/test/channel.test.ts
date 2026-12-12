@@ -4,7 +4,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, readdirSync, rmSync } from 'fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type { Subprocess } from 'bun'
@@ -594,6 +594,58 @@ describe('Claude app bridge (history and memory)', () => {
 
   test('empty fact is rejected', async () => {
     expect(await bridgeCall('brille_merken', { fakt: '   ' })).toContain('isError')
+  })
+})
+
+describe('Quick session (worker)', () => {
+  const secret = (): string => readFileSync(join(home, '.claude', 'channels', 'raybanclaude', 'worker-secret'), 'utf8').trim()
+  const worker = (path: string, init: RequestInit = {}): Promise<Response> =>
+    fetch(`${BASE}/internal/worker${path}`, { ...init, headers: { 'x-worker-secret': secret(), 'content-type': 'application/json' } })
+  const workerTool = async (name: string, args: Record<string, unknown>): Promise<string> => {
+    const res = await worker('/tool', { method: 'POST', body: JSON.stringify({ name, arguments: args }) })
+    const result = (await res.json()) as { content: { text: string }[] } // CallToolResult
+    return result.content[0]?.text ?? ''
+  }
+
+  test('only this PC with the secret gets in; it gets the quick tools and instructions', async () => {
+    expect((await fetch(`${BASE}/internal/worker/setup`)).status).toBe(HTTP_UNAUTHORIZED)
+    expect((await fetch(`${BASE}/internal/worker/setup`, { headers: { 'x-worker-secret': 'wrong' } })).status).toBe(HTTP_UNAUTHORIZED)
+    const setup = (await (await worker('/setup')).json()) as { instructions: string; tools: { name: string }[] } // setup shape
+    expect(setup.instructions).toContain('QUICK SESSION')
+    const names = setup.tools.map(t => t.name)
+    expect(names).toContain('escalate')
+    expect(names).toContain('reply')
+    expect(names).not.toContain('request_photo')
+    expect(names).not.toContain('home_control')
+  })
+
+  test('small talk goes to the quick session, its Atlas pick becomes Sage; a hand-over reaches the main session', async () => {
+    const { ws, inbox } = await openSocket()
+    const firstPoll = worker('/next')
+    await Bun.sleep(POLL_MS)
+    ws.send(JSON.stringify({ id: 'quick-1', text: 'Tell me a joke about cats', source: 'iphone', mode: 'General' }))
+    const routed = (await (await firstPoll).json()) as { content: string; meta: Record<string, string> } // ChannelNote
+    expect(routed.meta.message_id).toBe('quick-1')
+    expect(received.some(m => (m.params?.meta as Record<string, string> | undefined)?.message_id === 'quick-1')).toBe(false)
+    expect(await workerTool('reply', { text: 'Why did the cat sit on the computer?', reply_to: 'quick-1', head: 'atlas' })).toContain('sent')
+    const reply = await waitFor(() => inbox.find(m => m.type === 'reply' && m.reply_to === 'quick-1'), 'quick reply')
+    expect(reply.head).toBe('sage')
+
+    const secondPoll = worker('/next')
+    await Bun.sleep(POLL_MS)
+    ws.send(JSON.stringify({ id: 'quick-2', text: 'What rhymes with orange?', source: 'iphone', mode: 'General' }))
+    expect(((await (await secondPoll).json()) as { meta: Record<string, string> }).meta.message_id).toBe('quick-2')
+    expect(await workerTool('escalate', { message_id: 'quick-2', reason: 'needs research' })).toContain('Handed over')
+    const main = await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.message_id === 'quick-2')
+    expect(String(main.content)).toContain('[Handed over by the quick session: needs research]')
+    expect(String(main.content)).toContain('Why did the cat sit on the computer?') // recent lines from the quick session
+
+    // A specialist question skips the quick session even while it runs
+    const thirdPoll = worker('/next')
+    ws.send(JSON.stringify({ id: 'quick-3', text: 'Is this breaker safe to reset?', source: 'iphone', mode: 'General' }))
+    await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.message_id === 'quick-3')
+    ws.close()
+    void thirdPoll.catch(() => undefined) // still waiting when the server stops
   })
 })
 

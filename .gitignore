@@ -71,3 +71,4 @@ npm-debug.log*
 tmp/
 *.tmp
 .update.lock
+.quick/

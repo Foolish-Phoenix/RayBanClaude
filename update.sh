@@ -30,18 +30,27 @@ log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 DEV_PROMPT_WAIT=90
 DEV_PROMPT_POLL=2
 DEV_PROMPT_TEXT="I am using this for local development"
+# A new folder (the quick session's .quick) may ask once whether to trust it – answered the same way
+TRUST_PROMPT_TEXT="trust this folder"
 
 # Claude Code asks once per start whether the development channel is meant for local development.
 # Nobody is at the keyboard after an update or a reboot, so answer it (option 1 is already selected).
 accept_dev_prompt() {
-  local waited=0
+  local target="$1" waited=0
   while (( waited < DEV_PROMPT_WAIT )); do
     sleep "$DEV_PROMPT_POLL"
     waited=$(( waited + DEV_PROMPT_POLL ))
     tmux has-session -t "$SESSION" 2>/dev/null || return 0
-    if tmux capture-pane -pt "$SESSION" 2>/dev/null | grep -qF "$DEV_PROMPT_TEXT"; then
-      tmux send-keys -t "$SESSION" Enter
-      log "answered the development channel question"
+    local pane
+    pane="$(tmux capture-pane -pt "$target" 2>/dev/null || true)"
+    if grep -qF "$TRUST_PROMPT_TEXT" <<< "$pane"; then
+      tmux send-keys -t "$target" Enter
+      log "answered the trust question in $target"
+      continue
+    fi
+    if grep -qF "$DEV_PROMPT_TEXT" <<< "$pane"; then
+      tmux send-keys -t "$target" Enter
+      log "answered the development channel question in $target"
       return 0
     fi
   done
@@ -75,12 +84,18 @@ maybe_clear_idle() {
 
 # Claude Code with the channel in tmux. A pane that ends stays open, so `tmux attach -t raybanclaude`
 # shows why it stopped instead of a bare "[exited]".
+# Window "main": the main session (Sonnet). Window "quick": the quick session (Haiku) for Sage/Bella small talk –
+# off with `git config raybanclaude.quickSession off`; without it every message goes to the main session.
 start_session() {
   # --neu: a fresh conversation – a long one makes every answer slower
   # 9>&-: the tmux server lives on – it must not inherit the update lock, or every later check skips silently
-  tmux new-session -d -s "$SESSION" -c "$DIR" "./start.sh --neu" 9>&-
+  tmux new-session -d -s "$SESSION" -n main -c "$DIR" "./start.sh --neu" 9>&-
   tmux set-option -t "$SESSION" remain-on-exit on >/dev/null
-  accept_dev_prompt
+  accept_dev_prompt "$SESSION:main"
+  if [[ "$(git config raybanclaude.quickSession || true)" != off ]]; then
+    tmux new-window -d -t "$SESSION" -n quick -c "$DIR" "./start.sh --worker" 9>&-
+    accept_dev_prompt "$SESSION:quick"
+  fi
 }
 
 # Start again by itself after every reboot (added once; older installs get it on their next check)

@@ -188,3 +188,13 @@ export const CONTACT_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 // A head's display name (dashboard). Matches: "Atlas", "Mary Jo", "Zoë"; rejects: "Atlas!", "" (empty), "<b>".
 // https://regex101.com/?flavor=javascript&regex=%5E%5Cp%7BL%7D%5B%5Cp%7BL%7D%20%27-%5D%7B0%2C19%7D%24&flags=mu&testString=Atlas%0AMary%20Jo%0AZo%C3%AB%0AAtlas%21%0A%3Cb%3E
 export const HEAD_NAME = /^\p{L}[\p{L} '-]{0,19}$/u
+
+// A question for the main session (Atlas's specialist topics, the server): the quick Haiku session leaves these alone.
+// Matches: "Why does my bread not rise?", "Is this wire safe?", "Check the server logs"; rejects: "Tell me a joke about cats", "What time is sunset?".
+// https://regex101.com/?flavor=javascript&regex=%5Cb%28%3F%3Abak%28%3F%3Ae%7Ces%7Ced%7Cing%29%7Cbread%7Cdough%7Csourdough%7Celectric%5Cw%2A%7Cwir%28%3F%3Ae%7Ces%7Cing%29%7Coutlets%3F%7Cbreakers%3F%7Ccircuits%3F%7Cvolt%5Cw%2A%7Camps%3F%7Camperage%7Cplumb%5Cw%2A%7Cpipes%3F%7Cleak%5Cw%2A%7Cfaucets%3F%7Cdrains%3F%7Chvac%7Cfurnace%7Cthermostat%7Cengine%7Cbrakes%3F%7Ctorque%7Csolder%5Cw%2A%7Cresistors%3F%7Csafety%7Cosha%7Ccontract%7Clease%7Ctax%28%3F%3Aes%29%3F%7Clegal%7Cmedic%5Cw%2A%7Cdos%28%3F%3Ae%7Cage%29%7Csymptoms%3F%7Cserver%7Clogs%3F%7Crestart%29%5Cb&flags=iu&testString=Why%20does%20my%20bread%20not%20rise%3F%0AIs%20this%20wire%20safe%20to%20touch%3F%0ACheck%20the%20server%20logs%0ATell%20me%20a%20joke%20about%20cats%0AWhat%20time%20is%20sunset%3F
+export const MAIN_SESSION_TOPIC = /\b(?:bak(?:e|es|ed|ing)|bread|dough|sourdough|electric\w*|wir(?:e|es|ing)|outlets?|breakers?|circuits?|volt\w*|amps?|amperage|plumb\w*|pipes?|leak\w*|faucets?|drains?|hvac|furnace|thermostat|engine|brakes?|torque|solder\w*|resistors?|safety|osha|contract|lease|tax(?:es)?|legal|medic\w*|dos(?:e|age)|symptoms?|server|logs?|restart)\b/iu
+
+// Messages the app builds for the main session (briefing, watch, meeting transcript, compare, council of all heads).
+// Matches: "[Briefing data: …]", "Council: should I buy it?"; rejects: "[Whispered] what time is it", "Tell me a joke".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Cs%2A%28%3F%3A%5C%5B%28%3F%3ABriefing%20data%7CWatch%7CMeeting%20recording%7CCompare%29%7Ccouncil%5Cb%29&flags=iu&testString=%5BBriefing%20data%3A%20%E2%80%A6%5D%0ACouncil%3A%20should%20I%20buy%20it%3F%0A%5BWhispered%5D%20what%20time%20is%20it%0ATell%20me%20a%20joke
+export const MAIN_SESSION_MESSAGE = /^\s*(?:\[(?:Briefing data|Watch|Meeting recording|Compare)|council\b)/iu

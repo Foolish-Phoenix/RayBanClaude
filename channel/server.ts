@@ -34,6 +34,8 @@ import { appendHistory, pruneHistory } from './lib/history.ts'
 import { splitForSpeech } from './lib/speech.ts'
 import { idleFileText, isAfterQuietHour } from './lib/idle.ts'
 import type { IdleState } from './lib/idle.ts'
+import { chooseTarget, pushRecent, recentBlock } from './lib/worker-route.ts'
+import type { Target } from './lib/worker-route.ts'
 import { HISTORY_DIR, MEMORY_FILE, PENDING_MEMORY_FILE, STATE_DIR } from './lib/paths.ts'
 import {
   cleanId, cleanModeName, cleanSource, cleanText, HttpError, isValidId, parsePort, requireImage,
@@ -325,7 +327,9 @@ const pendingCaptures = new Map<string, number>()     // request_id → timestam
 const pendingPermissions = new Map<string, number>()  // request_id → timestamp
 /** Pending phone actions: id → function that hands the app's result to the tool */
 const pendingActions = new Map<string, (result: string) => void>()
-const session = { seq: 0, lastMode: '' }
+const session: { seq: number; lastMode: Record<Target, string>; lastTarget: Target; recent: string[] } = {
+  seq: 0, lastMode: { main: '', quick: '' }, lastTarget: 'main', recent: [],
+}
 /** Quiet-hour state for update.sh's fresh conversation (lib/idle.ts) */
 const idle: IdleState = { last: Date.now(), recordingSince: null }
 const IDLE_FILE = join(STATE_DIR, C.IDLE_FILE_NAME)
@@ -362,12 +366,14 @@ function rememberHead(map: Map<string, HeadId>, id: string, head: HeadId): void 
   if (map.size > C.MAX_TRACKED_HEADS) map.delete(map.keys().next().value as string)
 }
 /** Copy of the memory list from the app (in memory only); `delivered` = state Claude already knows. */
-const memory = { items: loadMemoryFile(MEMORY_FILE), delivered: '', enabled: true }
+const memory = { items: loadMemoryFile(MEMORY_FILE), delivered: { main: '', quick: '' } as Record<Target, string>, enabled: true }
+/** The session whose tool call runs right now (set around the synchronous start of a handler) */
+let toolCaller: Target = 'main'
 
 /** Change the memory list and update the copy for the Claude app */
 function setMemory(items: string[], claudeKnows: boolean): void {
   memory.items = items
-  if (claudeKnows) memory.delivered = memoryKey(items)
+  if (claudeKnows) memory.delivered[toolCaller] = memoryKey(items)
   try {
     saveMemoryFile(MEMORY_FILE, items)
   } catch (e) {
@@ -651,6 +657,7 @@ const TEXT_TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<To
 
 const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolResult>>> = {
   ...TEXT_TOOL_HANDLERS,
+  escalate: async args => escalate(args),
   async reply(args) {
     const text = cleanText(args.text, C.MAX_REPLY_CHARS)
     if (!text) throw new Error('text must not be empty')
@@ -659,7 +666,10 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
     const files = stageAttachments(args.files)
     const replyTo = isValidId(args.reply_to) ? args.reply_to : undefined
     // A head the user named wins over Claude's pick; no or an unknown head → the default head
-    const head = (replyTo && requestedHeads.get(replyTo)) || cleanHead(args.head) || DEFAULT_HEAD
+    // The quick session answers as Sage or Bella – an Atlas pick becomes Sage
+    const picked = cleanHead(args.head)
+    const allowed = toolCaller === 'quick' && picked === 'atlas' ? DEFAULT_HEAD : picked
+    const head = (replyTo && requestedHeads.get(replyTo)) || allowed || DEFAULT_HEAD
     rememberHead(replyHeads, id, head)
     // Faster speech: voice the first sentence(s) now, the rest while they already play
     const { first, rest } = splitForSpeech(text)
@@ -680,6 +690,7 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
     })
     if (more) void sendRestAudio(id, rest, head)
     logActivity({ direction: 'out', source: 'claude', text })
+    session.recent = pushRecent(session.recent, `Balaur: ${text}`)
     saveHistory('claude', text)
     log(`→ Reply to ${sent} app(s): ${preview(text)}`)
     const extras = [audioUrl && 'with audio', files.length && `${files.length} attachment(s)`].filter(Boolean).join(', ')
@@ -828,10 +839,10 @@ function fallbackContent(msg: Inbound): string {
 }
 
 /** Only send the memory list if Claude does not know this state yet (first message or after a change). */
-function pendingMemoryBlock(): string {
+function pendingMemoryBlock(target: Target): string {
   const key = memoryKey(memory.items)
-  if (key === memory.delivered) return ''
-  memory.delivered = key
+  if (key === memory.delivered[target]) return ''
+  memory.delivered[target] = key
   return memoryBlock(memory.items)
 }
 
@@ -846,19 +857,34 @@ function saveHistory(speaker: 'du' | 'claude', text: string, note = ''): void {
 }
 
 function deliver(msg: Inbound): void {
-  // After a quiet hour update.sh may have cleared the conversation – Claude needs memory and mode again
+  // After a quiet hour update.sh may have cleared the conversations – Claude needs memory and mode again
   if (isAfterQuietHour(idle, Date.now())) {
-    memory.delivered = ''
-    session.lastMode = ''
+    memory.delivered = { main: '', quick: '' }
+    session.lastMode = { main: '', quick: '' }
   }
   markActivity()
+  const target = chooseTarget({ ...msg, hasImage: !!(msg.image || msg.reference || msg.crop) }, quickAlive())
+  dispatch(msg, target)
+  if (msg.text) session.recent = pushRecent(session.recent, `User: ${msg.text}`)
+  broadcast({ type: 'ack', id: msg.id })
+  logActivity({ direction: 'in', source: msg.source, text: msg.text || fallbackContent(msg), hasImage: !!msg.image })
+  if (msg.text) saveHistory('du', msg.text, msg.image ? ' 📷' : '')
+  const imageInfo = msg.image ? ` [+image ${(msg.image.bytes / C.BYTES_PER_KB).toFixed(0)} KB]` : ''
+  log(`← ${msg.source}${target === 'quick' ? ' (quick)' : ''}: ${preview(msg.text)}${imageInfo}`)
+}
+
+/** Hand a message to one session, with what that session does not know yet (memory, mode, recent lines) */
+function dispatch(msg: Inbound, target: Target, note = ''): void {
   // Only send the (long) mode prompt when the mode changes – saves tokens
-  const modeChanged = !!msg.mode && msg.mode !== session.lastMode
-  if (msg.mode) session.lastMode = msg.mode
+  const modeChanged = !!msg.mode && msg.mode !== session.lastMode[target]
+  if (msg.mode) session.lastMode[target] = msg.mode
   const modeBlock = modeChanged && msg.modePrompt ? `[Mode “${msg.mode}”: ${msg.modePrompt}]\n\n` : ''
   const headBlock = msg.head ? `${requestedHeadLine(msg.head, heads)}\n` : ''
   if (msg.head) rememberHead(requestedHeads, msg.id, msg.head)
-  const content = `${headBlock}${pendingMemoryBlock()}${modeBlock}${msg.text || fallbackContent(msg)}`
+  // The other session answered lately – pass its last lines along so the thread is not lost
+  const recent = target === session.lastTarget ? '' : recentBlock(session.recent)
+  session.lastTarget = target
+  const content = `${note}${headBlock}${pendingMemoryBlock(target)}${recent}${modeBlock}${msg.text || fallbackContent(msg)}`
 
   // meta keys only from letters/digits/_ – Claude Code silently drops others
   const meta: Record<string, string> = {
@@ -873,13 +899,11 @@ function deliver(msg: Inbound): void {
     ...(msg.crop ? { crop_path: msg.crop.path } : {}),
     ...(msg.inReplyTo ? { request_id: msg.inReplyTo } : {}),
   }
-
+  if (target === 'quick') {
+    sendToQuick(msg, { content, meta })
+    return
+  }
   void mcp.notification({ method: 'notifications/claude/channel', params: { content, meta } })
-  broadcast({ type: 'ack', id: msg.id })
-  logActivity({ direction: 'in', source: msg.source, text: msg.text || content, hasImage: !!msg.image })
-  if (msg.text) saveHistory('du', msg.text, msg.image ? ' 📷' : '')
-  const imageInfo = msg.image ? ` [+image ${(msg.image.bytes / C.BYTES_PER_KB).toFixed(0)} KB]` : ''
-  log(`← ${msg.source}: ${preview(msg.text)}${imageInfo}`)
 }
 
 function saveImage(buf: Uint8Array, source: Source): NonNullable<Inbound['image']> {
@@ -930,7 +954,7 @@ function pairingUrl(host: string): string {
  * public: no token · local: only from this PC · token: token required ·
  * admin: token AND this PC (change settings)
  */
-type Access = 'public' | 'local' | 'token' | 'admin'
+type Access = 'public' | 'local' | 'token' | 'admin' | 'worker'
 
 interface Ctx {
   readonly req: Request
@@ -976,6 +1000,7 @@ const ACCESS_CHECKS: Readonly<Record<Access, (ctx: Ctx) => Response | null>> = {
   local: checkLocal,
   token: checkToken,
   admin: ctx => checkLocal(ctx) ?? checkToken(ctx),
+  worker: ctx => checkWorker(ctx),
 }
 
 async function handleUpload({ req }: Ctx): Promise<Response> {
@@ -1171,6 +1196,11 @@ const ROUTES: Readonly<Record<string, Route>> = {
   'POST /api/tts/test': { access: 'admin', handle: handleTtsTest },
   'POST /api/test-message': { access: 'admin', handle: handleTestMessage },
   'POST /api/send-imessage': { access: 'admin', handle: handleIMessage },
+
+  // Quick session (worker.ts on this PC, secret from STATE_DIR)
+  'GET /internal/worker/setup': { access: 'worker', handle: handleWorkerSetup },
+  'GET /internal/worker/next': { access: 'worker', handle: handleWorkerNext },
+  'POST /internal/worker/tool': { access: 'worker', handle: handleWorkerTool },
 }
 
 const FILE_ROUTE: Route = { access: 'token', handle: handleFile }
@@ -1266,6 +1296,127 @@ function onWsMessage(ws: Socket, raw: string | Buffer): void {
     const message = e instanceof HttpError ? e.message : 'Message could not be processed'
     if (!(e instanceof HttpError)) log(`WS error: ${errorText(e)}`)
     ws.send(JSON.stringify({ type: 'error', message } satisfies WireOut))
+  }
+}
+
+// ── Quick session: Claude Code on Haiku answers Sage/Bella small talk (worker.ts) ─────────────────────────
+// The worker is a thin MCP server in a second Claude Code session: it asks this server for routed messages
+// (long poll) and runs its tool calls here. Only this PC may call, with the secret from STATE_DIR.
+const WORKER_SECRET = randomBytes(C.WORKER_SECRET_BYTES).toString('hex')
+writePrivateFile(join(STATE_DIR, C.WORKER_SECRET_FILE_NAME), WORKER_SECRET)
+interface ChannelNote { readonly content: string; readonly meta: Readonly<Record<string, string>> }
+const quick: { lastPoll: number; waiting: ((note: ChannelNote | null) => void) | null; queue: ChannelNote[] } = {
+  lastPoll: 0, waiting: null, queue: [],
+}
+/** Messages the quick session got, by message id – for a hand-over to the main session */
+const routedMessages = new Map<string, Inbound>()
+const QUICK_TOOL_NAMES: readonly string[] = [
+  'reply', 'edit_message', 'phone_action', 'remember', 'forget',
+  'note_save', 'notes_list', 'note_read', 'list_items', 'list_add', 'list_check', 'list_remove', 'escalate',
+]
+const ESCALATE_TOOL = {
+  name: 'escalate',
+  description: 'Hand the user\'s message to the main session instead of answering it yourself (photos, specialist topics, the server, home control, longer research). Do not reply as well.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      message_id: { type: 'string', description: 'message_id of the message to hand over' },
+      reason: { type: 'string', description: 'A few words why' },
+    },
+    required: ['message_id'],
+  },
+} as const
+const QUICK_INSTRUCTIONS = [
+  'QUICK SESSION: you are Balaur\'s quick session – a fast model for small talk and simple questions.',
+  '- Answer as Sage or Bella only, never Atlas. You have no camera, no shell and no home control.',
+  '- If a message needs a photo, a specialist (electrical, plumbing, baking, cars, safety, documents), the server, home control',
+  '  or more than one quick web search, call escalate with its message_id and a short reason instead of replying – the main session answers.',
+  '- Never both reply and escalate for the same message.',
+].join('\n')
+
+function quickAlive(): boolean {
+  return quick.waiting !== null || Date.now() - quick.lastPoll < C.WORKER_ALIVE_MS
+}
+
+function sendToQuick(msg: Inbound, note: ChannelNote): void {
+  routedMessages.set(msg.id, msg)
+  if (routedMessages.size > C.MAX_ROUTED_MESSAGES) routedMessages.delete(routedMessages.keys().next().value as string)
+  const waiting = quick.waiting
+  if (waiting) {
+    quick.waiting = null
+    waiting(note)
+    return
+  }
+  quick.queue.push(note)
+  // The worker went away between two polls – the main session answers instead
+  setTimeout(() => {
+    const index = quick.queue.indexOf(note)
+    if (index < 0) return
+    quick.queue.splice(index, 1)
+    log('Quick session did not pick up – the main session answers')
+    dispatch(msg, 'main')
+  }, C.WORKER_RETRY_MS).unref()
+}
+
+function escalate(args: ToolArgs): ToolResult {
+  const msg = isValidId(args.message_id) ? routedMessages.get(args.message_id) : undefined
+  if (!msg) throw new Error('Unknown message_id')
+  routedMessages.delete(msg.id)
+  const reason = cleanText(args.reason, C.MAX_REASON_CHARS)
+  dispatch(msg, 'main', `[Handed over by the quick session${reason ? `: ${reason}` : ''}]\n`)
+  log(`↪ Handed to the main session${reason ? `: ${reason}` : ''}`)
+  return textResult('Handed over – the main session answers. Do not reply to this message.')
+}
+
+function checkWorker(ctx: Ctx): Response | null {
+  const given = Buffer.from(ctx.req.headers.get(C.WORKER_SECRET_HEADER) ?? '')
+  const expected = Buffer.from(WORKER_SECRET)
+  const ok = given.length === expected.length && timingSafeEqual(given, expected)
+  return checkLocal(ctx) ?? (ok ? null : fail(C.HTTP_UNAUTHORIZED, 'Unauthorized'))
+}
+
+function handleWorkerSetup(): Response {
+  const tools = [...TOOLS.filter(t => QUICK_TOOL_NAMES.includes(t.name)), ESCALATE_TOOL]
+  return json({ instructions: `${INSTRUCTIONS}\n\n${QUICK_INSTRUCTIONS}`, tools })
+}
+
+/** Long poll: the next routed message, or 204 after a while */
+function handleWorkerNext({ req, server }: Ctx): Promise<Response> {
+  server.timeout(req, 0) // the poll waits longer than the server's idle timeout
+  quick.lastPoll = Date.now()
+  const queued = quick.queue.shift()
+  if (queued) return Promise.resolve(json(queued))
+  quick.waiting?.(null) // an older poll (worker restarted) ends empty
+  return new Promise(resolve => {
+    const answer = (note: ChannelNote | null): void => {
+      clearTimeout(timer)
+      quick.lastPoll = Date.now()
+      resolve(note ? json(note) : new Response(null, { status: C.HTTP_NO_CONTENT }))
+    }
+    const timer = setTimeout(() => {
+      if (quick.waiting === answer) quick.waiting = null
+      answer(null)
+    }, C.WORKER_POLL_MS)
+    quick.waiting = answer
+  })
+}
+
+async function handleWorkerTool({ req, server }: Ctx): Promise<Response> {
+  server.timeout(req, 0) // phone actions wait for the iPhone
+  const body = await readJson(req)
+  const name = typeof body.name === 'string' ? body.name : ''
+  const args = body.arguments && typeof body.arguments === 'object' ? body.arguments as ToolArgs : {}
+  const handler = QUICK_TOOL_NAMES.includes(name) ? TOOL_HANDLERS[name] : undefined
+  if (!handler) return json({ ...textResult(`Unknown tool: ${name}`), isError: true })
+  markActivity()
+  try {
+    toolCaller = 'quick'
+    const pending = handler(args)
+    toolCaller = 'main'
+    return json(await pending)
+  } catch (err) {
+    toolCaller = 'main'
+    return json({ ...textResult(`${name}: ${errorText(err)}`), isError: true })
   }
 }
 
