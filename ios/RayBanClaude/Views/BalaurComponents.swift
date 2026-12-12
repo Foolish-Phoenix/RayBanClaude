@@ -225,6 +225,40 @@ struct RecordingRow: View {
     }
 }
 
+/// Notes taken while Claude couldn't be reached – shown only when there are some
+struct OfflineNotesSection: View {
+    @ObservedObject var notes: OfflineNotes
+    let canSend: Bool
+    let onSend: (OfflineNotes.Note) -> Void
+
+    var body: some View {
+        if !notes.notes.isEmpty {
+            Section {
+                ForEach(notes.notes) { note in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(note.text).foregroundStyle(Color.hudInk)
+                        HStack {
+                            Text(note.date.formatted(.relative(presentation: .named))).font(.caption2).foregroundStyle(Color.hudMuted)
+                            Spacer()
+                            Button { onSend(note) } label: { Label("Send to server", systemImage: "arrow.up.circle") }
+                                .buttonStyle(.bordered).font(.caption).tint(.hudCyan)
+                                .disabled(!canSend)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .swipeActions {
+                        Button(role: .destructive) { notes.remove(note) } label: { Label("Delete", systemImage: "trash") }
+                    }
+                }
+            } header: {
+                Text("Notes on this iPhone")
+            } footer: {
+                Text("Taken while the PC was away. Send them to the server's notes once it is connected.")
+            }
+        }
+    }
+}
+
 /// Memory tab: notes on the server and what Claude remembers about you
 struct MemoryTab: View {
     @ObservedObject var viewModel: SessionViewModel
@@ -268,6 +302,8 @@ struct MemoryTab: View {
                     } footer: {
                         Text("Say “note: …” or “write down …” to add one, “what notes do I have?” to hear them.")
                     }
+
+                    OfflineNotesSection(notes: viewModel.offlineNotes, canSend: viewModel.isConnected) { viewModel.sendOfflineNote($0) }
 
                     Section {
                         if viewModel.recordings.isEmpty {

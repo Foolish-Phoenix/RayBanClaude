@@ -49,6 +49,23 @@ enum PhotoAnalyzer {
                       smallTextCrop: crop(image, around: lines.filter { $0.boundingBox.height < smallTextHeight }))
     }
 
+    /// All text in a photo, in reading order – for "read this" without the PC
+    static func readText(_ jpeg: Data) async -> String? {
+        await Task.detached(priority: .userInitiated) { () -> String? in
+            guard let image = UIImage(data: jpeg), let cgImage = image.cgImage else { return nil }
+            let read = VNRecognizeTextRequest()
+            read.recognitionLevel = .accurate
+            read.usesLanguageCorrection = true
+            let handler = VNImageRequestHandler(cgImage: cgImage, orientation: cgOrientation(image.imageOrientation))
+            guard (try? handler.perform([read])) != nil else { return nil }
+            let text = (read.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+            return String(text.prefix(maxReadAloudChars))
+        }.value
+    }
+
+    /// Reading a whole page aloud takes too long – longer text is cut
+    private static let maxReadAloudChars = 1500
+
     /// Crop around all small text lines (Vision boxes are normalized, origin bottom-left)
     private static func crop(_ image: UIImage, around lines: [VNRecognizedTextObservation]) -> Data? {
         guard let first = lines.first else { return nil }

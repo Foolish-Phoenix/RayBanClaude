@@ -30,6 +30,32 @@ enum LocalIntent: Equatable {
     /// "I'm going into a meeting, start recording" – records until "stop recording"
     case startRecording
     case stopRecording
+    /// "Convert 5 inches to cm" – the answer is worked out right here
+    case convert(answer: String)
+    /// "Read this" – only without the PC and Claude (they read better), via the iPhone's text recognition
+    case readText
+    /// "Note: buy screws" – only without the PC and Claude; kept on the iPhone until sent to the server
+    case offlineNote(text: String)
+
+    /// Handled by the iPhone only when Claude can't be reached
+    var onlyOffline: Bool {
+        switch self {
+        case .readText, .offlineNote: return true
+        default: return false
+        }
+    }
+
+    private static let maxConversionWords = 14
+    private static let noteOpeners = ["note:", "note ", "take a note", "make a note", "write down", "write this down", "jot down"]
+
+    /// "Note: buy screws" → "buy screws"; nil when it is not a note or nothing follows
+    private static func noteText(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let opener = noteOpeners.first(where: { trimmed.lowercased().hasPrefix($0) }) else { return nil }
+        var rest = String(trimmed.dropFirst(opener.count)).trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ":,")))
+        ["that ", "this: "].forEach { if rest.lowercased().hasPrefix($0) { rest = String(rest.dropFirst($0.count)) } }
+        return rest.isEmpty ? nil : rest
+    }
 
     /// nil = not a local command (send it to Claude)
     /// - Parameter ownLanguage: the user's speech language code ("en-US") – the translator picks the other language
@@ -47,6 +73,12 @@ enum LocalIntent: Equatable {
         if has("start recording") || has("start a recording") || startsWithAny(["record this meeting", "record the meeting", "record this conversation"]) {
             return .startRecording
         }
+        if words.count <= maxConversionWords, let answer = UnitConverter.answer(text) { return .convert(answer: answer) }
+        if words.count <= 6, startsWithAny(["read this", "read that", "read it", "read the text", "read the sign", "read the label",
+                                             "what does it say", "what does this say", "what does that say"]) {
+            return .readText
+        }
+        if let note = noteText(raw) { return .offlineNote(text: note) }
         // Short questions only – "what time does the store close" is for Claude
         if words.count <= 6, startsWithAny(["what time is it", "what's the time", "whats the time", "what is the time", "time please"]) {
             return .time

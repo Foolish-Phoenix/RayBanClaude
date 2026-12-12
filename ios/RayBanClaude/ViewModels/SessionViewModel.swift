@@ -71,6 +71,8 @@ final class SessionViewModel: ObservableObject {
     let rayBanManager = RayBanManager()
     /// Every photo the glasses take (Gallery in the top bar)
     let gallery = GalleryStore()
+    /// Notes said while Claude couldn't be reached
+    let offlineNotes = OfflineNotes()
     let phoneActions = PhoneActionHandler()
     let directClient = DirectClaudeClient()
     /// What Claude remembers about you – in demo mode only in memory
@@ -1414,6 +1416,8 @@ extension SessionViewModel {
 
     /// true = handled here (also when it only explains why it can't be done)
     private func runLocal(_ intent: LocalIntent, said: String) async -> Bool {
+        // Claude reads text and keeps notes better – the iPhone only steps in without it
+        if intent.onlyOffline && canTalk { return false }
         currentTranscription = ""
         switch intent {
         case .time:
@@ -1485,6 +1489,19 @@ extension SessionViewModel {
             }
             let data = await BriefingCollector.collect(timers: phoneActions.timers, glassesBattery: rayBanManager.batteryLevel)
             await ask("[Briefing data: \(data)] \(said)", shownAs: said)
+        case .convert(let answer):
+            answerLocally(said, answer)
+        case .readText:
+            rayBanManager.prepareCapture()
+            guard let photo = await takePhoto(forClaude: false) else {
+                answerLocally(said, "I couldn't get a photo – are the glasses ready?")
+                return true
+            }
+            let text = await PhotoAnalyzer.readText(photo) ?? ""
+            answerLocally(said, text.isEmpty ? "I can't see any text – try holding it closer." : "It says: \(text)")
+        case .offlineNote(let text):
+            offlineNotes.add(text)
+            answerLocally(said, "Noted on the phone. You can send it to the server from the Memory tab later.")
         case .startRecording:
             startMeetingRecording(said: said)
         case .stopRecording:
@@ -1747,6 +1764,17 @@ extension SessionViewModel {
         let date = started.formatted(date: .abbreviated, time: .shortened)
         await ask("[Meeting recording transcript, \(length)\(cut ? ", cut short" : "")] \(body)\n\nSave it as a note called “Meeting \(date)” with a short summary and the action items at the top, then tell me the summary in two sentences.",
                   shownAs: "🎙 Meeting recording (\(length))")
+    }
+
+    /// Memory tab: a note taken offline goes to the server's notes
+    func sendOfflineNote(_ note: OfflineNotes.Note) {
+        guard isConnected else {
+            notice = "Connect to the PC first"
+            return
+        }
+        offlineNotes.remove(note)
+        let date = note.date.formatted(date: .abbreviated, time: .shortened)
+        Task { await sendText("Save this note I took offline on \(date) with note_save, then just say “Saved”: \(note.text)") }
     }
 
     func refreshRecordings() {
