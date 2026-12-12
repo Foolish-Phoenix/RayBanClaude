@@ -51,7 +51,8 @@ struct GalleryView: View {
                 Button("Delete all", role: .destructive) { gallery.deleteAll() }
             }
             .sheet(item: $selected) { photo in
-                GalleryPhotoView(gallery: gallery, viewModel: viewModel, url: photo.url)
+                // Swipe left and right through the photos shown in the grid (the search results), starting at the tapped one
+                GalleryPhotoView(gallery: gallery, viewModel: viewModel, urls: results.map(\.url), start: photo.url)
             }
         }
         .onAppear { gallery.reload() }
@@ -104,13 +105,22 @@ private struct GalleryThumbnail: View {
     }
 }
 
+/// One photo big; swipe left for the next (older) one, right for the previous (newer) one
 private struct GalleryPhotoView: View {
     @ObservedObject var gallery: GalleryStore
     let viewModel: SessionViewModel
-    let url: URL
+    @State private var urls: [URL]
+    @State private var url: URL
     @Environment(\.dismiss) private var dismiss
     @State private var savedToPhotos = false
     @State private var sending = false
+
+    init(gallery: GalleryStore, viewModel: SessionViewModel, urls: [URL], start: URL) {
+        self.gallery = gallery
+        self.viewModel = viewModel
+        _urls = State(initialValue: urls.contains(start) ? urls : [start])
+        _url = State(initialValue: start)
+    }
 
     /// Live copy, so pin and "on the server" update while the sheet is open
     private var photo: GalleryStore.Photo? { gallery.photos.first { $0.url == url } }
@@ -118,20 +128,27 @@ private struct GalleryPhotoView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Group {
-                    if let image = UIImage(contentsOfFile: url.path) {
-                        Image(uiImage: image).resizable().scaledToFit()
-                    } else {
-                        ContentUnavailableView("Photo missing", systemImage: "exclamationmark.triangle")
+                TabView(selection: $url) {
+                    ForEach(urls, id: \.self) { pageURL in
+                        GalleryFullImage(url: pageURL).tag(pageURL)
                     }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .never))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onChange(of: url) { savedToPhotos = false }
                 if let photo {
                     actionRow(photo)
                 }
             }
             .background(Color.black)
             .navigationTitle(photo?.title ?? "Photo")
+            .toolbar {
+                if urls.count > 1, let index = urls.firstIndex(of: url) {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Text("\(index + 1) of \(urls.count)").font(.hudMono(11)).foregroundStyle(Color.hudMuted)
+                    }
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -149,14 +166,22 @@ private struct GalleryPhotoView: View {
                     .disabled(savedToPhotos)
                     Spacer()
                     Button(role: .destructive) {
-                        if let photo { gallery.delete(photo) }
-                        dismiss()
+                        deleteCurrent()
                     } label: {
                         Label("Delete", systemImage: "trash")
                     }
                 }
             }
         }
+    }
+
+    /// Delete and stay in the pager: show the next photo (or the previous one at the end); close after the last
+    private func deleteCurrent() {
+        guard let index = urls.firstIndex(of: url) else { return dismiss() }
+        if let photo { gallery.delete(photo) }
+        urls.remove(at: index)
+        guard !urls.isEmpty else { return dismiss() }
+        url = urls[min(index, urls.count - 1)]
     }
 
     private func actionRow(_ photo: GalleryStore.Photo) -> some View {
@@ -183,5 +208,31 @@ private struct GalleryPhotoView: View {
         .buttonStyle(.bordered)
         .font(.system(size: 13, weight: .semibold))
         .padding(.vertical, 10)
+    }
+}
+
+/// A full-size photo, loaded off the main thread so swiping stays smooth
+private struct GalleryFullImage: View {
+    let url: URL
+    @State private var image: UIImage?
+    @State private var missing = false
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else if missing {
+                ContentUnavailableView("Photo missing", systemImage: "exclamationmark.triangle")
+            } else {
+                ProgressView().tint(.hudCyan)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: url) {
+            let path = url.path
+            let loaded = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: path) }.value
+            image = loaded
+            missing = loaded == nil
+        }
     }
 }
