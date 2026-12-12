@@ -1075,9 +1075,9 @@ struct ActionConfirmationCard: View {
                 Text("Cancel").frame(maxWidth: .infinity)
             }
             .buttonStyle(HUDButtonStyle(color: .hudMuted))
-            if confirmation.options.count == 1 {
-                Text("Or just say \"Yes\" or \"No\".").font(.hudMono(10)).foregroundStyle(Color.hudMuted)
-            }
+            Text(confirmation.options.count == 1 ? "Just say \"yes\" or \"no\" – no need to tap."
+                                                 : "Say which one (\"mobile\", \"the second\") or \"no\" – no need to tap.")
+                .font(.hudMono(10)).foregroundStyle(Color.hudMuted)
         }
         .padding(14)
         .hudPanel(border: Color.hudOK.opacity(0.7), glow: Color.hudOK.opacity(0.25), accent: .hudOK, tint: .hudOK)

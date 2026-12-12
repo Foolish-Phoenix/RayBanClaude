@@ -134,6 +134,10 @@ final class SessionViewModel: ObservableObject {
 
     /// "Would you like me to open the app?" – a yes opens this link via a notification
     private var pendingOpenApp: URL?
+    /// "Sorry – yes or no?" is asked once; a second answer that is neither cancels
+    private var confirmationRetried = false
+    /// A call, text or route not answered within this time is dropped – a later "yes" means something else
+    private let confirmationLifetime: TimeInterval = 120
     /// "Add to it" in the notes list: the next thing said is added to this note
     private var noteToAppend: String?
     /// Glasses photo of the current question – gets Claude's caption for the gallery
@@ -243,6 +247,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.configureElevenLabs(apiKey: config.elevenLabsAPIKey, voiceId: config.elevenLabsVoiceId)
         updateWakeWordGate()
         phoneActions.memory = config.memoryEnabled ? memory : nil
+        phoneActions.useShortcuts = config.callsViaShortcuts
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.gesturesEnabled = config.glassesGestures
@@ -477,7 +482,8 @@ final class SessionViewModel: ObservableObject {
             }
             self.speechManager.quiet = false
             // canTalk instead of isConnected – otherwise there was never a follow-up without a PC (direct)
-            if self.config.autoListen && self.canTalk {
+            // A call, text or route waiting for yes or no: always listen for the answer
+            if (self.config.autoListen || self.phoneActions.confirmation != nil) && self.canTalk {
                 // Wait briefly for a follow-up – with the wake word, return to standby afterwards
                 self.startListening(noSpeechTimeout: self.config.wakeWordEnabled ? self.followUpTimeout : nil)
             } else {
@@ -681,6 +687,8 @@ final class SessionViewModel: ObservableObject {
             // "Pause until reopened" ends here; a timed pause that ran out while suspended too
             wakeWordPause.appDidBecomeActive()
             Task { await phoneActions.refreshTimers() }
+            // Said yes while the iPhone was locked – do it now that it is open
+            phoneActions.runWaitingAction()
             // If the glasses were released before suspending, the gestures come back now
             if activeFrameSource == .rayBan, canTalk { rayBanManager.restoreGestureSession() }
             if micYielded {
@@ -734,6 +742,25 @@ final class SessionViewModel: ObservableObject {
         if let pairing = PairingRequest(url: url) {
             pendingPairing = pairing
             return
+        }
+        // A yes that waited for the unlock (notification tapped) and the answers from Shortcuts
+        if url.scheme == "raybanclaude" {
+            switch url.host {
+            case "confirmed":
+                phoneActions.runWaitingAction()
+                return
+            case "shortcut-done":
+                phoneActions.shortcutFinished()
+                return
+            case "shortcut-failed":
+                if let name = phoneActions.shortcutFailed() {
+                    ErrorLog.shared.add("The shortcut “\(name)” did not run – set it up in Settings → Calls and texts. Used the normal way instead.",
+                                        source: "Shortcuts")
+                }
+                return
+            default:
+                break
+            }
         }
         // raybanclaude://gallery?q=oak%20boards – from the "open the app" notification
         if url.scheme == "raybanclaude", url.host == "gallery" {
@@ -954,10 +981,12 @@ final class SessionViewModel: ObservableObject {
             goIdle()
             return
         }
-        if let confirmation = phoneActions.confirmation, confirmation.options.count == 1, let yes = Self.interpretYesNo(spoken) {
-            if yes { confirmAction(confirmation.options[0]) } else { dismissAction() }
-            goIdle()
-            return
+        if let pending = phoneActions.confirmation {
+            if Date().timeIntervalSince(pending.created) > confirmationLifetime {
+                phoneActions.dismissConfirmation() // too old – this is something new
+            } else if await answerConfirmation(pending, spoken: spoken) {
+                return
+            }
         }
         // "Would you like me to open the app?" – yes/no
         if let link = pendingOpenApp, let yes = Self.interpretYesNo(spoken) {
@@ -1359,9 +1388,14 @@ final class SessionViewModel: ObservableObject {
 
     private func handlePhoneAction(_ action: PhoneAction) async {
         let result = await phoneActions.handle(action)
-        transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + result.message))
-        if phoneActions.confirmation != nil {
+        if let pending = phoneActions.confirmation {
+            // Asked aloud – answered with yes or no through the glasses
+            confirmationRetried = false
+            transcript.append(TranscriptMessage(role: .system, text: "📱 \(pending.title) – say yes or no"))
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            speak(pending.spokenQuestion, audioPath: nil, head: activeHead ?? .sage)
+        } else {
+            transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + result.message))
         }
         do {
             try await bridge.sendActionResult(id: action.id, result: result)
@@ -1372,12 +1406,49 @@ final class SessionViewModel: ObservableObject {
 
     func confirmAction(_ option: ActionConfirmation.Option) {
         transcript.append(TranscriptMessage(role: .system, text: "✅ \(option.label)"))
-        phoneActions.confirm(option)
+        Task {
+            switch await phoneActions.confirm(option) {
+            case .done:
+                goIdle()
+            case .waitingForUnlock:
+                speak("Unlock your phone and I'll do it – or tap the notification.", audioPath: nil, head: activeHead ?? .sage)
+            }
+        }
     }
 
     func dismissAction() {
         phoneActions.dismissConfirmation()
         transcript.append(TranscriptMessage(role: .system, text: "⛔ Cancelled"))
+    }
+
+    /// A spoken answer to a waiting call, text or route. False = not an answer (the speech goes on as a new question).
+    private func answerConfirmation(_ pending: ActionConfirmation, spoken: String) async -> Bool {
+        let yesNo = Self.interpretYesNo(spoken)
+        // A named number ("mobile", "the second one") wins – "call the mobile" also contains a yes word
+        if pending.options.count > 1, let picked = pending.choose(spoken) {
+            confirmAction(picked)
+            return true
+        }
+        switch yesNo {
+        case false?:
+            dismissAction()
+            speak("Okay, cancelled.", audioPath: nil, head: activeHead ?? .sage)
+            return true
+        case true? where pending.options.count == 1:
+            confirmAction(pending.options[0])
+            return true
+        case true?:
+            speak(pending.spokenQuestion, audioPath: nil, head: activeHead ?? .sage)
+            return true
+        case nil:
+            guard !confirmationRetried else {
+                dismissAction()
+                return false
+            }
+            confirmationRetried = true
+            speak("Sorry – yes or no?", audioPath: nil, head: activeHead ?? .sage)
+            return true
+        }
     }
 
     // MARK: - Memory

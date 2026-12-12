@@ -67,6 +67,7 @@
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>fb-viewapp</string>
+		<string>shortcuts</string>
 	</array>
 	<key>UISupportedExternalAccessoryProtocols</key>
 	<array>

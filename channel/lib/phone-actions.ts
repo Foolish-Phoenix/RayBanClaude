@@ -115,8 +115,9 @@ export const PHONE_ACTION_TOOL = {
     'or get the current location (location – "wo bin ich?"; with label it is also remembered, e.g.',
     'label "Auto geparkt" for "merk dir, wo ich geparkt habe"; navigate back later with the stored address).',
     'For call/message pass the contact name exactly as the user said it (e.g. "Mama") – the phone looks',
-    'it up locally, contacts never leave the phone. Calls, messages and navigation are always confirmed',
-    'by the user on the phone. The result tells you whether it worked.',
+    'it up locally, contacts never leave the phone. Calls, messages and navigation are always confirmed:',
+    'the iPhone asks the user aloud and handles the yes or no itself – do not reply after them. For the other',
+    'actions the result tells you whether it worked.',
   ].join(' '),
   inputSchema: {
     type: 'object',

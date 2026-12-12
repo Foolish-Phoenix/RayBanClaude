@@ -31,6 +31,7 @@ struct SettingsView: View {
                     cameraSection
                     rayBanSection
                     voiceSection
+                    callsSection
                     headsSection
                     aboutSection
                 }
@@ -452,6 +453,34 @@ struct SettingsView: View {
                  + (viewModel.config.connectionMode == .channel
                  ? "The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural."
                  : "Without an ElevenLabs key the free iPhone voice is used."))
+        }
+    }
+
+    // MARK: - Calls and texts
+
+    private var callsSection: some View {
+        Section {
+            Toggle(isOn: $viewModel.config.callsViaShortcuts) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Call and text without tapping")
+                    Text("Uses two Shortcuts you set up once – no iOS \"Call\" pop-up, no Send button.")
+                        .font(.caption)
+                        .foregroundStyle(Color.hudMuted)
+                }
+            }
+            DisclosureGroup("How to set up the two Shortcuts") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("1 · In the Shortcuts app, tap + and name the shortcut exactly \"\(PhoneActionHandler.callShortcut)\". Add the action \"Call\", tap its contact field and choose \"Shortcut Input\". Done.")
+                    Text("2 · New shortcut named exactly \"\(PhoneActionHandler.textShortcut)\". Add \"Get Dictionary from Input\", then \"Get Dictionary Value\" for key \"text\", then another \"Get Dictionary Value\" for key \"to\" (from the dictionary). Add \"Send Message\": message = the \"text\" value, recipient = the \"to\" value. Tap the arrow on \"Send Message\" and turn off \"Show When Run\".")
+                    Text("3 · Turn the switch above on. The first time, iOS asks once whether Balaur may run each shortcut – tap Always Allow.")
+                }
+                .font(.caption)
+                .foregroundStyle(Color.hudInk)
+            }
+        } header: {
+            HUDLabel("Calls and texts")
+        } footer: {
+            Text("Balaur always asks first, out loud – \"Call Dad, mobile?\" – and you answer \"yes\", \"no\" or which number through the glasses. With the switch off, iOS still shows its own \"Call\" pop-up and texts wait for you to tap Send. iOS lets no app call or text while the iPhone is locked: after your yes, unlock it (or tap the notification) within two minutes and Balaur does it. If a shortcut is missing, Balaur uses the normal way and notes it in About → Error log.")
         }
     }
 
