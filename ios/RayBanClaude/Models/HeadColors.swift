@@ -23,12 +23,7 @@ enum HeadColors {
 }
 
 extension Color {
-    /// From "#RRGGBB" (nil for anything else)
-    init?(hex: String) {
-        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
-        self.init(rgb: value)
-    }
+    // Color(hex:) lives in VisionMode.swift
 
     /// "#RRGGBB" of this color (opacity dropped)
     var hexString: String {
