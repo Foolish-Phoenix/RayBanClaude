@@ -142,6 +142,15 @@ final class AudioSessionManager {
             || (isClearVoice && session.currentRoute.outputs.contains { $0.portType == .bluetoothA2DP && Self.hasMetaName($0) })
     }
 
+    /// Is any Bluetooth headset with a microphone connected (AirPods, earbuds, the glasses, a car)?
+    var isHeadsetAvailable: Bool {
+        let session = AVAudioSession.sharedInstance()
+        return (session.availableInputs ?? []).contains(where: Self.isBluetooth)
+            || session.currentRoute.inputs.contains(where: Self.isBluetooth)
+            // During a clear-voice answer the headset is a music output, not a microphone
+            || (isClearVoice && session.currentRoute.outputs.contains { $0.portType == .bluetoothA2DP })
+    }
+
     var isBluetoothInputActive: Bool {
         AVAudioSession.sharedInstance().currentRoute.inputs.contains(where: Self.isBluetooth)
     }

@@ -212,6 +212,8 @@ struct ContentView: View {
         let listening = viewModel.state == .listening || viewModel.state == .standby
         let (icon, color, label): (String, Color, String) = viewModel.glassesPresent
             ? ("eyeglasses", headTint, "Glasses mic")
+            : viewModel.listenerPresent && viewModel.config.wakeWordEnabled
+            ? ("headphones", headTint, AudioSessionManager.shared.currentRouteLabel)
             : listening ? ("mic.fill", .hudGold, AudioSessionManager.shared.currentRouteLabel) : ("mic.slash", .hudMuted, "Mic off")
         return StatusPill(icon: icon, text: label, color: color)
     }
@@ -538,7 +540,10 @@ struct ContentView: View {
         if viewModel.wakeWordPause.isPaused { return ("Paused", "mic.slash") }
         if viewModel.micYielded { return ("Mic in use", "mic.slash") }
         if viewModel.lowBatteryMode { return ("Low battery – tap the mic", "battery.25") }
-        if !viewModel.glassesPresent { return ("Glasses off – tap the mic", "eyeglasses") }
+        if !viewModel.listenerPresent {
+            return viewModel.config.wakeWordDevices == .anyHeadset ? ("No headset – tap the mic", "headphones")
+                                                                    : ("Glasses off – tap the mic", "eyeglasses")
+        }
         return nil
     }
 

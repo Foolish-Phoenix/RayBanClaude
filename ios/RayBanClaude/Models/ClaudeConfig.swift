@@ -60,6 +60,8 @@ struct ClaudeConfig: Codable, Equatable {
     var stopByVoice: Bool = false
     /// Answers play over the glasses' music link – no call-link static, but no "stop" by voice while one plays
     var clearVoice: Bool = true
+    /// Where "Hey Balaur" listens: only with the glasses (default), with any Bluetooth headset, or always
+    var wakeWordDevices: WakeWordDevices = .glassesOnly
     /// Calls and texts through the user's Shortcuts "Balaur Call" / "Balaur Text" – no iOS pop-up, no Send tap
     var callsViaShortcuts: Bool = false
     /// A single tap on the glasses (the tap that pauses music) stops an answer
@@ -107,7 +109,7 @@ struct ClaudeConfig: Codable, Equatable {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
         case speechPauseThreshold, pauseDefaultUpdated, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
-        case glassesGestures, stopByVoice, stopByGlassesTap, clearVoice, callsViaShortcuts
+        case glassesGestures, stopByVoice, stopByGlassesTap, clearVoice, callsViaShortcuts, wakeWordDevices
         case doubleTapAction, captureButtonAction, translationLanguage, showPhotoDiagnostics, whisperReplies, soundCues, fastReadAloud
     }
 
@@ -208,6 +210,7 @@ extension ClaudeConfig {
         stopByVoice = try c.decodeIfPresent(Bool.self, forKey: .stopByVoice) ?? defaults.stopByVoice
         clearVoice = try c.decodeIfPresent(Bool.self, forKey: .clearVoice) ?? defaults.clearVoice
         callsViaShortcuts = try c.decodeIfPresent(Bool.self, forKey: .callsViaShortcuts) ?? defaults.callsViaShortcuts
+        wakeWordDevices = (try? c.decodeIfPresent(WakeWordDevices.self, forKey: .wakeWordDevices)) ?? defaults.wakeWordDevices
         stopByGlassesTap = try c.decodeIfPresent(Bool.self, forKey: .stopByGlassesTap) ?? defaults.stopByGlassesTap
         // An unknown action (from a newer build) falls back instead of wiping all settings
         doubleTapAction = (try? c.decodeIfPresent(GestureAction.self, forKey: .doubleTapAction)) ?? defaults.doubleTapAction
@@ -217,5 +220,25 @@ extension ClaudeConfig {
         whisperReplies = try c.decodeIfPresent(Bool.self, forKey: .whisperReplies) ?? defaults.whisperReplies
         soundCues = try c.decodeIfPresent(Bool.self, forKey: .soundCues) ?? defaults.soundCues
         fastReadAloud = try c.decodeIfPresent(Bool.self, forKey: .fastReadAloud) ?? defaults.fastReadAloud
+    }
+}
+
+/// Which microphones "Hey Balaur" listens through
+enum WakeWordDevices: String, Codable, CaseIterable, Identifiable {
+    /// Only while the Ray-Ban Meta are on – AirPods and music are left alone otherwise
+    case glassesOnly
+    /// The glasses or any Bluetooth headset (AirPods, earbuds, car, …)
+    case anyHeadset
+    /// Always – with no headset, the iPhone's own microphone
+    case always
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .glassesOnly: return "Only with the glasses"
+        case .anyHeadset: return "Glasses or any Bluetooth headset"
+        case .always: return "Always (also the iPhone mic)"
+        }
     }
 }

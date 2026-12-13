@@ -406,6 +406,14 @@ struct SettingsView: View {
             }
             Toggle("Wake word \"Hey Balaur\"", isOn: $viewModel.config.wakeWordEnabled)
             if viewModel.config.wakeWordEnabled {
+                Picker("Listen through", selection: $viewModel.config.wakeWordDevices) {
+                    ForEach(WakeWordDevices.allCases) { Text($0.label).tag($0) }
+                }
+                if viewModel.config.wakeWordDevices != .glassesOnly {
+                    Text("While Balaur listens, AirPods and other headsets switch to their call mode: music sounds flat or pauses. Pause the wake word when you want music.")
+                        .font(.caption)
+                        .foregroundStyle(Color.hudMuted)
+                }
                 wakeWordPauseRow
             }
             Toggle("Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
@@ -447,7 +455,7 @@ struct SettingsView: View {
             HUDLabel("Language & Voice")
         } footer: {
             Text((viewModel.config.wakeWordEnabled
-                  ? "With the wake word the app listens hands-free – like Meta AI, even with the iPhone locked in your pocket (the orange microphone dot then appears at the top right). Say \"Hey Balaur\" – or name a head: \"Hey Atlas\", \"Hey Sage\", \"Hey Bella\" – and then your question. Recognition runs only on the iPhone. The wake word listens only while you wear the glasses: with the glasses in their case it switches off, so your AirPods, music and podcasts are left alone – tap the microphone in the app instead. When dictation, a call or another app needs the microphone, the app lets go and comes back by itself. Need the microphone for longer? Pause the wake word here, by tapping the status at the top, or with the Shortcuts action \"Pause Wake Word\". \"Release mic when app is in background\" frees the microphone whenever you leave the app – the wake word then only works while the app is open. "
+                  ? "With the wake word the app listens hands-free – like Meta AI, even with the iPhone locked in your pocket (the orange microphone dot then appears at the top right). Say \"Hey Balaur\" – or name a head: \"Hey Atlas\", \"Hey Sage\", \"Hey Bella\" – and then your question. Recognition runs only on the iPhone. By default the wake word listens only while you wear the glasses: with the glasses in their case it switches off, so your AirPods, music and podcasts are left alone – tap the microphone in the app instead. \"Listen through\" lets it listen through any Bluetooth headset, or always (the iPhone's own microphone when no headset is connected). When dictation, a call or another app needs the microphone, the app lets go and comes back by itself. Need the microphone for longer? Pause the wake word here, by tapping the status at the top, or with the Shortcuts action \"Pause Wake Word\". \"Release mic when app is in background\" frees the microphone whenever you leave the app – the wake word then only works while the app is open. "
                   : "")
                  + "\"Clear voice on the glasses\" plays answers over the glasses' music connection: no crackle, but the glasses' microphone is off while an answer plays – stop an answer with a tap on the glasses. The trade-off is speed: every answer starts about half a second later while the glasses switch over, and stays on the call connection while the glasses camera or gestures are in use. "
                  + (viewModel.config.connectionMode == .channel

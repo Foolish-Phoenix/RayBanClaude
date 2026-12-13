@@ -83,6 +83,9 @@ final class SessionViewModel: ObservableObject {
     /// Glasses on (connected, hinges not folded). Without them the wake word is off, so the app never takes
     /// the audio from AirPods, music or podcasts; the mic button still works.
     @Published private(set) var glassesPresent = false
+    /// Something the wake word may listen through right now: the glasses – or, by the setting, any Bluetooth
+    /// headset or the iPhone itself
+    @Published private(set) var listenerPresent = false
 
     /// Another app, a call or iOS has the microphone – the wake word waits and takes it back once it is free
     @Published private(set) var micYielded = false
@@ -248,6 +251,7 @@ final class SessionViewModel: ObservableObject {
         updateWakeWordGate()
         phoneActions.memory = config.memoryEnabled ? memory : nil
         phoneActions.useShortcuts = config.callsViaShortcuts
+        refreshGlassesPresence() // the wake-word device setting may have changed
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.gesturesEnabled = config.glassesGestures
@@ -406,8 +410,8 @@ final class SessionViewModel: ObservableObject {
     private func setupBridgeCallbacks() {
         bridge.onConnected = { [weak self] in
             guard let self else { return }
-            // Only with the glasses on: otherwise activating the session would pause the user's music
-            if self.glassesPresent { try? AudioSessionManager.shared.configureForVoiceChat() }
+            // Only with something to listen through: otherwise activating the session would pause the user's music
+            if self.listenerPresent { try? AudioSessionManager.shared.configureForVoiceChat() }
             self.syncMemory() // Claude on the PC gets the memory list with the first message
             if !self.activeSource.isRunning { self.startActiveFrameSource() }
             self.goIdle()
@@ -551,16 +555,23 @@ final class SessionViewModel: ObservableObject {
     /// Should the app listen for "Hey Balaur" right now? Not while paused, while another app has the
     /// microphone, or in the background when "Release mic when app is in background" is on.
     var wakeWordActive: Bool {
-        config.wakeWordEnabled && glassesPresent && !lowBatteryMode && !wakeWordPause.isPaused && !micYielded
+        config.wakeWordEnabled && listenerPresent && !lowBatteryMode && !wakeWordPause.isPaused && !micYielded
             && !(isInBackground && !config.listenWhenLocked)
     }
 
     /// Glasses connected over Bluetooth and not folded up (in the case the hinges report closed).
     private func refreshGlassesPresence() {
         let present = AudioSessionManager.shared.isGlassesAvailable && rayBanManager.hingesOpen != false
-        guard present != glassesPresent else { return }
+        let listener: Bool
+        switch config.wakeWordDevices {
+        case .glassesOnly: listener = present
+        case .anyHeadset: listener = present || AudioSessionManager.shared.isHeadsetAvailable
+        case .always: listener = true
+        }
+        guard present != glassesPresent || listener != listenerPresent else { return }
         glassesPresent = present
-        print("[Audio] Glasses \(present ? "on – wake word on" : "away – wake word off, audio left alone")")
+        listenerPresent = listener
+        print("[Audio] Glasses \(present ? "on" : "away"), wake word \(listener ? "can listen" : "off – audio left alone")")
         if state == .idle || state == .standby { goIdle() }
     }
 
@@ -577,7 +588,7 @@ final class SessionViewModel: ObservableObject {
         } else {
             // Without the wake word nobody needs the microphone. Paused, lent to another app or released for
             // the background: also let go of the audio session so dictation and other apps can record.
-            let freeForOthers = !glassesPresent || lowBatteryMode
+            let freeForOthers = !listenerPresent || lowBatteryMode
                 || (config.wakeWordEnabled && (wakeWordPause.isPaused || micYielded || isInBackground))
             speechManager.releaseMicrophone(deactivateSession: freeForOthers)
         }
