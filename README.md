@@ -198,6 +198,7 @@ bar (*Auto* lets Claude pick; or pin Atlas, Sage or Bella).
 | "Pin this" … later "compare now" | Pin & Compare: Claude says what changed between the pinned photo and a fresh one |
 | "Send this to the server" | Saves the photo in the server's photos folder (`PHOTOS_DIR`, default `~/Balaur Photos`) |
 | "Note: buy 3/4 inch screws" · "What notes do I have?" | Voice notes as text files on the server (`NOTES_DIR`, default `~/notes`); the Memory tab lists them with *Read it to me* and *Add to it* |
+| "Hey Balaur, new code project" · "Open the tip calc project" | Code mode: Claude builds small programs on the server (`~/Balaur Projects`, with a `SUMMARY.md` it keeps up to date) and copies them to the iPhone; the Code tab shows the files and runs web pages and Python – see [docs/CODE-MODE.md](docs/CODE-MODE.md) |
 | "Watch the pot and tell me when it boils" | A photo every 10 s for up to 10 minutes; Balaur only speaks when it happens |
 | "Be my translator for Spanish" | Live translator: each sentence is translated into the other language, spoken by the iPhone voice |
 | "Walk me through this recipe" · "Shop with me" | One step or list item at a time on a card (Back / Repeat / Next) |
