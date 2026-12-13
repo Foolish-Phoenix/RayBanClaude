@@ -198,3 +198,13 @@ export const MAIN_SESSION_TOPIC = /\b(?:bak(?:e|es|ed|ing)|bread|dough|sourdough
 // Matches: "[Briefing data: …]", "Council: should I buy it?"; rejects: "[Whispered] what time is it", "Tell me a joke".
 // https://regex101.com/?flavor=javascript&regex=%5E%5Cs%2A%28%3F%3A%5C%5B%28%3F%3ABriefing%20data%7CWatch%7CMeeting%20recording%7CCompare%29%7Ccouncil%5Cb%29&flags=iu&testString=%5BBriefing%20data%3A%20%E2%80%A6%5D%0ACouncil%3A%20should%20I%20buy%20it%3F%0A%5BWhispered%5D%20what%20time%20is%20it%0ATell%20me%20a%20joke
 export const MAIN_SESSION_MESSAGE = /^\s*(?:\[(?:Briefing data|Watch|Meeting recording|Compare)|council\b)/iu
+
+// A code project name: letters, digits, space, _ and -, 1–40 characters, no leading space or dot.
+// Matches: "Tip Calc", "Spiel_2-b"; rejects: ".hidden", "../etc", " lead".
+// https://regex101.com/?flavor=javascript&regex=%5E%5B%5Cp%7BL%7D%5Cp%7BN%7D_-%5D%5B%5Cp%7BL%7D%5Cp%7BN%7D%20_-%5D%7B0%2C39%7D%24&flags=u&testString=Tip%20Calc
+export const PROJECT_NAME = /^[\p{L}\p{N}_-][\p{L}\p{N} _-]{0,39}$/u
+
+// Folder or file names left out of the copy sent to the phone: build junk and dotfiles (except the project's .balaur.json).
+// Matches: ".git", "node_modules", "__pycache__", ".venv", ".env"; rejects: ".balaur.json", "index.html", "app.js".
+// https://regex101.com/?flavor=javascript&regex=%5E%28%3F%3Anode_modules%7C__pycache__%7C%5C.%28%3F!balaur%5C.json%24%29.%2A%29%24&flags=&testString=node_modules
+export const SKIPPED_CODE_ENTRY = /^(?:node_modules|__pycache__|\.(?!balaur\.json$).*)$/

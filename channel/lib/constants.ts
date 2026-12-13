@@ -198,3 +198,15 @@ export const WORKER_SECRET_FILE_NAME = 'worker-secret'
 export const WORKER_SECRET_HEADER = 'x-worker-secret'
 /** Expert mode in which the quick session may answer */
 export const QUICK_MODE = 'General'
+
+// ── Code mode (lib/code-projects.ts) ──
+export const MAX_PROJECT_NAME_CHARS = 40
+export const MAX_CODE_FILE_MB = 2
+export const MAX_CODE_FILE_BYTES = MAX_CODE_FILE_MB * BYTES_PER_MB
+export const MAX_CODE_FILES = 500
+export const MAX_CODE_PROJECT_MB = 25
+export const MAX_CODE_PROJECT_BYTES = MAX_CODE_PROJECT_MB * BYTES_PER_MB
+export const MAX_SUMMARY_CHARS = 8000
+export const PROJECT_META_FILE = '.balaur.json'
+export const PROJECT_SUMMARY_FILE = 'SUMMARY.md'
+export const PROJECT_SUMMARY_LINE_CHARS = 120
