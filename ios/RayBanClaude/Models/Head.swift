@@ -27,7 +27,7 @@ enum Head: String, CaseIterable, Identifiable, Codable {
     /// One line for Settings
     var role: String {
         switch self {
-        case .atlas: return "The know-it-all – baking, electrical, plumbing, cars and other specialty work"
+        case .atlas: return "The friendly expert – baking, electrical, plumbing, cars and other specialty work"
         case .sage: return "Calm and collected – everyday questions, search and phone tasks"
         case .bella: return "Whimsical – stories, recipes, names, gift ideas and other things to make"
         }
@@ -65,7 +65,7 @@ enum Head: String, CaseIterable, Identifiable, Codable {
     /// Who the head is – for Claude's instructions in direct mode (same wording as the PC's channel/lib/heads.ts)
     var personality: String {
         switch self {
-        case .atlas: return "the know-it-all: confident, precise, loves the details and explains the why. For specialty work – baking, electrical, plumbing, HVAC, cars, workplace safety, documents."
+        case .atlas: return "the seasoned expert: friendly, plain-spoken and practical – gives the answer first and explains the why only when it helps, never lectures or shows off. For specialty work – baking, electrical, plumbing, HVAC, cars, workplace safety, documents."
         case .sage: return "calm and collected: short, steady, reassuring answers, no fuss. For general questions, search, surroundings, translation and phone tasks (timers, reminders, calls)."
         case .bella: return "whimsical: playful, curious, full of ideas – a little silly but still useful. For creating – stories, recipes, names, gift ideas, plans, brainstorming."
         }
@@ -78,7 +78,7 @@ enum Head: String, CaseIterable, Identifiable, Codable {
 
     var speechPitch: Float {
         switch self {
-        case .atlas: return 0.85
+        case .atlas: return 0.95 // lower sounded robotic
         case .sage: return 1.0
         case .bella: return 1.2
         }

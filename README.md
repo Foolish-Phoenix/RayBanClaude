@@ -73,7 +73,7 @@ answers in its voice; the transcript shows the head's name and color.
 
 | Head | Personality | Good for | Wake word | Kokoro voice |
 |---|---|---|---|---|
-| **Atlas** 🟡 | The know-it-all: confident, precise, explains the why | Baking, electrical, plumbing, HVAC, cars, documents | "Hey Atlas" | `bm_george` |
+| **Atlas** 🟡 | The friendly expert: practical, answer first, the why only when it helps | Baking, electrical, plumbing, HVAC, cars, documents | "Hey Atlas" | `am_michael` |
 | **Sage** 🔵 | Calm and collected: short, steady answers | Everyday questions, search, translation, timers and calls | "Hey Sage" | `af_heart` |
 | **Bella** 🟣 | Whimsical: playful and full of ideas | Stories, recipes, names, gift ideas, brainstorming | "Hey Bella" | `af_bella` |
 

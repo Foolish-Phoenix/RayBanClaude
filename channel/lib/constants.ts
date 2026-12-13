@@ -101,8 +101,8 @@ export const FILLER_PHRASES = ['One sec.', 'Looking.', 'Let me see.'] as const
 export const OPENAI_TTS_FORMAT = 'mp3' // the app plays MP3 directly
 
 // ── Balaur's heads: default Kokoro voice and speed per head ─────────────────────
-export const HEAD_ATLAS_DEFAULT_VOICE = 'bm_george' // British male, authoritative
-export const HEAD_ATLAS_DEFAULT_SPEED = 1
+export const HEAD_ATLAS_DEFAULT_VOICE = 'am_michael' // warm American male (bm_george sounded grating)
+export const HEAD_ATLAS_DEFAULT_SPEED = 0.95
 export const HEAD_SAGE_DEFAULT_VOICE = 'af_heart'   // warm, even
 export const HEAD_SAGE_DEFAULT_SPEED = 0.95
 export const HEAD_BELLA_DEFAULT_VOICE = 'af_bella'  // bright, expressive

@@ -389,7 +389,7 @@ describe('Message flow app ↔ Claude', () => {
       expect(saved.status).toBe(HTTP_OK)
       const status = (await (await authed('/api/status')).json()) as { heads: Record<string, { voice: string; speed: number }> } // shape of /api/status
       expect(status.heads.bella).toEqual({ voice: 'af_bella', speed: 1.2 })
-      expect(status.heads.atlas).toEqual({ voice: 'bm_george', speed: 1 })
+      expect(status.heads.atlas).toEqual({ voice: 'am_michael', speed: 0.95 })
       const env = await Bun.file(join(home, '.claude', 'channels', 'raybanclaude', '.env')).text()
       expect(env).toContain('HEAD_BELLA_VOICE=af_bella')
       expect(env).toContain('HEAD_BELLA_SPEED=1.2')

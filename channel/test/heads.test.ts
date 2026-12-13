@@ -15,7 +15,7 @@ describe('heads', () => {
 
   test('default voices per head', () => {
     expect(headVoices({})).toEqual({
-      atlas: { voice: 'bm_george', speed: 1 },
+      atlas: { voice: 'am_michael', speed: 0.95 },
       sage: { voice: 'af_heart', speed: 0.95 },
       bella: { voice: 'af_bella', speed: 1.05 },
     })
@@ -31,7 +31,7 @@ describe('heads', () => {
     })
     expect(voices.bella).toEqual({ voice: 'af_bella+af_sky', speed: 1.3 })
     expect(voices.sage).toEqual({ voice: 'af_heart', speed: 0.95 })
-    expect(voices.atlas).toEqual({ voice: 'bm_george', speed: 1 })
+    expect(voices.atlas).toEqual({ voice: 'am_michael', speed: 0.95 })
   })
 
   test('the instructions describe all three heads and the requested-head rule', () => {

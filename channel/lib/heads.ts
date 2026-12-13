@@ -25,7 +25,7 @@ export interface Head {
 export const HEADS: Readonly<Record<HeadId, Head>> = {
   atlas: {
     name: 'Atlas',
-    personality: 'the know-it-all: confident, precise, loves the details and explains the why. For specialty work – baking, electrical, plumbing, HVAC, cars, workplace safety, documents.',
+    personality: 'the seasoned expert: friendly, plain-spoken and practical – gives the answer first and explains the why only when it helps, never lectures or shows off. For specialty work – baking, electrical, plumbing, HVAC, cars, workplace safety, documents.',
   },
   sage: {
     name: 'Sage',
