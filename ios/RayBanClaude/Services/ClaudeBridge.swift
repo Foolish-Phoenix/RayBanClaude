@@ -69,6 +69,11 @@ final class ClaudeBridge: NSObject, ObservableObject {
     /// Start of the server's answer to a message type it does not know
     private static let unknownTypePrefix = "Unknown message type"
 
+    /// Code mode: one project changed on the server (`code_sync`)
+    var onCodeSync: ((CodeStore.CodeManifest) -> Void)?
+    /// Code mode: every project on the server (answer to `requestCodeProjects`)
+    var onCodeProjects: (([CodeStore.CodeManifest]) -> Void)?
+
     /// Notes on the server (answer to `requestNotes`)
     var onNotes: (([NoteInfo]) -> Void)?
     /// "Send this to the server": the photo was saved (or not)
@@ -320,6 +325,10 @@ final class ClaudeBridge: NSObject, ObservableObject {
             ))
         case "notes":
             onNotes?((json["notes"] as? [[String: Any]] ?? []).compactMap(NoteInfo.init(json:)))
+        case "code_sync":
+            if let manifest = Self.decode(CodeStore.CodeManifest.self, json["manifest"]) { onCodeSync?(manifest) }
+        case "code_projects":
+            if let list = Self.decode([CodeStore.CodeManifest].self, json["projects"]) { onCodeProjects?(list) }
         case "photo_saved":
             onPhotoSaved?(json["ok"] as? Bool ?? false, json["message"] as? String ?? "")
         case "audio":
@@ -510,6 +519,28 @@ final class ClaudeBridge: NSObject, ObservableObject {
     func requestNotes() async throws {
         guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
         try await sendJSON(["type": "notes_list"])
+    }
+
+    /// Ask the server for every code project; the answer arrives as `onCodeProjects`
+    func requestCodeProjects() async throws {
+        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
+        try await sendJSON(["type": "code_list"])
+    }
+
+    /// One file of a code project (phone copy), with the token
+    func downloadCodeFile(project: String, path: String) async throws -> Data {
+        guard let url = activeConfig.codeFileURL(project: project, path: path) else { throw BridgeError.notConfigured }
+        let (data, response) = try await URLSession.shared.data(for: authorizedRequest(url))
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw BridgeError.http(status) }
+        return data
+    }
+
+    /// A JSON fragment from `JSONSerialization` decoded into a Codable type
+    private static func decode<T: Decodable>(_ type: T.Type, _ value: Any?) -> T? {
+        guard let value, JSONSerialization.isValidJSONObject(value),
+              let data = try? JSONSerialization.data(withJSONObject: value) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
     }
 
     /// Report the result of a phone action back to Claude

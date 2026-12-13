@@ -71,6 +71,8 @@ final class SessionViewModel: ObservableObject {
     let rayBanManager = RayBanManager()
     /// Every photo the glasses take (Gallery in the top bar)
     let gallery = GalleryStore()
+    /// Code mode: the phone copy of the server's code projects
+    let code = CodeStore()
     /// Notes said while Claude couldn't be reached
     let offlineNotes = OfflineNotes()
     let phoneActions = PhoneActionHandler()
@@ -413,6 +415,7 @@ final class SessionViewModel: ObservableObject {
             // Only with something to listen through: otherwise activating the session would pause the user's music
             if self.listenerPresent { try? AudioSessionManager.shared.configureForVoiceChat() }
             self.syncMemory() // Claude on the PC gets the memory list with the first message
+            Task { try? await self.bridge.requestCodeProjects() } // catch up on code projects changed while away
             if !self.activeSource.isRunning { self.startActiveFrameSource() }
             self.goIdle()
         }
@@ -422,6 +425,14 @@ final class SessionViewModel: ObservableObject {
             self?.notesLoading = false
         }
         bridge.onPhotoSaved = { [weak self] ok, message in self?.photoSaved(ok: ok, message: message) }
+        bridge.onCodeSync = { [weak self] manifest in
+            guard let self else { return }
+            Task { await self.code.apply(manifest, download: { [bridge = self.bridge] project, path in try await bridge.downloadCodeFile(project: project, path: path) }) }
+        }
+        bridge.onCodeProjects = { [weak self] manifests in
+            guard let self else { return }
+            Task { await self.code.applyAll(manifests, download: { [bridge = self.bridge] project, path in try await bridge.downloadCodeFile(project: project, path: path) }) }
+        }
         bridge.onFillers = { [weak self] clips in self?.fillerClips = clips }
         bridge.onReply = { [weak self] reply in self?.handleReply(reply) }
         bridge.onAudioPart = { [weak self] id, text, audio in

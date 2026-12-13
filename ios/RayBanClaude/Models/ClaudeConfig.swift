@@ -143,6 +143,17 @@ struct ClaudeConfig: Codable, Equatable {
         return url(scheme: "http", path: path)
     }
 
+    /// A file of a code project: /code/<project>/<path>, each segment percent-encoded ("hero 1.png" → "hero%201.png")
+    func codeFileURL(project: String, path: String) -> URL? {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#;")
+        let segments = ([project] + path.split(separator: "/").map(String.init))
+            .compactMap { $0.addingPercentEncoding(withAllowedCharacters: allowed) }
+        guard var comps = url(scheme: "http", path: "").flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else { return nil }
+        comps.percentEncodedPath = "/code/" + segments.joined(separator: "/")
+        return comps.url
+    }
+
     /// The same settings, but with a different PC address (Wi-Fi or Tailscale)
     func using(host: String) -> ClaudeConfig {
         guard !host.isEmpty else { return self }
