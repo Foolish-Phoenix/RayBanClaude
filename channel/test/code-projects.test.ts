@@ -6,7 +6,7 @@ import { describe, expect, test } from 'bun:test'
 import { createHash } from 'crypto'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { join, resolve } from 'path'
 import {
   allManifests, buildManifest, cleanProjectName, codeRoot, createProject, findProject, listProjects, resolveProjectFile, touchProject,
 } from '../lib/code-projects.ts'
@@ -38,7 +38,7 @@ describe('project names', () => {
 
   test('the root defaults to ~/Balaur Projects and follows CODE_DIR', () => {
     expect(codeRoot({})).toEndWith('Balaur Projects')
-    expect(codeRoot({ CODE_DIR: '/srv/code' })).toBe('/srv/code')
+    expect(codeRoot({ CODE_DIR: '/srv/code' })).toBe(resolve('/srv/code')) // Windows: D:\srv\code
   })
 })
 
