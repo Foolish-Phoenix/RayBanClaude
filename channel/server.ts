@@ -51,7 +51,7 @@ import {
   cleanHead, cleanHeadUpdates, DEFAULT_HEAD, HEAD_IDS, headProfiles, headSampleLine, headsInstructions, headVoices, requestedHeadLine,
 } from './lib/heads.ts'
 import { listNotes, NOTE_TOOLS, noteToolHandlers, notesRoot } from './lib/notes.ts'
-import { buildManifest, CODE_PROJECT_TOOL, codeRoot, codeToolHandler, findProject, listProjects, resolveProjectFile, type Manifest } from './lib/code-projects.ts'
+import { allManifests, CODE_PROJECT_TOOL, codeRoot, codeToolHandler, findProject, listProjects, resolveProjectFile, type Manifest } from './lib/code-projects.ts'
 import { HA_TOOLS, haConfig, haToolHandlers } from './lib/homeassistant.ts'
 import { cleanActions, cleanCaption, cleanGuide, cleanReplyFlags, REPLY_EXTRA_PROPERTIES } from './lib/reply-extras.ts'
 import type { Guide, ReplyAction, ReplyFlags } from './lib/reply-extras.ts'
@@ -1329,7 +1329,7 @@ const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
   save_photo: wsSavePhoto,
   notes_list: ws => ws.send(JSON.stringify({ type: 'notes', notes: listNotes(NOTES_ROOT) } satisfies WireOut)),
   code_list: ws => ws.send(JSON.stringify({
-    type: 'code_projects', projects: listProjects(CODE_ROOT).map(p => buildManifest(CODE_ROOT, p.name)),
+    type: 'code_projects', projects: allManifests(CODE_ROOT),
   } satisfies WireOut)),
   ping: (_ws, m) => setRecording(m.recording),
 }

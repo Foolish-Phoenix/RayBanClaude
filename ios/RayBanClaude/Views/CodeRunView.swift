@@ -75,6 +75,7 @@ struct CodeWebView: UIViewRepresentable {
                                    forURLScheme: CodeRunner.scheme)
         let view = WKWebView(frame: .zero, configuration: config)
         view.uiDelegate = context.coordinator
+        view.navigationDelegate = context.coordinator
         view.isOpaque = false
         view.backgroundColor = .clear
         if let start { view.load(URLRequest(url: start)) }
@@ -83,7 +84,15 @@ struct CodeWebView: UIViewRepresentable {
 
     func updateUIView(_ view: WKWebView, context: Context) {}
 
-    final class Coordinator: NSObject, WKUIDelegate {
+    final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate {
+        /// The page may load anything into frames and fetch the internet, but the screen itself never leaves the project
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            let mainFrame = action.targetFrame?.isMainFrame ?? true
+            let local = action.request.url?.scheme == CodeRunner.scheme && action.request.url?.host == CodeRunner.host
+            decisionHandler(!mainFrame || local ? .allow : .cancel)
+        }
+
         func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                      initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
             present(on: webView, title: message, field: false) { _ in completionHandler() }

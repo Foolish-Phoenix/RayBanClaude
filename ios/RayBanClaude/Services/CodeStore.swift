@@ -129,13 +129,35 @@ final class CodeStore: ObservableObject {
 
     // MARK: Applying manifests
 
-    /// One project changed on the server (`code_sync`)
-    func apply(_ manifest: CodeManifest, download: Downloader) async {
+    /// Syncs per project, chained: a newer manifest waits until the one before it is done (no two at once)
+    private var chains: [String: Task<Void, Never>] = [:]
+    private var pending: [String: Int] = [:]
+
+    /// One project changed on the server (`code_sync`). Manifests for the same project are applied one after
+    /// another, in the order they arrived, so the last one the server sent always wins (files, summary and badge).
+    func apply(_ manifest: CodeManifest, download: @escaping Downloader) async {
         guard Self.isSafe(name: manifest.project) else { return }
         let name = manifest.project
-        let folder = Self.root.appendingPathComponent(name, isDirectory: true)
+        let previous = chains[name]
+        pending[name, default: 0] += 1
         syncing.insert(name)
-        defer { syncing.remove(name) }
+        let task = Task { @MainActor in
+            await previous?.value
+            await self.run(manifest, download: download)
+            self.pending[name, default: 1] -= 1
+            if self.pending[name] == 0 {
+                self.pending[name] = nil
+                self.chains[name] = nil
+                self.syncing.remove(name)
+            }
+        }
+        chains[name] = task
+        await task.value
+    }
+
+    private func run(_ manifest: CodeManifest, download: Downloader) async {
+        let name = manifest.project
+        let folder = Self.root.appendingPathComponent(name, isDirectory: true)
         let plan = Self.plan(manifest: manifest, local: localHashes(in: folder))
         plan.deletions.filter(Self.isSafe(path:)).forEach { try? fileManager.removeItem(at: folder.appendingPathComponent($0)) }
         var failed = false
@@ -160,7 +182,7 @@ final class CodeStore: ObservableObject {
     }
 
     /// Everything the server has (`code_projects`, after connecting)
-    func applyAll(_ manifests: [CodeManifest], download: Downloader) async {
+    func applyAll(_ manifests: [CodeManifest], download: @escaping Downloader) async {
         for manifest in manifests { await apply(manifest, download: download) }
         let gone = Self.missing(local: Array(index.keys), listed: manifests.map(\.project))
         gone.forEach { index[$0]?.state = .notOnServer }

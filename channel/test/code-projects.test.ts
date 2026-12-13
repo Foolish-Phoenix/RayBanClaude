@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
-  buildManifest, cleanProjectName, codeRoot, createProject, findProject, listProjects, resolveProjectFile, touchProject,
+  allManifests, buildManifest, cleanProjectName, codeRoot, createProject, findProject, listProjects, resolveProjectFile, touchProject,
 } from '../lib/code-projects.ts'
 
 const freshRoot = (): string => mkdtempSync(join(tmpdir(), 'code-'))
@@ -127,6 +127,33 @@ describe('manifest', () => {
     const m = buildManifest(root, 'Game')
     expect(m.files.map(f => f.path)).not.toContain('big.bin')
     expect(m.files.map(f => f.path)).toContain('index.html')
+  })
+
+  test('a Python virtual environment and Rust target folder are skipped, and cannot be downloaded', () => {
+    const { root, dir } = sample()
+    put(dir, 'venv/pyvenv.cfg', 'home = /usr/bin')
+    Array.from({ length: 600 }, (_, i) => put(dir, `venv/lib/f${i}.py`, 'x'))
+    put(dir, 'target/debug/app', 'bin')
+    put(dir, 'env/settings.txt', 'kept: no pyvenv.cfg here')
+    const m = buildManifest(root, 'Game')
+    expect(m.tooBig).toBe(false)
+    const paths = m.files.map(f => f.path)
+    expect(paths.some(p => p.startsWith('venv/'))).toBe(false)
+    expect(paths.some(p => p.startsWith('target/'))).toBe(false)
+    expect(paths).toContain('env/settings.txt')
+    expect(resolveProjectFile(root, 'Game', 'venv/lib/f1.py')).toBeNull()
+    expect(resolveProjectFile(root, 'Game', 'target/debug/app')).toBeNull()
+  })
+
+  test('listing every manifest skips a project that fails instead of failing them all', () => {
+    const root = freshRoot()
+    createProject(root, 'Good', NOW)
+    createProject(root, 'Bad', NOW)
+    const build = (r: string, name: string) => {
+      if (name === 'Bad') throw new Error('EACCES')
+      return buildManifest(r, name)
+    }
+    expect(allManifests(root, build).map(m => m.project)).toEqual(['Good'])
   })
 
   test('more than 500 files marks the project too big', () => {

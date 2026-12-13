@@ -33,6 +33,8 @@ describe('choosing the session', () => {
     expect(chooseTarget({ ...plain, text: '[Code] New project: Dice' }, true)).toBe('main')
     expect(chooseTarget({ ...plain, text: 'open my tip calc project' }, true)).toBe('main')
     expect(chooseTarget(plain, true)).toBe('quick')
+    expect(chooseTarget({ ...plain, text: "What's a good app for budgeting?" }, true)).toBe('quick')
+    expect(chooseTarget({ ...plain, text: 'What is on the TV program tonight?' }, true)).toBe('quick')
   })
 })
 

@@ -20,6 +20,7 @@ import { MULTI_SPACE, PROJECT_NAME, SKIPPED_CODE_ENTRY } from './patterns.ts'
 const PATH_JOIN = '/'
 const JSON_INDENT = 2
 const HEADING_MARK = '#'
+const VENV_MARKER = 'pyvenv.cfg'
 
 export const DEFAULT_CODE_DIR = join(homedir(), 'Balaur Projects')
 
@@ -156,15 +157,25 @@ export function listProjects(root: string): readonly ProjectInfo[] {
 
 interface Found { readonly rel: string; readonly abs: string; readonly size: number }
 
-/** Every regular file of a project (relative paths with /), without skipped entries and symlinks */
-function walk(dir: string, prefix: string): readonly Found[] {
+/** A Python virtual environment (any folder name): it holds a pyvenv.cfg */
+const isVirtualEnv = (dir: string): boolean => existsSync(join(dir, VENV_MARKER))
+
+/**
+ * Every regular file of a project (relative paths with /), without skipped entries, virtual environments and symlinks.
+ * Stops early once more than MAX_CODE_FILES files were seen (budget.seen) – the project is too big for the phone anyway.
+ */
+function walk(dir: string, prefix: string, budget: { seen: number }): readonly Found[] {
+  if (budget.seen > MAX_CODE_FILES || isVirtualEnv(dir)) return []
   return readdirSync(dir, { withFileTypes: true })
     .filter((d: Dirent) => !SKIPPED_CODE_ENTRY.test(d.name) && !d.isSymbolicLink())
     .flatMap((d: Dirent): readonly Found[] => {
+      if (budget.seen > MAX_CODE_FILES) return []
       const abs = join(dir, d.name)
       const rel = prefix ? `${prefix}${PATH_JOIN}${d.name}` : d.name
-      if (d.isDirectory()) return walk(abs, rel)
-      return d.isFile() ? [{ rel, abs, size: lstatSync(abs).size }] : []
+      if (d.isDirectory()) return walk(abs, rel, budget)
+      if (!d.isFile()) return []
+      budget.seen += 1
+      return [{ rel, abs, size: lstatSync(abs).size }]
     })
 }
 
@@ -175,9 +186,10 @@ export function buildManifest(root: string, name: string): Manifest {
   const meta = readMeta(root, name)
   const base = { project: name, phoneCopy: meta.phoneCopy, summary: readSummary(root, name), updated: meta.updated }
   if (!meta.phoneCopy) return { ...base, tooBig: false, files: [] }
-  const found = walk(join(root, name), '').filter(f => f.size <= MAX_CODE_FILE_BYTES)
+  const budget = { seen: 0 }
+  const found = walk(join(root, name), '', budget).filter(f => f.size <= MAX_CODE_FILE_BYTES)
   const total = found.reduce((sum, f) => sum + f.size, 0)
-  if (found.length > MAX_CODE_FILES || total > MAX_CODE_PROJECT_BYTES) return { ...base, tooBig: true, files: [] }
+  if (budget.seen > MAX_CODE_FILES || total > MAX_CODE_PROJECT_BYTES) return { ...base, tooBig: true, files: [] }
   return { ...base, tooBig: false, files: found.map(f => ({ path: f.rel, size: f.size, sha256: hashFile(f.abs) })) }
 }
 
@@ -188,6 +200,8 @@ export function resolveProjectFile(root: string, name: string, relPath: string):
   try {
     const projectDir = realpathSync(join(root, name))
     const candidate = join(projectDir, ...segments)
+    const folders = segments.slice(0, -1).map((_, i) => join(projectDir, ...segments.slice(0, i + 1)))
+    if (folders.some(isVirtualEnv)) return null
     const real = realpathSync(candidate)
     if (real !== candidate || !real.startsWith(projectDir + sep)) return null
     const st = lstatSync(real)
@@ -195,6 +209,17 @@ export function resolveProjectFile(root: string, name: string, relPath: string):
   } catch {
     return null
   }
+}
+
+/** Every project's manifest for the app; a project that cannot be read is logged by the caller's builder and left out */
+export function allManifests(root: string, build: (root: string, name: string) => Manifest = buildManifest): readonly Manifest[] {
+  return listProjects(root).flatMap(p => {
+    try {
+      return [build(root, p.name)]
+    } catch {
+      return []
+    }
+  })
 }
 
 // ── The code_project tool ───────────────────────────────────────────────────────
