@@ -5,12 +5,22 @@ import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from '../lib/in
 const allText = () => `${FEATURE_INSTRUCTIONS.join('\n')}\n${handbookMarkdown()}`
 
 describe('feature instructions', () => {
+  test('code mode: handbook section with sync, summary and the Bella/Atlas split', () => {
+    const book = handbookMarkdown()
+    expect(book).toContain('CODE MODE')
+    expect(book).toContain('code_project sync')
+    expect(book).toContain('SUMMARY.md')
+    expect(book).toContain('Bella')
+    expect(book).toContain('Atlas')
+    expect(FEATURE_INSTRUCTIONS.join('\n')).toContain('code projects')
+  })
+
   test('"what can you do?" is answered with an overview, app-only features included', () => {
     const text = allText()
     expect(text).toContain('WHAT BALAUR CAN DO')
     expect(text).toContain('Without the PC the app itself answers')
     expect(text).toContain('AirPods')
-    expect(text).toContain('four tabs')
+    expect(text).toContain('five tabs')
   })
 
   test('council mode only on request, and in a fixed order of heads', () => {

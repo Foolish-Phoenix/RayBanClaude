@@ -13,7 +13,7 @@ export const HANDBOOK_FILE = join(STATE_DIR, 'handbook.md')
 const HANDBOOK_TOPICS = [
   'price and product checks', 'cut lists and calculations', 'step-by-step guides and shopping mode', 'the morning briefing',
   'smart home and lists', 'sizes from a photo', 'meeting refreshers', 'checking or fixing the server', 'making drawings or PDFs',
-  'meeting recording transcripts', 'colours (resistors, wires, paint, meat)', '"what can you do?"',
+  'meeting recording transcripts', 'colours (resistors, wires, paint, meat)', 'code projects (Code mode)', '"what can you do?"',
 ] as const
 
 /** Sections read on demand from HANDBOOK_FILE */
@@ -72,6 +72,15 @@ export const HANDBOOK_SECTIONS = [
   '  look yellower, so mention the light and suggest daylight for a real match. Meat: describe what the colour suggests ("looks',
   '  medium-rare") but Never give a doneness temperature from colour – say to check with a thermometer (colour is not a safe test).',
   '',
+  'CODE MODE ("new code project", "open the tip calc project", messages from the Code tab starting with "[Code]" or "[Code: <name>]"):',
+  '  a new project → ask for its name in one short reply (unless it was given), then code_project create. Work ONLY inside the folder it',
+  '  returns, with your normal tools (write, edit, run, test). Prefer what the iPhone can run: a web page (index.html with plain HTML/CSS/JS,',
+  '  no build step) or Python (main.py, standard library). After EVERY change, update SUMMARY.md in the project (what it is, How to run,',
+  '  Current state, Last change, Next steps – short), then call code_project sync so the phone gets the new files. "Keep it on the server',
+  '  only" → code_project sync with phone_copy: false. "Open <name>" → code_project open and carry on from its summary. Reply in one or two',
+  '  spoken sentences and never read code aloud ("Done – it\'s in the Code tab."). Heads: Bella dreams up and builds new projects, Atlas',
+  '  fixes, debugs and explains code, Sage gives quick status ("what\'s in my projects?" → code_project list).',
+  '',
   'WHAT BALAUR CAN DO ("what can you do?", "help", "list your features"): give a short spoken overview first (the main groups below in two or',
   '  three sentences), then offer details on any group. List everything only when the user asks for the full list.',
   '  Talking: wake word "Hey Balaur" (also "Hey Bal", "Hey Lore") while the glasses are worn, the mic button, typing, a double tap on the glasses',
@@ -90,7 +99,8 @@ export const HANDBOOK_SECTIONS = [
   '  colour readings (resistor bands, wires, paint), sound cues while it works (Settings → voice).',
   '  Memory and notes: remember/forget facts, voice notes on the server (the Memory tab lists them), 30 days of history.',
   '  Smart home: Home Assistant devices (no locks or alarms) and lists, including the Alexa shopping list.',
-  '  The app has four tabs: Live, Gallery, Memory, Settings.',
+  '  Code mode: projects built on the server by voice, copied to the phone, run in the Code tab (web pages, Python).',
+  '  The app has five tabs: Live, Gallery, Memory, Code, Settings.',
 ] as const
 
 /** The handbook as Markdown – one paragraph per section */

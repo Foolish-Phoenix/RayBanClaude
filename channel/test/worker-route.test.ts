@@ -26,6 +26,14 @@ describe('choosing the session', () => {
     expect(chooseTarget({ ...plain, text: 'Council: should I buy it?' }, true)).toBe('main')
     expect(chooseTarget({ ...plain, text: 'word '.repeat(100) }, true)).toBe('main')
   })
+
+  test('code mode always goes to the main session', () => {
+    expect(chooseTarget({ ...plain, text: 'new code project' }, true)).toBe('main')
+    expect(chooseTarget({ ...plain, text: '[Code: Tip Calc] make it blue' }, true)).toBe('main')
+    expect(chooseTarget({ ...plain, text: '[Code] New project: Dice' }, true)).toBe('main')
+    expect(chooseTarget({ ...plain, text: 'open my tip calc project' }, true)).toBe('main')
+    expect(chooseTarget(plain, true)).toBe('quick')
+  })
 })
 
 describe('recent conversation for a session switch', () => {

@@ -61,6 +61,7 @@ if ($thinking -ne 'on') { $speed += @('--settings', (Join-Path $PSScriptRoot 'no
 Write-Host "  Model: $model · effort: $effort · thinking: $thinking" -ForegroundColor Gray
 # Reading the glasses photo and the note/list tools never wait for an approval on the phone; Home Assistant control still asks
 $allowed = @(
+    'mcp__raybanclaude__code_project', 'Read(~/Balaur Projects/**)', 'Edit(~/Balaur Projects/**)',
     'mcp__raybanclaude__reply', 'mcp__raybanclaude__edit_message', 'mcp__raybanclaude__request_photo',
     'mcp__raybanclaude__phone_action', 'mcp__raybanclaude__remember', 'mcp__raybanclaude__forget',
     'mcp__raybanclaude__note_save', 'mcp__raybanclaude__notes_list', 'mcp__raybanclaude__note_read',

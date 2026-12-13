@@ -64,7 +64,10 @@ effort="${RAYBANCLAUDE_EFFORT-low}"
 echo "  Model: ${model:-default} · effort: ${effort:-default} · thinking: ${RAYBANCLAUDE_THINKING-off}"
 # Reading the photo from the glasses and the note/list tools never wait for an approval on the phone – each
 # approval was a round trip through the phone before Claude could even look. Home Assistant control still asks.
+# Code mode: the code_project tool and file edits inside ~/Balaur Projects (the project folders) need no phone approval;
+# running commands there still asks. A custom CODE_DIR in .env is not covered – edits there ask as usual.
 allowed=(
+  "mcp__raybanclaude__code_project" "Read(~/Balaur Projects/**)" "Edit(~/Balaur Projects/**)"
   "mcp__raybanclaude__reply" "mcp__raybanclaude__edit_message" "mcp__raybanclaude__request_photo"
   "mcp__raybanclaude__phone_action" "mcp__raybanclaude__remember" "mcp__raybanclaude__forget"
   "mcp__raybanclaude__note_save" "mcp__raybanclaude__notes_list" "mcp__raybanclaude__note_read"

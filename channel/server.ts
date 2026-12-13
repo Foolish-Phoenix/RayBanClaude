@@ -51,6 +51,7 @@ import {
   cleanHead, cleanHeadUpdates, DEFAULT_HEAD, HEAD_IDS, headProfiles, headSampleLine, headsInstructions, headVoices, requestedHeadLine,
 } from './lib/heads.ts'
 import { listNotes, NOTE_TOOLS, noteToolHandlers, notesRoot } from './lib/notes.ts'
+import { buildManifest, CODE_PROJECT_TOOL, codeRoot, codeToolHandler, findProject, listProjects, resolveProjectFile, type Manifest } from './lib/code-projects.ts'
 import { HA_TOOLS, haConfig, haToolHandlers } from './lib/homeassistant.ts'
 import { cleanActions, cleanCaption, cleanGuide, cleanReplyFlags, REPLY_EXTRA_PROPERTIES } from './lib/reply-extras.ts'
 import type { Guide, ReplyAction, ReplyFlags } from './lib/reply-extras.ts'
@@ -160,6 +161,7 @@ const tts: { backend: TtsBackend; key: string; voice: string; openaiUrl: string;
 /** Names and personalities of the heads (editable in the dashboard; Claude learns changes at the next start) */
 let heads = headProfiles(process.env)
 const NOTES_ROOT = notesRoot(process.env)
+const CODE_ROOT = codeRoot(process.env)
 const PHOTOS_ROOT = photosRoot(process.env)
 const HOME_ASSISTANT = haConfig(process.env)
 
@@ -285,6 +287,8 @@ interface Attachment { readonly name: string; readonly url: string }
 type WireOut =
   | { readonly type: 'status'; readonly status: 'connected'; readonly version: string; readonly server_build?: string; readonly tts: boolean; readonly head_names: Readonly<Record<HeadId, string>> }
   | { readonly type: 'notes'; readonly notes: ReturnType<typeof listNotes> }
+  | { readonly type: 'code_sync'; readonly manifest: Manifest }
+  | { readonly type: 'code_projects'; readonly projects: readonly Manifest[] }
   | { readonly type: 'photo_saved'; readonly id: string; readonly ok: boolean; readonly message: string }
   | { readonly type: 'ack'; readonly id: string }
   | ({ readonly type: 'reply'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string; readonly audio_b64?: string; readonly audio_more?: true; readonly reply_to?: string; readonly files?: readonly Attachment[]; readonly caption?: string; readonly actions?: readonly ReplyAction[]; readonly guide?: Guide } & ReplyFlags)
@@ -638,6 +642,7 @@ const TOOLS = [
   ...MEMORY_TOOLS,
   ...NOTE_TOOLS,
   ...HA_TOOLS,
+  CODE_PROJECT_TOOL,
 ] as const
 
 type ToolResult = CallToolResult
@@ -668,8 +673,14 @@ const TEXT_TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<To
   }] as const),
 ])
 
+const CODE_HANDLER = codeToolHandler(CODE_ROOT, manifest => {
+  broadcast({ type: 'code_sync', manifest })
+  logActivity({ direction: 'out', source: 'claude', text: `💻 code: ${manifest.project} (${manifest.files.length} files)` })
+}, () => new Date())
+
 const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolResult>>> = {
   ...TEXT_TOOL_HANDLERS,
+  code_project: async args => textResult(CODE_HANDLER(args)),
   escalate: async args => escalate(args),
   async reply(args) {
     const text = cleanText(args.text, C.MAX_REPLY_CHARS)
@@ -1176,6 +1187,32 @@ function handleFile({ url }: Ctx): Response {
 }
 
 const FILES_PREFIX = '/files/'
+const CODE_PREFIX = '/code/'
+const URL_PATH_SEPARATOR = '/'
+
+/** GET /code/<project>/<path…>: one file of a code project for the phone copy (never outside the project) */
+function handleCodeFile({ url }: Ctx): Response {
+  const parts = url.pathname.slice(CODE_PREFIX.length).split(URL_PATH_SEPARATOR)
+  const decoded = parts.map(p => {
+    try {
+      return decodeURIComponent(p)
+    } catch {
+      return null
+    }
+  })
+  if (decoded.some(p => p === null)) return fail(C.HTTP_BAD_REQUEST, 'Invalid path')
+  const [rawProject = '', ...rest] = decoded as string[]
+  const project = findProject(CODE_ROOT, rawProject)
+  const path = project && phoneCopyAllowed(project) ? resolveProjectFile(CODE_ROOT, project, rest.join(URL_PATH_SEPARATOR)) : null
+  if (!path) return fail(C.HTTP_NOT_FOUND, 'File not found')
+  return new Response(readFileSync(path), { headers: secHeaders({ 'Content-Type': MIME[extname(path).toLowerCase()] ?? DEFAULT_MIME }) })
+}
+
+function phoneCopyAllowed(project: string): boolean {
+  return listProjects(CODE_ROOT).find(p => p.name === project)?.phoneCopy === true
+}
+
+const CODE_ROUTE: Route = { access: 'token', handle: handleCodeFile }
 
 const ROUTES: Readonly<Record<string, Route>> = {
   // Public ping – deliberately reveals nothing except "running"
@@ -1230,8 +1267,9 @@ async function handle(req: Request, server: BunServer<WsData>): Promise<Response
     return fail(C.HTTP_BAD_REQUEST, 'WebSocket upgrade failed')
   }
 
-  const isFile = req.method === 'GET' && url.pathname.startsWith(FILES_PREFIX)
-  const route = isFile ? FILE_ROUTE : ROUTES[`${req.method} ${url.pathname}`]
+  const isGet = req.method === 'GET'
+  const prefixed = isGet && url.pathname.startsWith(FILES_PREFIX) ? FILE_ROUTE : isGet && url.pathname.startsWith(CODE_PREFIX) ? CODE_ROUTE : undefined
+  const route = prefixed ?? ROUTES[`${req.method} ${url.pathname}`]
   if (!route) return fail(C.HTTP_NOT_FOUND, 'Not found')
   return ACCESS_CHECKS[route.access](ctx) ?? route.handle(ctx)
 }
@@ -1290,6 +1328,9 @@ const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
   },
   save_photo: wsSavePhoto,
   notes_list: ws => ws.send(JSON.stringify({ type: 'notes', notes: listNotes(NOTES_ROOT) } satisfies WireOut)),
+  code_list: ws => ws.send(JSON.stringify({
+    type: 'code_projects', projects: listProjects(CODE_ROOT).map(p => buildManifest(CODE_ROOT, p.name)),
+  } satisfies WireOut)),
   ping: (_ws, m) => setRecording(m.recording),
 }
 const DEFAULT_WS_TYPE = 'message'

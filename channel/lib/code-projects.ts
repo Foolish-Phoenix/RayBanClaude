@@ -12,7 +12,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { homedir } from 'os'
 import { join, resolve, sep } from 'path'
 import {
-  MAX_CODE_FILE_BYTES, MAX_CODE_FILES, MAX_CODE_PROJECT_BYTES, MAX_SUMMARY_CHARS, PROJECT_META_FILE, PROJECT_SUMMARY_FILE,
+  MAX_CODE_FILE_BYTES, MAX_CODE_FILES, MAX_CODE_PROJECT_BYTES, MAX_CODE_PROJECT_MB, MAX_SUMMARY_CHARS, PROJECT_META_FILE, PROJECT_SUMMARY_FILE,
   PROJECT_SUMMARY_LINE_CHARS,
 } from './constants.ts'
 import { MULTI_SPACE, PROJECT_NAME, SKIPPED_CODE_ENTRY } from './patterns.ts'
@@ -194,5 +194,76 @@ export function resolveProjectFile(root: string, name: string, relPath: string):
     return st.isFile() && st.size <= MAX_CODE_FILE_BYTES ? real : null
   } catch {
     return null
+  }
+}
+
+// ── The code_project tool ───────────────────────────────────────────────────────
+export const CODE_PROJECT_TOOL = {
+  name: 'code_project',
+  description: 'Code mode projects on this server (see the handbook\'s CODE MODE section). create: a new project folder (ask the user for the name first); '
+    + 'open: continue a project from its SUMMARY.md; list: all projects; sync: after every change – sends the new files to the phone '
+    + '(phone_copy: false keeps the project on the server only). Without name, sync uses the open project.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['create', 'open', 'list', 'sync'] },
+      name: { type: 'string', description: 'Project name, e.g. "Tip Calc" (letters, digits, spaces, _ and -)' },
+      phone_copy: { type: 'boolean', description: 'sync only: false = keep it on the server only, true = copy it to the phone again' },
+    },
+    required: ['action'],
+  },
+} as const
+
+type CodeArgs = Readonly<Record<string, unknown>>
+
+/** The code_project tool with its "current project" (kept in memory only); onSync sends a manifest to the app */
+export function codeToolHandler(root: string, onSync: (manifest: Manifest) => void, now: () => Date): (args: CodeArgs) => string {
+  const state: { current: string | null } = { current: null }
+
+  const existing = (raw: unknown): string => {
+    const name = typeof raw === 'string' ? findProject(root, raw) : null
+    if (!name) throw new Error(`There is no project called “${String(raw ?? '')}” – code_project list shows them`)
+    return name
+  }
+
+  const sync = (name: string, phoneCopy?: boolean): Manifest => {
+    touchProject(root, name, now(), phoneCopy)
+    const manifest = buildManifest(root, name)
+    onSync(manifest)
+    return manifest
+  }
+
+  const actions: Readonly<Record<string, (args: CodeArgs) => string>> = {
+    create(args) {
+      const made = createProject(root, String(args.name ?? ''), now())
+      state.current = made.name
+      onSync(buildManifest(root, made.name))
+      return `Created “${made.name}” at ${made.path}. Work only inside this folder, keep SUMMARY.md up to date and call code_project sync after each change.`
+    },
+    open(args) {
+      const name = existing(args.name)
+      state.current = name
+      return `Opened “${name}” at ${join(root, name)}.\n\n${readSummary(root, name)}`
+    },
+    list() {
+      const projects = listProjects(root)
+      if (!projects.length) return 'There are no code projects yet.'
+      return projects.map(p => `${p.name}${p.phoneCopy ? '' : ' (server only)'}: ${p.firstLine || 'no summary yet'}`).join('\n')
+    },
+    sync(args) {
+      const name = args.name === undefined ? state.current : existing(args.name)
+      if (!name) throw new Error('No project is open – pass name')
+      state.current = name
+      const manifest = sync(name, typeof args.phone_copy === 'boolean' ? args.phone_copy : undefined)
+      if (!manifest.phoneCopy) return `Synced “${name}” (kept on the server only).`
+      if (manifest.tooBig) return `Synced “${name}”, but it is too big for the phone (over ${MAX_CODE_FILES} files or ${MAX_CODE_PROJECT_MB} MB) – it stays on the server.`
+      return `Synced “${name}” (${manifest.files.length} files to the phone).`
+    },
+  }
+
+  return args => {
+    const action = typeof args.action === 'string' ? actions[args.action] : undefined
+    if (!action) throw new Error('action must be create, open, list or sync')
+    return action(args)
   }
 }

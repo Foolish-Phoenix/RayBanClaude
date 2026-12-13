@@ -4,7 +4,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type { Subprocess } from 'bun'
@@ -19,6 +19,7 @@ const HTTP_ACCEPTED = 202
 const HTTP_BAD_REQUEST = 400
 const HTTP_UNAUTHORIZED = 401
 const HTTP_FORBIDDEN = 403
+const HTTP_NOT_FOUND = 404
 const HTTP_UNSUPPORTED_MEDIA = 415
 const HTTP_TOO_MANY = 429
 const JSONRPC = '2.0'
@@ -135,7 +136,7 @@ describe('MCP side', () => {
     expect(caps.experimental?.['claude/channel/permission']).toEqual({})
     const tools = (await rpc('tools/list')).tools as { name: string }[]
     expect(tools.map(t => t.name).sort()).toEqual([
-      'edit_message', 'forget', 'home_control', 'home_find', 'list_add', 'list_check', 'list_items', 'list_remove',
+      'code_project', 'edit_message', 'forget', 'home_control', 'home_find', 'list_add', 'list_check', 'list_items', 'list_remove',
       'note_read', 'note_save', 'notes_list', 'phone_action', 'remember', 'reply', 'request_photo',
     ])
   })
@@ -428,6 +429,56 @@ describe('Message flow app ↔ Claude', () => {
     const verdict = await notification('notifications/claude/channel/permission', p => p.request_id === PERMISSION_ID)
     expect(verdict.behavior).toBe('allow')
     ws.close()
+  })
+})
+
+describe('Code mode', () => {
+  const projectDir = (): string => join(home, 'Balaur Projects', 'My Game')
+  const HERO = new Uint8Array([1, 2, 3, 4]) // eslint-disable-line ts-patterns/no-magic-numbers
+
+  test('create → sync → download, with safe paths and server-only projects', async () => {
+    const { ws, inbox } = await openSocket()
+    const made = await rpc('tools/call', { name: 'code_project', arguments: { action: 'create', name: 'My Game' } })
+    expect(made.isError).toBeFalsy()
+    expect(JSON.stringify(made.content)).toContain('My Game')
+    const first = await waitFor(() => inbox.find(m => m.type === 'code_sync'), 'code_sync after create')
+    const firstManifest = first.manifest as { project: string; files: { path: string }[] }
+    expect(firstManifest.project).toBe('My Game')
+    expect(firstManifest.files.map(f => f.path)).toContain('SUMMARY.md')
+
+    mkdirSync(join(projectDir(), 'sprites'), { recursive: true })
+    writeFileSync(join(projectDir(), 'sprites', 'hero 1.png'), HERO)
+    symlinkSync('/etc', join(projectDir(), 'link'))
+    await rpc('tools/call', { name: 'code_project', arguments: { action: 'sync' } })
+    await waitFor(() => inbox.find(m => m.type === 'code_sync'
+      && JSON.stringify(m.manifest).includes('sprites/hero 1.png')), 'code_sync after sync')
+
+    const file = await authed('/code/My%20Game/sprites/hero%201.png')
+    expect(file.status).toBe(HTTP_OK)
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(HERO)
+    expect((await fetch(`${BASE}/code/My%20Game/sprites/hero%201.png`)).status).toBe(HTTP_UNAUTHORIZED)
+    expect((await authed('/code/My%20Game/..%2F..%2Fetc%2Fpasswd')).ok).toBe(false)
+    expect((await authed('/code/My%20Game/link/passwd')).status).toBe(HTTP_NOT_FOUND)
+    expect((await authed('/code/My%20Game/%E0%A4%A')).status).toBe(HTTP_BAD_REQUEST)
+
+    await rpc('tools/call', { name: 'code_project', arguments: { action: 'sync', name: 'my game', phone_copy: false } })
+    await waitFor(() => inbox.find(m => m.type === 'code_sync'
+      && (m.manifest as { phoneCopy: boolean }).phoneCopy === false), 'server-only manifest')
+    expect((await authed('/code/My%20Game/SUMMARY.md')).status).toBe(HTTP_NOT_FOUND)
+
+    ws.send(JSON.stringify({ type: 'code_list' }))
+    const list = await waitFor(() => inbox.find(m => m.type === 'code_projects'), 'code_projects')
+    expect((list.projects as { project: string }[]).map(p => p.project)).toEqual(['My Game'])
+    ws.close()
+  })
+
+  test('open returns the summary; sync without a project explains itself', async () => {
+    const opened = await rpc('tools/call', { name: 'code_project', arguments: { action: 'open', name: 'MY GAME' } })
+    expect(JSON.stringify(opened.content)).toContain('# My Game')
+    const listed = await rpc('tools/call', { name: 'code_project', arguments: { action: 'list' } })
+    expect(JSON.stringify(listed.content)).toContain('My Game')
+    const missing = await rpc('tools/call', { name: 'code_project', arguments: { action: 'open', name: 'Nope' } })
+    expect(missing.isError).toBe(true)
   })
 })
 
