@@ -52,6 +52,7 @@ The user wants to build small programs by talking to Balaur ("Hey Balaur, new co
   - updating `SUMMARY.md` after every change;
   - calling `sync`;
   - one short spoken reply.
+- **Heads:** no fourth head. Claude picks Bella when dreaming up or building a new project, Atlas when fixing, debugging or explaining code, and Sage for quick status checks ("what's in my projects?"). A forced head ("Hey Atlas …") still wins. Chosen by the user on 2026-12-13.
 - **Routing:** code requests always go to the main session. "code", "project", "app", "script" and "program" join `MAIN_SESSION_TOPIC`. Messages from the Code tab start with `[Code` and join `MAIN_SESSION_MESSAGE`.
 - **Manifest:** `code_sync` carries `{ project, phoneCopy, summary, files: [{ path, size, sha256 }] }`.
   - Skipped: `.git`, `node_modules`, `__pycache__`, `.venv`, dotfiles other than `.balaur.json`, and symlinks.
