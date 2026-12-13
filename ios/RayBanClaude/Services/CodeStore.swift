@@ -97,7 +97,7 @@ final class CodeStore: ObservableObject {
     // MARK: Pure planning
 
     /// Which files to fetch and which to delete so the phone copy matches the manifest
-    static func plan(manifest: CodeManifest, local: [String: String]) -> SyncPlan {
+    nonisolated static func plan(manifest: CodeManifest, local: [String: String]) -> SyncPlan {
         guard manifest.phoneCopy, !manifest.tooBig else {
             return SyncPlan(downloads: [], deletions: local.keys.sorted())
         }
@@ -109,19 +109,19 @@ final class CodeStore: ObservableObject {
     }
 
     /// Local projects the server no longer lists – kept, but marked "Not on the server"
-    static func missing(local: [String], listed: [String]) -> [String] {
+    nonisolated static func missing(local: [String], listed: [String]) -> [String] {
         let known = Set(listed.map { $0.lowercased() })
         return local.filter { !known.contains($0.lowercased()) }.sorted()
     }
 
     /// A relative path from the server is checked again here: no "..", no absolute paths, no empty parts
-    static func isSafe(path: String) -> Bool {
+    nonisolated static func isSafe(path: String) -> Bool {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         return !path.isEmpty && !path.hasPrefix("/") && parts.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
     }
 
     /// A project name from the server, checked the way the server does (letters, digits, space, _ and -)
-    static func isSafe(name: String) -> Bool {
+    nonisolated static func isSafe(name: String) -> Bool {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " _-"))
         return !name.isEmpty && name.count <= 40 && !name.hasPrefix(" ")
             && name.unicodeScalars.allSatisfy(allowed.contains)
