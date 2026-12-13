@@ -996,6 +996,14 @@ final class SessionViewModel: ObservableObject {
         await handleUserSpeech(trimmed)
     }
 
+    /// Code tab: "[Code] New project: …" / "[Code: <name>] …" goes straight to Claude (no local commands, no yes/no answers)
+    func sendCodeRequest(_ text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        endExchange()
+        await ask(trimmed, shownAs: trimmed)
+    }
+
     private func handleUserSpeech(_ spoken: String) async {
         // Open approval or follow-up question? Then "yes"/"no" is the answer to it.
         if let request = pendingPermission, let allow = Self.interpretYesNo(spoken) {

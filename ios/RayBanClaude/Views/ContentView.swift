@@ -59,6 +59,8 @@ struct ContentView: View {
             GalleryView(gallery: viewModel.gallery, viewModel: viewModel, query: $galleryQuery)
         case .memory:
             MemoryTab(viewModel: viewModel)
+        case .code:
+            CodeTab(viewModel: viewModel, store: viewModel.code)
         case .settings:
             SettingsView(viewModel: viewModel, rayBanManager: viewModel.rayBanManager, modeManager: viewModel.modeManager,
                          embedded: true)
