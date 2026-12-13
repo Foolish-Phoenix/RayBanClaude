@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import { createHash } from 'crypto'
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
@@ -185,7 +185,7 @@ describe('resolving a file for download', () => {
     put(dir, '.env', 'x')
     put(join(root, 'Other'), 'x', 'x')
     symlinkSync('/etc', join(dir, 'secrets'))
-    expect(resolveProjectFile(root, 'Game', 'js/app.js')).toBe(join(dir, 'js', 'app.js'))
+    expect(resolveProjectFile(root, 'Game', 'js/app.js')).toBe(realpathSync(join(dir, 'js', 'app.js'))) // macOS: /var → /private/var
     expect(resolveProjectFile(root, 'Game', '../Other/x')).toBeNull()
     expect(resolveProjectFile(root, 'Game', 'secrets/passwd')).toBeNull()
     expect(resolveProjectFile(root, 'Game', 'node_modules/x.js')).toBeNull()
