@@ -82,9 +82,29 @@ enum WakeWord {
         return found
     }
 
+    /// A head's name as the first word of a request – "Atlas, do this" (after a mic tap, or after "Hey Balaur") picks
+    /// Atlas like "Hey Atlas" would. Only with more words after it: "Atlas" alone stays a question about Atlas.
+    static func leadingHead(in text: String) -> (head: Head, command: String)? {
+        var first: (word: String, end: String.Index)?
+        text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .byWords) { substring, range, _, stop in
+            if let substring { first = (normalize(substring), range.upperBound) }
+            stop = true
+        }
+        guard let first, let head = names.first(where: { $0.phrase == first.word })?.head else { return nil }
+        let trimSet = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+        let rest = String(text[first.end...]).trimmingCharacters(in: trimSet)
+        return rest.isEmpty ? nil : (head, rest)
+    }
+
     #if DEBUG
     /// Runs once at launch in debug builds
     static func selfCheck() {
+        assert(leadingHead(in: "Atlas, do this")?.head == .atlas)
+        assert(leadingHead(in: "Atlas, do this")?.command == "do this")
+        assert(leadingHead(in: "bella tell me a story")?.head == .bella)
+        assert(leadingHead(in: "Atlas") == nil)
+        assert(leadingHead(in: "Balaur, do this") == nil)
+        assert(leadingHead(in: "What is an atlas") == nil)
         assert(leading(in: "Hey Atlas, ask me a question")?.head == .atlas)
         assert(leading(in: "Hey Atlas, ask me a question")?.command == "ask me a question")
         assert(leading(in: "Hey Balaur what time is it")?.head == nil && leading(in: "Hey Balaur what time is it") != nil)

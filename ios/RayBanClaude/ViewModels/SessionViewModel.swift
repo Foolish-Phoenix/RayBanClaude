@@ -1169,14 +1169,7 @@ final class SessionViewModel: ObservableObject {
         await ask(trimmed, shownAs: trimmed)
     }
 
-    private func handleUserSpeech(_ heard: String) async {
-        var spoken = heard
-        // "Hey Atlas, …" after a tap on the mic: no wake word was listened for, so pick the head here
-        if let lead = WakeWord.leading(in: heard) {
-            forcedHead = lead.head
-            if let head = lead.head { activeHead = head }
-            spoken = lead.command
-        }
+    private func handleUserSpeech(_ spoken: String) async {
         if conversationMode {
             conversationLastHeard = Date()
             conversationQuickStops = 0
@@ -1204,20 +1197,35 @@ final class SessionViewModel: ObservableObject {
         // A "Needs you" question from a Code project was read aloud – this is its answer
         if await answerCodeListen(spoken) { return }
         if await answerCodeQuestion(spoken) { return }
+        var request = spoken
+        // "Hey Atlas, …" after a tap on the mic: no wake word was listened for, so pick the head here
+        // Not while translating or adding to a note – there the words are the content
+        let picksHead = translatorLanguage == nil && noteToAppend == nil
+        if picksHead, let lead = WakeWord.leading(in: request) {
+            forcedHead = lead.head
+            if let head = lead.head { activeHead = head }
+            request = lead.command
+        }
+        // "Atlas, do this" – also after "Hey Balaur" – picks Atlas like "Hey Atlas" would
+        if picksHead, let named = WakeWord.leadingHead(in: request) {
+            forcedHead = named.head
+            activeHead = named.head
+            request = named.command
+        }
         // Time, timers, gallery, watch, translator … – answered on the iPhone, also without the PC
-        if !isProcessing, let intent = LocalIntent.parse(spoken, ownLanguage: config.speechLanguage), await runLocal(intent, said: spoken) {
+        if !isProcessing, let intent = LocalIntent.parse(request, ownLanguage: config.speechLanguage), await runLocal(intent, said: request) {
             return
         }
-        var text = spoken
+        var text = request
         if let note = noteToAppend {
             noteToAppend = nil
-            text = "Add this to my note “\(note)”: \(spoken)"
+            text = "Add this to my note “\(note)”: \(request)"
         } else if let language = translatorLanguage {
-            text = "[Translate: \(ownLanguageName) ⇄ \(language)] \(spoken)"
+            text = "[Translate: \(ownLanguageName) ⇄ \(language)] \(request)"
         } else if wasWhispered {
-            text = "[Whispered] \(spoken)"
+            text = "[Whispered] \(request)"
         }
-        await ask(text, shownAs: spoken)
+        await ask(text, shownAs: request)
     }
 
     /// The last thing the user said was whispered (Settings → voice, "Answer softly when I whisper")
