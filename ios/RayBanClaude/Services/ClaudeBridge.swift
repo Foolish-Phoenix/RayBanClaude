@@ -74,6 +74,20 @@ final class ClaudeBridge: NSObject, ObservableObject {
     /// Code mode: every project on the server (answer to `requestCodeProjects`)
     var onCodeProjects: (([CodeStore.CodeManifest]) -> Void)?
 
+    /// Code conversations: a new message in a project's conversation, with its voice when it is read aloud
+    var onCodePost: ((_ project: String, _ entry: CodeEntry, _ audio: Data?) -> Void)?
+    /// A project's whole conversation (asked for, or after condensing)
+    var onCodeThread: ((_ project: String, _ entries: [CodeEntry]) -> Void)?
+    /// An opened archive of a condensed conversation
+    var onCodeArchive: ((_ project: String, _ archive: String, _ entries: [CodeEntry]) -> Void)?
+    /// Kinds of Code messages the PC voices (Settings → Code); sent with every ping
+    var codeSpeak: [String] = ["done", "needs_you"] {
+        didSet {
+            guard codeSpeak != oldValue, state == .connected else { return }
+            Task { try? await self.sendJSON(["type": "ping", "recording": self.isRecordingMeeting, "code_speak": self.codeSpeak]) }
+        }
+    }
+
     /// Notes on the server (answer to `requestNotes`)
     var onNotes: (([NoteInfo]) -> Void)?
     /// "Send this to the server": the photo was saved (or not)
@@ -89,7 +103,7 @@ final class ClaudeBridge: NSObject, ObservableObject {
     var isRecordingMeeting = false {
         didSet {
             guard isRecordingMeeting != oldValue, state == .connected else { return }
-            Task { try? await self.sendJSON(["type": "ping", "recording": self.isRecordingMeeting]) }
+            Task { try? await self.sendJSON(["type": "ping", "recording": self.isRecordingMeeting, "code_speak": self.codeSpeak]) }
         }
     }
     var onDisconnected: (() -> Void)?
@@ -293,7 +307,7 @@ final class ClaudeBridge: NSObject, ObservableObject {
                 reconnectAttempts = 0
                 startPingTimer()
                 // Tell the PC this app plays a reply's voice in parts (faster start)
-                Task { try? await self.sendJSON(["type": "ping", "audio_chunks": true, "recording": self.isRecordingMeeting]) }
+                Task { try? await self.sendJSON(["type": "ping", "audio_chunks": true, "recording": self.isRecordingMeeting, "code_speak": self.codeSpeak]) }
                 onConnected?()
             }
         case "ack":
@@ -329,6 +343,19 @@ final class ClaudeBridge: NSObject, ObservableObject {
             if let manifest = Self.decode(CodeStore.CodeManifest.self, json["manifest"]) { onCodeSync?(manifest) }
         case "code_projects":
             if let list = Self.decode([CodeStore.CodeManifest].self, json["projects"]) { onCodeProjects?(list) }
+        case "code_post":
+            if let project = json["project"] as? String, let entry = Self.decode(CodeEntry.self, json["entry"]) {
+                onCodePost?(project, entry, (json["audio_b64"] as? String).flatMap { Data(base64Encoded: $0) })
+            }
+        case "code_thread":
+            if let project = json["project"] as? String, let entries = Self.decode([CodeEntry].self, json["entries"]) {
+                onCodeThread?(project, entries)
+            }
+        case "code_archive":
+            if let project = json["project"] as? String, let archive = json["archive"] as? String,
+               let entries = Self.decode([CodeEntry].self, json["entries"]) {
+                onCodeArchive?(project, archive, entries)
+            }
         case "photo_saved":
             onPhotoSaved?(json["ok"] as? Bool ?? false, json["message"] as? String ?? "")
         case "audio":
@@ -466,6 +493,8 @@ final class ClaudeBridge: NSObject, ObservableObject {
         var referenceImage: Data?
         /// Sharp crop of small text in the photo
         var cropImage: Data?
+        /// Code conversations: the "Needs you" question this message answers
+        var codeReplyTo: String?
     }
 
     /// Extra photos of a message, with their wire names
@@ -503,6 +532,7 @@ final class ClaudeBridge: NSObject, ObservableObject {
         if let image = message.image { payload["image"] = image.base64EncodedString() }
         if let reply = message.inReplyTo { payload["in_reply_to"] = reply }
         if let head = message.head { payload["head"] = head.rawValue }
+        if let question = message.codeReplyTo { payload["code_reply_to"] = question }
         for (name, data) in extraImages(message) { payload[name] = data.base64EncodedString() }
         try await sendJSON(payload)
     }
@@ -525,6 +555,18 @@ final class ClaudeBridge: NSObject, ObservableObject {
     func requestCodeProjects() async throws {
         guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
         try await sendJSON(["type": "code_list"])
+    }
+
+    /// A project's conversation; the answer arrives as `onCodeThread`
+    func requestCodeThread(project: String) async throws {
+        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
+        try await sendJSON(["type": "code_thread", "project": project])
+    }
+
+    /// An archive of a condensed conversation; the answer arrives as `onCodeArchive`
+    func requestCodeArchive(project: String, archive: String) async throws {
+        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
+        try await sendJSON(["type": "code_archive", "project": project, "archive": archive])
     }
 
     /// One file of a code project (phone copy), with the token

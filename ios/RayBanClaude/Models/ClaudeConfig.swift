@@ -79,6 +79,8 @@ struct ClaudeConfig: Codable, Equatable {
     var whisperReplies: Bool = true
     /// Click when a question is sent, shutter on a photo, soft pulse while Claude thinks, "One sec." while a photo goes out
     var soundCues: Bool = true
+    /// Code conversations: which kinds of Claude's messages are read aloud (all are shown) – Settings → Code
+    var codeSpeak: Set<String> = ["done", "needs_you"]
     /// "Read this" is read by the iPhone itself (about half a second) even with Claude reachable – Claude reads fancy
     /// fonts and handwriting better
     var fastReadAloud: Bool = false
@@ -111,6 +113,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, stopByVoice, stopByGlassesTap, clearVoice, callsViaShortcuts, wakeWordDevices
         case doubleTapAction, captureButtonAction, translationLanguage, showPhotoDiagnostics, whisperReplies, soundCues, fastReadAloud
+        case codeSpeak
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
@@ -231,6 +234,7 @@ extension ClaudeConfig {
         whisperReplies = try c.decodeIfPresent(Bool.self, forKey: .whisperReplies) ?? defaults.whisperReplies
         soundCues = try c.decodeIfPresent(Bool.self, forKey: .soundCues) ?? defaults.soundCues
         fastReadAloud = try c.decodeIfPresent(Bool.self, forKey: .fastReadAloud) ?? defaults.fastReadAloud
+        codeSpeak = (try? c.decodeIfPresent(Set<String>.self, forKey: .codeSpeak)) ?? defaults.codeSpeak
     }
 }
 

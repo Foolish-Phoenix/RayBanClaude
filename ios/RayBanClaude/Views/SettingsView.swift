@@ -32,6 +32,7 @@ struct SettingsView: View {
                     rayBanSection
                     voiceSection
                     callsSection
+                    codeSection
                     headsSection
                     aboutSection
                 }
@@ -461,6 +462,43 @@ struct SettingsView: View {
                  + (viewModel.config.connectionMode == .channel
                  ? "The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural."
                  : "Without an ElevenLabs key the free iPhone voice is used."))
+        }
+    }
+
+    // MARK: - Code
+
+    /// Kinds of Claude's messages in a Code project's conversation, in the order they come
+    private static let codeKinds: [(kind: String, label: String, hint: String)] = [
+        ("plan", "Plan", "What Claude is about to do"),
+        ("progress", "Progress", "Steps along the way"),
+        ("done", "Done", "What changed, when the work is finished"),
+        ("needs_you", "Needs you", "A question or a decision – answer out loud"),
+        ("problem", "Problem", "Something failed"),
+    ]
+
+    private func codeSpeakBinding(_ kind: String) -> Binding<Bool> {
+        Binding(
+            get: { viewModel.config.codeSpeak.contains(kind) },
+            set: { on in
+                if on { viewModel.config.codeSpeak.insert(kind) } else { viewModel.config.codeSpeak.remove(kind) }
+            }
+        )
+    }
+
+    private var codeSection: some View {
+        Section {
+            ForEach(Self.codeKinds, id: \.kind) { item in
+                Toggle(isOn: codeSpeakBinding(item.kind)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Read aloud: \(item.label)")
+                        Text(item.hint).font(.caption).foregroundStyle(Color.hudMuted)
+                    }
+                }
+            }
+        } header: {
+            HUDLabel("Code")
+        } footer: {
+            Text("Everything is always shown in the project's conversation.")
         }
     }
 

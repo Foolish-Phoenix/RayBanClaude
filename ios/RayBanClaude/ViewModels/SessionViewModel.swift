@@ -73,6 +73,16 @@ final class SessionViewModel: ObservableObject {
     let gallery = GalleryStore()
     /// Code mode: the phone copy of the server's code projects
     let code = CodeStore()
+    /// Code conversations: the phone's copy of each project's conversation
+    let conversations = CodeConversationStore()
+    /// A "Needs you" question that was read aloud: the next thing the user says answers it
+    struct CodeQuestion {
+        let project: String
+        let entry: CodeEntry
+        let asked = Date()
+        var retried = false
+    }
+    @Published private(set) var pendingCodeQuestion: CodeQuestion?
     /// Notes said while Claude couldn't be reached
     let offlineNotes = OfflineNotes()
     let phoneActions = PhoneActionHandler()
@@ -260,6 +270,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.stopByVoiceEnabled = config.stopByVoice && !config.clearVoice
         speechManager.clearVoiceEnabled = config.clearVoice
         RemoteStopControl.shared.enabled = config.stopByGlassesTap
+        bridge.codeSpeak = config.codeSpeak.sorted()
     }
 
     private func setupBindings() {
@@ -432,6 +443,15 @@ final class SessionViewModel: ObservableObject {
         bridge.onCodeProjects = { [weak self] manifests in
             guard let self else { return }
             Task { await self.code.applyAll(manifests, download: { [bridge = self.bridge] project, path in try await bridge.downloadCodeFile(project: project, path: path) }) }
+            // Catch up on every conversation, including messages that came while the phone was away
+            Task { [bridge = self.bridge] in
+                for manifest in manifests { try? await bridge.requestCodeThread(project: manifest.project) }
+            }
+        }
+        bridge.onCodePost = { [weak self] project, entry, audio in self?.handleCodePost(project: project, entry: entry, audio: audio) }
+        bridge.onCodeThread = { [weak self] project, entries in self?.conversations.replace(project: project, entries: entries) }
+        bridge.onCodeArchive = { [weak self] project, archive, entries in
+            self?.conversations.storeArchive(project: project, name: archive, entries: entries)
         }
         bridge.onFillers = { [weak self] clips in self?.fillerClips = clips }
         bridge.onReply = { [weak self] reply in self?.handleReply(reply) }
@@ -997,6 +1017,65 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// Code tab: "[Code] New project: …" / "[Code: <name>] …" goes straight to Claude (no local commands, no yes/no answers)
+    /// A message from a project's conversation ("[Code: <name>] …"); replyTo = the "Needs you" question it answers
+    func sendCodeMessage(_ text: String, replyTo: String? = nil) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        endExchange()
+        await ask(trimmed, shownAs: trimmed, codeReplyTo: replyTo)
+    }
+
+    /// A message in a Code conversation: kept on the phone, read aloud when its kind is switched on in Settings → Code
+    private func handleCodePost(project: String, entry: CodeEntry, audio: Data?) {
+        conversations.append(project: project, entry: entry)
+        // Answered in the Code tab (or on another device) – nothing left to answer by voice
+        if entry.kind == "answer", entry.replyTo == pendingCodeQuestion?.entry.id { pendingCodeQuestion = nil }
+        guard entry.author == "claude" else { return }
+        // Claude answers Code requests in the conversation, not with a reply – the question is answered
+        if isProcessing { finishProcessing() }
+        guard config.codeSpeak.contains(entry.kind) else { return }
+        let head = Head(wire: entry.head)
+        if entry.kind == "needs_you" {
+            AudioServicesPlaySystemSound(chimeSoundId) // it needs the user – a chime first
+            pendingCodeQuestion = CodeQuestion(project: project, entry: entry)
+        }
+        speak(entry.text, audioPath: nil, audioData: audio, head: head)
+    }
+
+    /// The answer in what the user said: a named option, "the second", yes/no – or, with no options, all of it
+    static func codeAnswer(_ spoken: String, options: [String]) -> String? {
+        let text = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        guard !options.isEmpty else { return text }
+        let lower = text.lowercased()
+        if let named = options.first(where: { lower.contains($0.lowercased()) }) { return named }
+        let ordinals = ["first", "second", "third", "fourth"]
+        if let index = ordinals.firstIndex(where: { lower.contains($0) }), index < options.count { return options[index] }
+        return interpretYesNo(text).map { $0 ? "yes" : "no" }
+    }
+
+    /// True when what the user said went to a waiting "Needs you" question
+    private func answerCodeQuestion(_ spoken: String) async -> Bool {
+        guard var question = pendingCodeQuestion else { return false }
+        guard Date().timeIntervalSince(question.asked) <= confirmationLifetime else {
+            pendingCodeQuestion = nil // too old – this is something new
+            return false
+        }
+        if let answer = Self.codeAnswer(spoken, options: question.entry.options ?? []) {
+            pendingCodeQuestion = nil
+            await sendCodeMessage("[Code: \(question.project)] \(answer)", replyTo: question.entry.id)
+            return true
+        }
+        guard !question.retried else {
+            pendingCodeQuestion = nil
+            return false
+        }
+        question.retried = true
+        pendingCodeQuestion = question
+        speak("Sorry – which one?", audioPath: nil, head: Head(wire: question.entry.head))
+        return true
+    }
+
     func sendCodeRequest(_ text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -1025,6 +1104,8 @@ final class SessionViewModel: ObservableObject {
             return
         }
         pendingOpenApp = nil
+        // A "Needs you" question from a Code project was read aloud – this is its answer
+        if await answerCodeQuestion(spoken) { return }
         // Time, timers, gallery, watch, translator … – answered on the iPhone, also without the PC
         if !isProcessing, let intent = LocalIntent.parse(spoken, ownLanguage: config.speechLanguage), await runLocal(intent, said: spoken) {
             return
@@ -1053,7 +1134,8 @@ final class SessionViewModel: ObservableObject {
     ///   - shown: what the transcript shows (the user's own words, without app prefixes)
     ///   - forcePhoto: attach a photo even if the words don't sound visual
     ///   - reference: Pin & Compare – the pinned "before" photo (PC only)
-    private func ask(_ text: String, shownAs shown: String, forcePhoto: Bool = false, reference: Data? = nil) async {
+    private func ask(_ text: String, shownAs shown: String, forcePhoto: Bool = false, reference: Data? = nil,
+                     codeReplyTo: String? = nil) async {
         guard !isProcessing else {
             notice = "Claude is still answering – wait a moment"
             endExchange()
@@ -1076,7 +1158,8 @@ final class SessionViewModel: ObservableObject {
         errorMessage = nil
         goIdle() // while Claude is thinking, the app keeps responding to "Hey Balaur"
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off (never while translating)
-        let wantsPhoto = translatorLanguage == nil && (forcePhoto || VisionIntent.needsImage(shown))
+        // Code conversation messages never take a photo ("[Code: Game] make the sky look nicer" is not a visual question)
+        let wantsPhoto = translatorLanguage == nil && !text.hasPrefix("[Code") && (forcePhoto || VisionIntent.needsImage(shown))
         if !wantsPhoto { discardSpeculativePhoto() }
         startThinkingPulse()
         // The photo takes a moment to go out – "One sec." in the head's own voice fills the gap
@@ -1095,7 +1178,8 @@ final class SessionViewModel: ObservableObject {
             do {
                 armWatchdog(replyTimeout: false)
                 try await bridge.send(.init(id: id, text: text, source: activeFrameSource, mode: modeManager.activeMode,
-                                            image: image, head: effectiveHead, referenceImage: reference, cropImage: crop))
+                                            image: image, head: effectiveHead, referenceImage: reference, cropImage: crop,
+                                            codeReplyTo: codeReplyTo))
             } catch {
                 errorMessage = error.localizedDescription
                 finishProcessing()

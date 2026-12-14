@@ -192,7 +192,9 @@ final class CodeStore: ObservableObject {
 
     /// Rebuilds the list from the index and the folders on disk, newest first
     func reload() {
-        let folders = (try? fileManager.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+        // Hidden folders (.conversations) are not projects
+        let folders = (try? fileManager.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: [.isDirectoryKey],
+                                                             options: [.skipsHiddenFiles])) ?? []
         let onDisk = folders.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
             .map(\.lastPathComponent)
         let names = Set(onDisk).union(index.keys)
