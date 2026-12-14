@@ -91,6 +91,12 @@ function cleanOptions(raw: unknown): readonly string[] | undefined {
   return options.length ? options : undefined
 }
 
+/** What the phone gets: the latest `max` entries plus every summary and open question before them (they stay reachable) */
+export function threadForPhone(entries: readonly ThreadEntry[], max: number): readonly ThreadEntry[] {
+  const cut = entries.length - max
+  return entries.filter((e, index) => index >= cut || e.kind === 'summary' || (e.kind === 'needs_you' && !e.answered))
+}
+
 export function codeConversation(deps: CodeConversationDeps) {
   const state = { speak: DEFAULT_SPOKEN as readonly ClaudeKind[] }
   /** Recent inbound texts by message id, so a Plan with reply_to can record the request it answers */
@@ -136,7 +142,7 @@ export function codeConversation(deps: CodeConversationDeps) {
     if (!summary) throw new Error('summary must not be empty')
     const keep = typeof args.keep_last === 'number' && args.keep_last >= 0 ? Math.floor(args.keep_last) : COMPACT_KEEP_LAST
     const done = compactThread(dir(name), summary, keep, deps.now())
-    deps.broadcast({ type: 'code_thread', project: name, entries: readThread(dir(name)).slice(-MAX_THREAD_SENT) })
+    deps.broadcast({ type: 'code_thread', project: name, entries: threadForPhone(readThread(dir(name)), MAX_THREAD_SENT) })
     return `Condensed ${done.count} messages into a summary (archive ${done.archive}).`
   }
 
@@ -175,7 +181,7 @@ export function codeConversation(deps: CodeConversationDeps) {
 
     thread: (raw: unknown): CodeWireOut => {
       const name = project(raw)
-      return { type: 'code_thread', project: name, entries: readThread(dir(name)).slice(-MAX_THREAD_SENT) }
+      return { type: 'code_thread', project: name, entries: threadForPhone(readThread(dir(name)), MAX_THREAD_SENT) }
     },
     archive: (rawProject: unknown, rawName: unknown): CodeWireOut => {
       const name = project(rawProject)

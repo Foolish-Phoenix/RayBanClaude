@@ -86,6 +86,8 @@ final class SessionViewModel: ObservableObject {
     /// The mic in a Code conversation was tapped: the next thing the user says goes to this project
     @Published private(set) var codeListenProject: String?
     private var codeListenStarted = Date.distantPast
+    /// The question waiting for an answer went to a Code project – Claude answers it with a code_post, not a reply
+    private var awaitingCodeAnswer = false
     private let codeListenLifetime: TimeInterval = 60
     /// Notes said while Claude couldn't be reached
     let offlineNotes = OfflineNotes()
@@ -507,6 +509,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.onWakeWord = { [weak self] head in
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             self?.discardSpeculativePhoto()
+            self?.codeListenProject = nil // "Hey Balaur" is a new question, not the Code conversation's mic
             // "Hey Atlas" forces Atlas; "Hey Balaur" lets Claude pick again
             self?.forcedHead = head
             self?.activeHead = head
@@ -531,7 +534,8 @@ final class SessionViewModel: ObservableObject {
             }
         }
         // Listening ended without a command (silence, error) → back to standby
-        speechManager.onListeningStopped = { [weak self] _ in
+        speechManager.onListeningStopped = { [weak self] heard in
+            if heard == nil { self?.codeListenProject = nil } // the Code conversation's mic heard nothing
             guard let self, self.state == .listening else { return }
             self.endExchange()
             self.goIdle()
@@ -1035,8 +1039,9 @@ final class SessionViewModel: ObservableObject {
         // Answered in the Code tab (or on another device) – nothing left to answer by voice
         if entry.kind == "answer", entry.replyTo == pendingCodeQuestion?.entry.id { pendingCodeQuestion = nil }
         guard entry.author == "claude" else { return }
-        // Claude answers Code requests in the conversation, not with a reply – the question is answered
-        if isProcessing { finishProcessing() }
+        // Claude answers Code requests in the conversation, not with a reply – that question is answered
+        // (only a Code one: a post from work in the background must not end an unrelated Live question)
+        if isProcessing, awaitingCodeAnswer { finishProcessing() }
         guard config.codeSpeak.contains(entry.kind) else { return }
         let head = Head(wire: entry.head)
         if entry.kind == "needs_you" {
@@ -1177,6 +1182,7 @@ final class SessionViewModel: ObservableObject {
         }
 
         let id = "ios-\(UUID().uuidString.prefix(8))"
+        awaitingCodeAnswer = text.hasPrefix("[Code")
         let viaChannel = currentRoute == .pc && config.connectionMode == .channel
         transcript.append(TranscriptMessage(id: id, role: .user, text: shown, delivered: !viaChannel))
         currentTranscription = ""

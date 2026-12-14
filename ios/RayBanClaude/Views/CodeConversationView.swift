@@ -60,7 +60,11 @@ struct CodeConversationView: View {
                 }
             }
         }
-        .task { try? await viewModel.bridge.requestCodeThread(project: project) }
+        .task {
+            // A project kept only on this phone is not on the server – asking would only bring an error banner
+            guard viewModel.code.projects.first(where: { $0.name == project })?.state != .notOnServer else { return }
+            try? await viewModel.bridge.requestCodeThread(project: project)
+        }
         .sheet(item: $showArchive) { request in
             CodeArchiveSheet(viewModel: viewModel, store: store, project: project, name: request.name)
         }
@@ -300,8 +304,12 @@ struct CodeArchiveSheet: View {
     @ObservedObject var store: CodeConversationStore
     let project: String
     let name: String
+    /// The archive shown – a summary inside it opens the older archive it points to in its place
+    @State private var shown: String?
     @State private var entries: [CodeEntry]?
     @Environment(\.dismiss) private var dismiss
+
+    private var current: String { shown ?? name }
 
     var body: some View {
         NavigationStack {
@@ -309,7 +317,11 @@ struct CodeArchiveSheet: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if let entries {
                         ForEach(CodeConversationLayout.groups(entries)) { group in
-                            CodeEntryGroupView(group: group, project: project, viewModel: viewModel)
+                            CodeEntryGroupView(group: group, project: project, viewModel: viewModel) { older in
+                                shown = older
+                                entries = nil
+                                Task { await load() }
+                            }
                         }
                     } else if viewModel.isConnected {
                         ProgressView("Loading the history…").frame(maxWidth: .infinity).padding(.top, 40)
@@ -327,12 +339,14 @@ struct CodeArchiveSheet: View {
                 ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
             }
         }
-        .task {
-            entries = store.archive(project: project, name: name)
-            if entries == nil { try? await viewModel.bridge.requestCodeArchive(project: project, archive: name) }
-        }
+        .task { await load() }
         .onReceive(store.$archivesLoaded) { _ in
-            if entries == nil { entries = store.archive(project: project, name: name) }
+            if entries == nil { entries = store.archive(project: project, name: current) }
         }
+    }
+
+    private func load() async {
+        entries = store.archive(project: project, name: current)
+        if entries == nil { try? await viewModel.bridge.requestCodeArchive(project: project, archive: current) }
     }
 }
