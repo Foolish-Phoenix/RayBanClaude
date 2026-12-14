@@ -1169,7 +1169,14 @@ final class SessionViewModel: ObservableObject {
         await ask(trimmed, shownAs: trimmed)
     }
 
-    private func handleUserSpeech(_ spoken: String) async {
+    private func handleUserSpeech(_ heard: String) async {
+        var spoken = heard
+        // "Hey Atlas, …" after a tap on the mic: no wake word was listened for, so pick the head here
+        if let lead = WakeWord.leading(in: heard) {
+            forcedHead = lead.head
+            if let head = lead.head { activeHead = head }
+            spoken = lead.command
+        }
         if conversationMode {
             conversationLastHeard = Date()
             conversationQuickStops = 0
@@ -1216,8 +1223,10 @@ final class SessionViewModel: ObservableObject {
     /// The last thing the user said was whispered (Settings → voice, "Answer softly when I whisper")
     private var wasWhispered: Bool {
         let peak = speechManager.lastUtterancePeak
-        // No level at all (no audio buffers) is not a whisper
-        return config.whisperReplies && peak > RecognitionSink.silence && peak < SpeechManager.whisperLevel
+        // No level at all (no audio buffers) is not a whisper. Only a headset or the glasses count: the iPhone's own
+        // mic hears a normal voice faintly from arm's length, so every question there sounded whispered
+        return config.whisperReplies && AudioSessionManager.shared.isBluetoothInputActive
+            && peak > RecognitionSink.silence && peak < SpeechManager.whisperLevel
     }
 
     /// Send a question to Claude (PC, direct or gateway)

@@ -73,9 +73,23 @@ enum WakeWord {
         return (match.head, String(text[match.commandStart...]).trimmingCharacters(in: trimSet))
     }
 
+    /// A wake word that opens the sentence – "Hey Atlas, ask me a question" said after a tap on the mic, where no
+    /// wake word was listened for. A greeting later in the sentence ("I said hey atlas") does not count.
+    static func leading(in text: String) -> (head: Head?, command: String)? {
+        guard let first = text.split(whereSeparator: { !$0.isLetter }).first,
+              greetings.contains(normalize(String(first))),
+              let found = command(in: text), !found.command.isEmpty else { return nil }
+        return found
+    }
+
     #if DEBUG
     /// Runs once at launch in debug builds
     static func selfCheck() {
+        assert(leading(in: "Hey Atlas, ask me a question")?.head == .atlas)
+        assert(leading(in: "Hey Atlas, ask me a question")?.command == "ask me a question")
+        assert(leading(in: "Hey Balaur what time is it")?.head == nil && leading(in: "Hey Balaur what time is it") != nil)
+        assert(leading(in: "I said hey atlas earlier") == nil)
+        assert(leading(in: "Hey Atlas") == nil)
         let cases: [(String, Bool, Head?)] = [
             ("Hey Sage, what's the time?", true, .sage),
             ("Ok Balaur what do you see", true, nil),
