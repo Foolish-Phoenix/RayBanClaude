@@ -1404,6 +1404,40 @@ const quick: { lastPoll: number; waiting: ((note: ChannelNote | null) => void) |
 }
 /** Messages the quick session got, by message id – for a hand-over to the main session */
 const routedMessages = new Map<string, Inbound>()
+/** Messages the quick session took and has not answered yet, by message id */
+const quickAnswerTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const QUICK_ANSWER_MS = parsePositiveMs(process.env.RAYBANCLAUDE_QUICK_ANSWER_MS, C.QUICK_ANSWER_MS)
+
+function parsePositiveMs(raw: string | undefined, fallback: number): number {
+  const value = Number(raw)
+  return Number.isInteger(value) && value > 0 ? value : fallback
+}
+
+/** The quick session took a message – if it makes no tool call for it in time, the main session answers */
+function watchQuickAnswer(note: ChannelNote): void {
+  const id = note.meta.message_id
+  if (!id) return
+  clearTimeout(quickAnswerTimers.get(id))
+  quickAnswerTimers.set(id, setTimeout(() => {
+    quickAnswerTimers.delete(id)
+    const msg = routedMessages.get(id)
+    if (!msg) return
+    routedMessages.delete(id)
+    log('Quick session did not answer – the main session answers')
+    dispatch(msg, 'main', '[The quick session did not answer]\n')
+  }, QUICK_ANSWER_MS))
+  quickAnswerTimers.get(id)?.unref()
+}
+
+/** A quick tool call shows it is working on a message: the one it names, or every open one */
+function quickAnswered(args: ToolArgs): void {
+  const named = [args.reply_to, args.message_id].find(isValidId)
+  const ids = named && quickAnswerTimers.has(named) ? [named] : [...quickAnswerTimers.keys()]
+  ids.forEach(id => {
+    clearTimeout(quickAnswerTimers.get(id))
+    quickAnswerTimers.delete(id)
+  })
+}
 const QUICK_TOOL_NAMES: readonly string[] = [
   'reply', 'edit_message', 'phone_action', 'remember', 'forget',
   'note_save', 'notes_list', 'note_read', 'list_items', 'list_add', 'list_check', 'list_remove', 'escalate',
@@ -1428,6 +1462,8 @@ const QUICK_INSTRUCTIONS = [
   '  short reason instead of replying – the main session answers (it can ask the user for approval on the phone).',
   '- A tool you lack or a refused tool is never the user\'s problem: never tell them something is blocked or ask them to change',
   '  permissions – escalate instead. Notes go into folders with note_save (folder), no shell needed.',
+  '- Every message ends in exactly one tool call: reply (with reply_to = its message_id) or escalate. Text you write in your',
+  '  transcript never reaches the user – an answer without the reply tool is lost, and the main session takes the message over.',
   '- Never both reply and escalate for the same message.',
 ].join('\n')
 
@@ -1441,6 +1477,7 @@ function sendToQuick(msg: Inbound, note: ChannelNote): void {
   const waiting = quick.waiting
   if (waiting) {
     quick.waiting = null
+    watchQuickAnswer(note)
     waiting(note)
     return
   }
@@ -1482,7 +1519,10 @@ function handleWorkerNext({ req, server }: Ctx): Promise<Response> {
   server.timeout(req, 0) // the poll waits longer than the server's idle timeout
   quick.lastPoll = Date.now()
   const queued = quick.queue.shift()
-  if (queued) return Promise.resolve(json(queued))
+  if (queued) {
+    watchQuickAnswer(queued)
+    return Promise.resolve(json(queued))
+  }
   quick.waiting?.(null) // an older poll (worker restarted) ends empty
   return new Promise(resolve => {
     const answer = (note: ChannelNote | null): void => {
@@ -1506,6 +1546,7 @@ async function handleWorkerTool({ req, server }: Ctx): Promise<Response> {
   const handler = QUICK_TOOL_NAMES.includes(name) ? TOOL_HANDLERS[name] : undefined
   if (!handler) return json({ ...textResult(`Unknown tool: ${name}`), isError: true })
   markActivity()
+  quickAnswered(args)
   try {
     toolCaller = 'quick'
     const pending = handler(args)

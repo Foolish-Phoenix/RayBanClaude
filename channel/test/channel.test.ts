@@ -13,6 +13,8 @@ const TEST_PORT = 18797
 const BASE = `http://127.0.0.1:${TEST_PORT}`
 const WAIT_MS = 5000
 const POLL_MS = 50
+/** The quick session's answer window in the tests (RAYBANCLAUDE_QUICK_ANSWER_MS) */
+const QUICK_ANSWER_MS = 1000
 /** Polls to wait for a ping to reach the server (no answer comes back) */
 const PING_SETTLE_POLLS = 4
 const AUTH_ATTEMPTS = 10
@@ -43,7 +45,7 @@ interface RpcMessage {
 }
 
 const home = mkdtempSync(join(tmpdir(), 'raybanclaude-test-'))
-const testEnv = { ...process.env, HOME: home, USERPROFILE: home, RAYBANCLAUDE_PORT: String(TEST_PORT), RAYBANCLAUDE_NO_BROWSER: '1' }
+const testEnv = { ...process.env, HOME: home, USERPROFILE: home, RAYBANCLAUDE_PORT: String(TEST_PORT), RAYBANCLAUDE_NO_BROWSER: '1', RAYBANCLAUDE_QUICK_ANSWER_MS: String(QUICK_ANSWER_MS) }
 const BRIDGE_INIT_ID = 1
 const BRIDGE_CALL_ID = 2
 const received: RpcMessage[] = []
@@ -760,6 +762,20 @@ describe('Quick session (worker)', () => {
     await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.message_id === 'quick-3')
     ws.close()
     void thirdPoll.catch(() => undefined) // still waiting when the server stops
+  })
+
+  test('a message the quick session leaves without a tool call goes to the main session', async () => {
+    const { ws } = await openSocket()
+    const poll = worker('/next')
+    await Bun.sleep(POLL_MS)
+    ws.send(JSON.stringify({ id: 'quick-4', text: 'How are you today?', source: 'iphone', mode: 'General' }))
+    expect(((await (await poll).json()) as { meta: Record<string, string> }).meta.message_id).toBe('quick-4')
+    // The quick session writes its answer into its transcript instead of calling reply – nothing reaches the phone
+    const main = await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.message_id === 'quick-4')
+    expect(String(main.content)).toContain('[The quick session did not answer]')
+    // A late hand-over does not send it a second time
+    expect(await workerTool('escalate', { message_id: 'quick-4' })).toContain('Unknown message_id')
+    ws.close()
   })
 })
 
