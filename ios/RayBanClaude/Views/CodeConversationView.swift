@@ -315,8 +315,8 @@ struct CodeArchiveSheet: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    if let entries {
-                        ForEach(CodeConversationLayout.groups(entries)) { group in
+                    if let loaded = entries {
+                        ForEach(CodeConversationLayout.groups(loaded)) { group in
                             CodeEntryGroupView(group: group, project: project, viewModel: viewModel) { older in
                                 shown = older
                                 entries = nil
