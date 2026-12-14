@@ -105,6 +105,17 @@ final class SessionViewModel: ObservableObject {
     /// headset or the iPhone itself
     @Published private(set) var listenerPresent = false
 
+    /// Phone only (no glasses or headset to say "Hey Balaur" through): a tap starts a conversation that keeps the mic open
+    /// after every answer, like Claude's voice mode – until the stop button, leaving the app or 5 minutes of silence
+    @Published private(set) var conversationMode = false
+    private var conversationLastHeard = Date.distantPast
+    private var conversationListenStarted = Date.distantPast
+    private var conversationQuickStops = 0
+    private let conversationSilenceLimit: TimeInterval = 5 * 60
+    /// A listen that ends this fast without a word counts as a failed start; three in a row end the conversation
+    private let conversationQuickStop: TimeInterval = 2
+    private let conversationMaxQuickStops = 3
+
     /// Another app, a call or iOS has the microphone – the wake word waits and takes it back once it is free
     @Published private(set) var micYielded = false
     private var micResumeTask: Task<Void, Never>?
@@ -523,6 +534,7 @@ final class SessionViewModel: ObservableObject {
                 return
             }
             self.speechManager.quiet = false
+            if self.continueConversation() { return }
             // canTalk instead of isConnected – otherwise there was never a follow-up without a PC (direct)
             // A call, text or route waiting for yes or no: always listen for the answer
             if (self.config.autoListen || self.phoneActions.confirmation != nil) && self.canTalk {
@@ -620,6 +632,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Back to the resting state – with the wake word, the app listens for "Hey Balaur" again.
     func goIdle() {
+        if !isProcessing, !speechManager.isSpeaking, continueConversation() { return }
         updateWakeWordGate()
         guard !speechManager.isSpeaking else { return }
         if canTalk && wakeWordActive {
@@ -723,6 +736,7 @@ final class SessionViewModel: ObservableObject {
         switch phase {
         case .background:
             isInBackground = true
+            conversationMode = false // leaving the app ends a phone-only conversation
             if !config.listenWhenLocked { endExchange() }
             wakeWordPause.appDidEnterBackground()
             updateWakeWordGate()
@@ -910,14 +924,54 @@ final class SessionViewModel: ObservableObject {
 
     /// Microphone button: listen immediately in standby or idle, cancel while listening
     func toggleListening() {
+        if conversationMode {
+            endConversation()
+            return
+        }
         if speechManager.listenMode == .command {
             speechManager.stopListening()
             endExchange()
             goIdle()
         } else {
             endExchange() // the mic button lets Claude pick the head
+            if !listenerPresent {
+                // Only the phone: an open conversation instead of a single question
+                conversationMode = true
+                conversationLastHeard = Date()
+                conversationQuickStops = 0
+                conversationListenStarted = Date()
+            }
             startListening()
         }
+    }
+
+    /// The stop button (or leaving the app): the conversation's mic closes
+    func endConversation() {
+        guard conversationMode else { return }
+        conversationMode = false
+        if speechManager.listenMode == .command { speechManager.stopListening() }
+        endExchange()
+        goIdle()
+    }
+
+    /// In a phone-only conversation: listen again and return true – false when there is no conversation (any more)
+    private func continueConversation() -> Bool {
+        guard conversationMode, canTalk else { return false }
+        guard !isInBackground, Date().timeIntervalSince(conversationLastHeard) <= conversationSilenceLimit else {
+            conversationMode = false
+            return false
+        }
+        // A microphone that stops right away again and again would loop – give up after a few tries
+        let quick = Date().timeIntervalSince(conversationListenStarted) < conversationQuickStop
+        conversationQuickStops = quick ? conversationQuickStops + 1 : 0
+        guard conversationQuickStops < conversationMaxQuickStops else {
+            conversationMode = false
+            notice = "Conversation ended – the microphone kept stopping"
+            return false
+        }
+        conversationListenStarted = Date()
+        startListening()
+        return conversationMode
     }
 
     func startListening(noSpeechTimeout: TimeInterval? = nil) {
@@ -926,6 +980,7 @@ final class SessionViewModel: ObservableObject {
             state = .listening
             errorMessage = nil
         } catch {
+            conversationMode = false // no endless retry when the mic cannot start
             errorMessage = error.localizedDescription
             goIdle()
         }
@@ -1115,6 +1170,10 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func handleUserSpeech(_ spoken: String) async {
+        if conversationMode {
+            conversationLastHeard = Date()
+            conversationQuickStops = 0
+        }
         // Open approval or follow-up question? Then "yes"/"no" is the answer to it.
         if let request = pendingPermission, let allow = Self.interpretYesNo(spoken) {
             await answerPermission(request, allow: allow)

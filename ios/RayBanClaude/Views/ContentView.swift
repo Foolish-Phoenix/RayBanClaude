@@ -230,7 +230,7 @@ struct ContentView: View {
         switch viewModel.state {
         case .disconnected: return "Not connected"
         case .idle, .standby: return restingNote?.label ?? "\(name) is ready"
-        case .listening: return "Listening …"
+        case .listening: return viewModel.conversationMode ? "Conversation on" : "Listening …"
         case .thinking: return "\(name) is thinking …"
         case .speaking: return "\(name) is speaking"
         }
@@ -241,7 +241,9 @@ struct ContentView: View {
         case .disconnected: return "Tap the orb to connect"
         case .standby: return "Say \"Hey Balaur\" or tap the orb"
         case .idle: return restingNote?.hint ?? (viewModel.config.wakeWordEnabled ? "Tap the orb to talk" : "Tap the orb and ask anything")
-        case .listening: return "Tap the orb when you are done"
+        case .listening: return viewModel.conversationMode
+            ? "Just talk – it ends after 5 minutes of quiet or with the stop button"
+            : "Tap the orb when you are done"
         case .thinking: return viewModel.activeFrameSource == .rayBan ? "Looking and thinking" : "Thinking it over"
         case .speaking: return "Tap the orb or say \"stop\" to interrupt"
         }
@@ -548,8 +550,8 @@ struct ContentView: View {
         if viewModel.lowBatteryMode { return ("Low battery", "battery.25", "Wake word off to save battery – tap the orb to talk") }
         if !viewModel.listenerPresent {
             return viewModel.config.wakeWordDevices == .anyHeadset
-                ? ("No headset", "headphones", "\"Hey Balaur\" needs a headset – tap the orb to talk")
-                : ("Glasses off", "eyeglasses", "\"Hey Balaur\" needs the glasses – tap the orb to talk")
+                ? ("No headset", "headphones", "\"Hey Balaur\" needs a headset – tap the orb for a conversation")
+                : ("Glasses off", "eyeglasses", "\"Hey Balaur\" needs the glasses – tap the orb for a conversation")
         }
         return nil
     }
@@ -828,6 +830,7 @@ struct ContentView: View {
     }
 
     private var micButtonIcon: String {
+        if viewModel.conversationMode, viewModel.state != .speaking { return "stop.fill" }
         switch viewModel.state {
         case .listening: return "mic.fill"
         case .thinking: return "ellipsis"
@@ -838,6 +841,7 @@ struct ContentView: View {
     }
 
     private var micAccessibilityLabel: String {
+        if viewModel.conversationMode, viewModel.state != .speaking { return "End the conversation" }
         switch viewModel.state {
         case .listening: return "Stop listening"
         case .speaking: return "Interrupt speech"
