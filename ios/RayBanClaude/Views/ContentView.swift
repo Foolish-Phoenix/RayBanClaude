@@ -83,7 +83,7 @@ struct ContentView: View {
                     HeadSelectorCard(chosen: $viewModel.chosenHead, active: viewModel.activeHead,
                                      names: viewModel.bridge.headNames)
                     VoiceOrb(state: viewModel.state, color: headTint, title: orbTitle, subtitle: orbSubtitle,
-                             transcription: viewModel.currentTranscription, action: micAction)
+                             transcription: viewModel.currentTranscription, restingIcon: restingNote?.icon, action: micAction)
                     cameraCard
                     expertModeSection
                     if !viewModel.phoneActions.timers.isEmpty {
@@ -240,7 +240,7 @@ struct ContentView: View {
         switch viewModel.state {
         case .disconnected: return "Tap the orb to connect"
         case .standby: return "Say \"Hey Balaur\" or tap the orb"
-        case .idle: return viewModel.config.wakeWordEnabled ? "Tap the orb to talk" : "Tap the orb and ask anything"
+        case .idle: return restingNote?.hint ?? (viewModel.config.wakeWordEnabled ? "Tap the orb to talk" : "Tap the orb and ask anything")
         case .listening: return "Tap the orb when you are done"
         case .thinking: return viewModel.activeFrameSource == .rayBan ? "Looking and thinking" : "Thinking it over"
         case .speaking: return "Tap the orb or say \"stop\" to interrupt"
@@ -540,14 +540,16 @@ struct ContentView: View {
     }
 
     /// Resting with the wake word paused or the microphone lent to another app → say so instead of "Ready"
-    private var restingNote: (label: String, icon: String)? {
+    /// Why "Hey Balaur" is not listening right now – the same words on the state pill and the orb, which rests grey
+    private var restingNote: (label: String, icon: String, hint: String)? {
         guard viewModel.state == .idle, viewModel.config.wakeWordEnabled else { return nil }
-        if viewModel.wakeWordPause.isPaused { return ("Paused", "mic.slash") }
-        if viewModel.micYielded { return ("Mic in use", "mic.slash") }
-        if viewModel.lowBatteryMode { return ("Low battery – tap the mic", "battery.25") }
+        if viewModel.wakeWordPause.isPaused { return ("Paused", "mic.slash", "Wake word paused – tap the orb to talk") }
+        if viewModel.micYielded { return ("Mic in use", "mic.slash", "Another app has the mic – tap the orb to talk") }
+        if viewModel.lowBatteryMode { return ("Low battery", "battery.25", "Wake word off to save battery – tap the orb to talk") }
         if !viewModel.listenerPresent {
-            return viewModel.config.wakeWordDevices == .anyHeadset ? ("No headset – tap the mic", "headphones")
-                                                                    : ("Glasses off – tap the mic", "eyeglasses")
+            return viewModel.config.wakeWordDevices == .anyHeadset
+                ? ("No headset", "headphones", "\"Hey Balaur\" needs a headset – tap the orb to talk")
+                : ("Glasses off", "eyeglasses", "\"Hey Balaur\" needs the glasses – tap the orb to talk")
         }
         return nil
     }

@@ -55,38 +55,57 @@ struct HeadSelectorCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("ACTIVE PERSONA")
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(1.2)
-                    .foregroundStyle(Color.hudMuted)
-                Spacer()
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.easeInOut(duration: 0.25)) { chosen = nil }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "wand.and.stars").font(.system(size: 10, weight: .semibold))
-                        Text("Auto-Route: \(chosen == nil ? "ON" : "OFF")")
-                            .font(.hudMono(10, weight: .semibold))
-                    }
-                    .foregroundStyle(chosen == nil ? Color.hudInk : Color.hudMuted)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(chosen == nil ? Color.hudElevated : Color.clear, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.hudLineStrong, lineWidth: HUDMetrics.hairline))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Auto-Route, Claude picks the head, \(chosen == nil ? "on" : "off")")
-            }
+            Text("ACTIVE PERSONA")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.2)
+                .foregroundStyle(Color.hudMuted)
             HStack(spacing: 8) {
                 ForEach(Head.allCases) { head in
                     headButton(head)
                 }
             }
+            autoRouteButton
         }
         .padding(14)
         .hudPanel()
+    }
+
+    /// As wide as the three heads, a third of their height: lit with all three head colors while Claude picks
+    private var autoRouteButton: some View {
+        let on = chosen == nil
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let heads = LinearGradient(colors: Head.allCases.map(\.color), startPoint: .leading, endPoint: .trailing)
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.easeInOut(duration: 0.25)) { chosen = nil }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "wand.and.stars").font(.system(size: 13, weight: .semibold))
+                Text("Auto-Route").font(.system(size: 13, weight: .semibold))
+                Text(on ? "Claude picks the head" : "Tap to let Claude pick")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.hudMuted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                Text(on ? "ON" : "OFF")
+                    .font(.hudMono(10, weight: .bold))
+                    .foregroundStyle(on ? Color.hudBackground : Color.hudMuted)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(on ? AnyShapeStyle(heads) : AnyShapeStyle(Color.hudElevated), in: Capsule())
+            }
+            .foregroundStyle(on ? Color.hudInk : Color.hudMuted)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .background(on ? Color.hudElevated : Color.hudElevated.opacity(0.4), in: shape)
+            .overlay(shape.strokeBorder(on ? AnyShapeStyle(heads) : AnyShapeStyle(Color.hudLine), lineWidth: on ? 1.5 : HUDMetrics.hairline))
+            .shadow(color: on ? Color.white.opacity(0.08) : .clear, radius: 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Auto-Route, Claude picks the head, \(on ? "on" : "off")")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func headButton(_ head: Head) -> some View {
@@ -136,9 +155,15 @@ struct VoiceOrb: View {
     let title: String
     let subtitle: String
     let transcription: String
+    /// The wake word is off (glasses off, paused, mic in use, low battery): the orb rests – grey, still, this icon inside
+    var restingIcon: String?
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var resting: Bool { restingIcon != nil }
+    /// A resting orb is drawn in grey so it does not look ready to listen
+    private var tint: Color { resting ? .hudMuted : color }
 
     private static let size: CGFloat = 176
     private static let barCount = 5
@@ -166,7 +191,7 @@ struct VoiceOrb: View {
                     .contentTransition(.opacity)
                 Text(transcription.isEmpty ? subtitle : "“\(transcription)”")
                     .font(.system(size: 13, weight: transcription.isEmpty ? .regular : .medium))
-                    .foregroundStyle(transcription.isEmpty ? Color.hudMuted : color)
+                    .foregroundStyle(transcription.isEmpty ? Color.hudMuted : tint)
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
                     .padding(.horizontal, 16)
@@ -174,11 +199,12 @@ struct VoiceOrb: View {
         }
         .padding(.vertical, 18)
         .frame(maxWidth: .infinity)
-        .hudPanel(tint: color)
+        .hudPanel(tint: tint)
     }
 
     private func orb(time: TimeInterval) -> some View {
-        let outerSpeed = lively ? 40.0 : 12.0
+        let color = tint
+        let outerSpeed = lively ? 40.0 : resting ? 0 : 12.0
         let pulse = lively ? 1 + 0.04 * sin(time * 3) : 1 + 0.015 * sin(time)
         return ZStack {
             // Soft glow
@@ -191,9 +217,9 @@ struct VoiceOrb: View {
                     .stroke(color.opacity(0.45), style: StrokeStyle(lineWidth: 1.2, dash: [3, 7]))
                 ForEach(Array(Head.allCases.enumerated()), id: \.element) { index, head in
                     Circle()
-                        .fill(head.color)
+                        .fill(head.color.opacity(resting ? 0.35 : 1))
                         .frame(width: 7, height: 7)
-                        .shadow(color: head.color, radius: 4)
+                        .shadow(color: resting ? .clear : head.color, radius: 4)
                         .offset(y: -Self.size / 2 + 4)
                         .rotationEffect(.degrees(Double(index) * 120))
                 }
@@ -210,10 +236,10 @@ struct VoiceOrb: View {
             .scaleEffect(pulse)
             // Center orb
             Circle()
-                .fill(RadialGradient(colors: [color.opacity(0.95), color.opacity(0.55)], center: .center,
-                                     startRadius: 2, endRadius: Self.size * 0.22))
+                .fill(RadialGradient(colors: [color.opacity(resting ? 0.45 : 0.95), color.opacity(resting ? 0.25 : 0.55)],
+                                     center: .center, startRadius: 2, endRadius: Self.size * 0.22))
                 .frame(width: Self.size * 0.42, height: Self.size * 0.42)
-                .shadow(color: color.opacity(0.6), radius: lively ? 22 : 12)
+                .shadow(color: resting ? .clear : color.opacity(0.6), radius: lively ? 22 : 12)
             centerContent(time: time)
         }
     }
@@ -225,6 +251,8 @@ struct VoiceOrb: View {
             ProgressView().tint(Color.hudBackground)
         case .disconnected:
             Image(systemName: "wifi.slash").font(.system(size: 22, weight: .semibold)).foregroundStyle(Color.hudBackground)
+        case .idle where restingIcon != nil:
+            Image(systemName: restingIcon ?? "mic.slash").font(.system(size: 22, weight: .semibold)).foregroundStyle(Color.hudInk)
         default:
             HStack(spacing: 3) {
                 ForEach(0..<Self.barCount, id: \.self) { index in
