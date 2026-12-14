@@ -107,6 +107,21 @@ final class AudioSessionManager {
             return
         }
         print("[Audio] No glasses and no Bluetooth microphone – using the iPhone")
+        routeToSpeakerIfOnEarpiece()
+    }
+
+    /// With only the iPhone, the voice comes from the loudspeaker. In voice-chat mode iOS ignores
+    /// `.defaultToSpeaker` and plays through the earpiece at the top, as on a phone call. Wired headphones and
+    /// Bluetooth headsets are not the earpiece, so they keep the voice; iOS drops the override when one connects.
+    func routeToSpeakerIfOnEarpiece() {
+        let session = AVAudioSession.sharedInstance()
+        guard session.category == .playAndRecord,
+              session.currentRoute.outputs.contains(where: { $0.portType == .builtInReceiver }) else { return }
+        do {
+            try session.overrideOutputAudioPort(.speaker)
+        } catch {
+            print("[Audio] Switching to the loudspeaker failed: \(error)")
+        }
     }
 
     private func setPreferred(_ input: AVAudioSessionPortDescription, in session: AVAudioSession) {
@@ -198,7 +213,9 @@ final class AudioSessionManager {
         // Glasses (back) or route changed externally → take the glasses back, but only while the app is
         // using the audio itself – never touch the route of another app's music.
         guard isHoldingSession, !isClearVoice else { return }
-        if reason == .newDeviceAvailable || reason == .override || reason == .routeConfigurationChange {
+        // A headset taken off: the voice would fall back to the earpiece – the loudspeaker takes it
+        if reason == .newDeviceAvailable || reason == .oldDeviceUnavailable || reason == .override
+            || reason == .routeConfigurationChange {
             routeToBluetoothMicIfAvailable()
         }
     }
