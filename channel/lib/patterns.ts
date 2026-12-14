@@ -208,3 +208,12 @@ export const PROJECT_NAME = /^[\p{L}\p{N}_-][\p{L}\p{N} _-]{0,39}$/u
 // Matches: ".git", "node_modules", "__pycache__", "target" (Rust builds), ".venv", ".env"; rejects: ".balaur.json", "index.html", "app.js".
 // https://regex101.com/?flavor=javascript&regex=%5E%28%3F%3Anode_modules%7C__pycache__%7Ctarget%7C%5C.%28%3F!balaur%5C.json%24%29.%2A%29%24&flags=&testString=node_modules%0Atarget%0A.env%0A.balaur.json%0Aindex.html
 export const SKIPPED_CODE_ENTRY = /^(?:node_modules|__pycache__|target|\.(?!balaur\.json$).*)$/
+
+// A condensed conversation's archive file: archive-<from>-<to>[-n].jsonl.gz, times as YYYYMMDDTHHMMSS.
+// Matches: "archive-20261214T100000-20261214T100800.jsonl.gz", "archive-20261214T100000-20261214T100800-2.jsonl.gz"; rejects: "../thread.jsonl", "archive-1.jsonl.gz".
+// https://regex101.com/?flavor=javascript&regex=%5Earchive-%5Cd%7B8%7DT%5Cd%7B6%7D-%5Cd%7B8%7DT%5Cd%7B6%7D%28%3F%3A-%5Cd%7B1%2C3%7D%29%3F%5C.jsonl%5C.gz%24&flags=&testString=archive-20261214T100000-20261214T100800.jsonl.gz
+export const ARCHIVE_NAME = /^archive-\d{8}T\d{6}-\d{8}T\d{6}(?:-\d{1,3})?\.jsonl\.gz$/
+
+// Characters of an ISO time dropped for an archive name. Matches: "-", ":", "." and the milliseconds "123Z" in "2026-12-14T10:00:00.123Z"; rejects: digits and "T".
+// https://regex101.com/?flavor=javascript&regex=%5B-%3A%5D%7C%5C.%5Cd%2BZ%24&flags=g&testString=2026-12-14T10%3A00%3A00.123Z
+export const ISO_STAMP_DROP = /[-:]|\.\d+Z$/g

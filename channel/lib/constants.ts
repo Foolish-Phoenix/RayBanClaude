@@ -210,3 +210,18 @@ export const MAX_SUMMARY_CHARS = 8000
 export const PROJECT_META_FILE = '.balaur.json'
 export const PROJECT_SUMMARY_FILE = 'SUMMARY.md'
 export const PROJECT_SUMMARY_LINE_CHARS = 120
+
+// ── Code conversations (lib/code-threads.ts) ──
+export const MAX_CODE_POST_CHARS = 1000
+export const MAX_PROGRESS_CHARS = 200
+export const MAX_CODE_OPTIONS = 4
+export const MAX_CODE_OPTION_CHARS = 40
+export const COMPACT_AFTER_ENTRIES = 300
+export const COMPACT_KEEP_LAST = 20
+export const MAX_THREAD_SENT = 200
+export const MAX_INBOUND_REMEMBERED = 50
+export const THREAD_FILE = 'thread.jsonl'
+export const CHANGELOG_FILE = 'CHANGELOG.md'
+export const CODE_THREADS_DIR_NAME = 'code-threads'
+export const ENTRY_ID_RANDOM_BYTES = 2
+export const MAX_ARCHIVE_SUFFIX = 999
