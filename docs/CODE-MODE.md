@@ -25,6 +25,26 @@ Build small programs by talking to Balaur. Claude Code writes them on the server
 
 Other languages can be viewed but not run on the iPhone.
 
+## Conversations
+
+Every project has its own conversation with Claude (Code tab → a project → **Conversation**), laid out like Claude's own apps. Claude talks there instead of answering out loud every time, with five kinds of messages:
+
+| Kind | What it is | Read aloud by default |
+|---|---|---|
+| Plan | What Claude is about to do, before it starts | no |
+| Progress | Steps along the way (folded into "Working… N steps") | no |
+| Done | What changed, when the work is finished – also written to the project's `CHANGELOG.md` | **yes** |
+| Needs you | A question or decision; Claude waits for your answer | **yes** |
+| Problem | Something failed, and why | no |
+
+- **Settings → Code** has a switch per kind. Everything is always shown in the conversation; the switches only decide what is read aloud.
+- **Needs you by voice:** the question comes with a chime. Just answer out loud – "yes", "no", one of the offered options, "the second one", or, when there are no options, anything you say. If the answer is unclear Balaur asks "Sorry – which one?" once. The question waits two minutes for a spoken answer; after that, tap an answer in the conversation. The Code tab shows a gold dot while a question waits.
+- **Typing or speaking in a conversation:** the text field and the mic at the bottom send straight to that project.
+- **Live screen:** "Code: <name> – working…" shows while Claude works on a project (its newest message is a Plan or Progress from the last ten minutes); tap it to open the Code tab.
+- **Condensing:** ⋯ → **Condense conversation** (or say "condense the conversation"; Claude also offers it once a conversation passes 300 messages). Claude writes a summary – what was built, decisions, open issues, key files – that replaces the older part; the last 20 messages and every unanswered question stay. The older part is kept in a zipped archive on the server and opens from the summary card with **Show full history** (a copy is then kept on the phone).
+- **On the phone:** every conversation is copied to the iPhone (`Balaur Projects/.conversations`), so you can read where you left off even without the server.
+- **On the server:** `~/.claude/channels/raybanclaude/code-threads/<project>/` holds `thread.jsonl` and the `archive-*.jsonl.gz` files.
+
 ## Where the files are
 
 - **Server:** `~/Balaur Projects/<name>/`. You can change this with `CODE_DIR=/path` in `~/.claude/channels/raybanclaude/.env`. If you do, Claude asks for approval for each file edit there, because the pre-approval in `start.sh` covers `~/Balaur Projects` only.
