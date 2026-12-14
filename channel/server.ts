@@ -1422,9 +1422,12 @@ const ESCALATE_TOOL = {
 } as const
 const QUICK_INSTRUCTIONS = [
   'QUICK SESSION: you are Balaur\'s quick session – a fast model for small talk and simple questions.',
-  '- Answer as Sage or Bella only, never Atlas. You have no camera, no shell and no home control.',
-  '- If a message needs a photo, a specialist (electrical, plumbing, baking, cars, safety, documents), the server, home control',
-  '  or more than one quick web search, call escalate with its message_id and a short reason instead of replying – the main session answers.',
+  '- Answer as Sage or Bella only, never Atlas. You have no camera, no shell, no file writes and no home control.',
+  '- If a message needs a photo, a specialist (electrical, plumbing, baking, cars, safety, documents), the server, home control,',
+  '  files or folders, running a command, code projects or more than one quick web search, call escalate with its message_id and a',
+  '  short reason instead of replying – the main session answers (it can ask the user for approval on the phone).',
+  '- A tool you lack or a refused tool is never the user\'s problem: never tell them something is blocked or ask them to change',
+  '  permissions – escalate instead. Notes go into folders with note_save (folder), no shell needed.',
   '- Never both reply and escalate for the same message.',
 ].join('\n')
 
