@@ -119,6 +119,41 @@ struct CodeBadge: View {
 
 // MARK: - One project
 
+/// "Conversation" at the top of a project, with the questions waiting for an answer
+struct CodeConversationRow: View {
+    @ObservedObject var viewModel: SessionViewModel
+    @ObservedObject var store: CodeConversationStore
+    let project: String
+
+    var body: some View {
+        let waiting = store.unanswered(in: project)
+        let last = store.threads[project]?.last
+        NavigationLink {
+            CodeConversationView(viewModel: viewModel, project: project)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "bubble.left.and.bubble.right").foregroundStyle(Color.hudCyan)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Conversation").foregroundStyle(Color.hudInk)
+                    if let last {
+                        Text(last.text).font(.caption).foregroundStyle(Color.hudMuted).lineLimit(1)
+                    }
+                }
+                Spacer()
+                if waiting > 0 {
+                    Text("\(waiting)")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.hudBackground)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.hudGold, in: Capsule())
+                        .accessibilityLabel("\(waiting) waiting for your answer")
+                }
+            }
+        }
+    }
+}
+
 struct CodeProjectView: View {
     @ObservedObject var viewModel: SessionViewModel
     @ObservedObject var store: CodeStore
@@ -133,6 +168,9 @@ struct CodeProjectView: View {
     var body: some View {
         List {
             Group {
+                Section {
+                    CodeConversationRow(viewModel: viewModel, store: viewModel.conversations, project: name)
+                }
                 if let project {
                     Section("Summary") {
                         if project.summary.isEmpty {

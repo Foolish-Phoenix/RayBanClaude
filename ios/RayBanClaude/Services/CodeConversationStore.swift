@@ -25,6 +25,8 @@ struct CodeEntry: Codable, Identifiable, Equatable {
 @MainActor
 final class CodeConversationStore: ObservableObject {
     @Published private(set) var threads: [String: [CodeEntry]] = [:]
+    /// Goes up whenever an archive arrives, so an open history sheet can load it
+    @Published private(set) var archivesLoaded = 0
 
     static let root = CodeStore.root.appendingPathComponent(".conversations", isDirectory: true)
     private let fileManager = FileManager.default
@@ -66,7 +68,20 @@ final class CodeConversationStore: ObservableObject {
         guard let url = archiveURL(project: project, name: name), let data = try? JSONEncoder().encode(entries) else { return }
         try? fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
+        archivesLoaded += 1
     }
+
+    /// The project Claude is working on right now: its newest message is a Plan or Progress from the last few minutes
+    func workingProject(now: Date = Date()) -> String? {
+        threads.compactMap { project, entries -> (String, Date)? in
+            guard let last = entries.last, last.kind == "plan" || last.kind == "progress",
+                  let at = CodeConversationLayout.date(last.at), now.timeIntervalSince(at) < Self.workingWindow else { return nil }
+            return (project, at)
+        }
+        .max { $0.1 < $1.1 }?.0
+    }
+
+    private static let workingWindow: TimeInterval = 10 * 60
 
     // MARK: Pure
 

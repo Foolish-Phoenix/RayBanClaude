@@ -83,6 +83,10 @@ final class SessionViewModel: ObservableObject {
         var retried = false
     }
     @Published private(set) var pendingCodeQuestion: CodeQuestion?
+    /// The mic in a Code conversation was tapped: the next thing the user says goes to this project
+    @Published private(set) var codeListenProject: String?
+    private var codeListenStarted = Date.distantPast
+    private let codeListenLifetime: TimeInterval = 60
     /// Notes said while Claude couldn't be reached
     let offlineNotes = OfflineNotes()
     let phoneActions = PhoneActionHandler()
@@ -1054,6 +1058,28 @@ final class SessionViewModel: ObservableObject {
         return interpretYesNo(text).map { $0 ? "yes" : "no" }
     }
 
+    /// The mic button of a Code conversation: listen now, send what is said to that project
+    func listenForCode(project: String) {
+        if codeListenProject == project, speechManager.listenMode == .command {
+            codeListenProject = nil
+            toggleListening() // a second tap cancels
+            return
+        }
+        codeListenProject = project
+        codeListenStarted = Date()
+        endExchange()
+        startListening()
+    }
+
+    /// True when what the user said was meant for a Code conversation's mic
+    private func answerCodeListen(_ spoken: String) async -> Bool {
+        guard let project = codeListenProject else { return false }
+        codeListenProject = nil
+        guard Date().timeIntervalSince(codeListenStarted) <= codeListenLifetime else { return false }
+        await sendCodeMessage("[Code: \(project)] \(spoken)")
+        return true
+    }
+
     /// True when what the user said went to a waiting "Needs you" question
     private func answerCodeQuestion(_ spoken: String) async -> Bool {
         guard var question = pendingCodeQuestion else { return false }
@@ -1105,6 +1131,7 @@ final class SessionViewModel: ObservableObject {
         }
         pendingOpenApp = nil
         // A "Needs you" question from a Code project was read aloud – this is its answer
+        if await answerCodeListen(spoken) { return }
         if await answerCodeQuestion(spoken) { return }
         // Time, timers, gallery, watch, translator … – answered on the iPhone, also without the PC
         if !isProcessing, let intent = LocalIntent.parse(spoken, ownLanguage: config.speechLanguage), await runLocal(intent, said: spoken) {

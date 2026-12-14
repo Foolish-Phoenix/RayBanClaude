@@ -33,6 +33,8 @@ enum AppTab: String, CaseIterable, Identifiable {
 struct AppTabBar: View {
     @Binding var selection: AppTab
     var tint: Color = .hudCyan
+    /// Code questions waiting for an answer – a dot on the Code tab
+    var codeBadge: Int = 0
 
     var body: some View {
         HStack(spacing: 4) {
@@ -44,6 +46,11 @@ struct AppTabBar: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: tab.icon).font(.system(size: 17, weight: active ? .semibold : .regular))
+                            .overlay(alignment: .topTrailing) {
+                                if tab == .code, codeBadge > 0 {
+                                    Circle().fill(Color.hudGold).frame(width: 8, height: 8).offset(x: 6, y: -3)
+                                }
+                            }
                         Text(tab.title).font(.system(size: 10, weight: .semibold))
                     }
                     .foregroundStyle(active ? tint : Color.hudMuted)
@@ -54,7 +61,7 @@ struct AppTabBar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(tab.title)
+                .accessibilityLabel(tab == .code && codeBadge > 0 ? "\(tab.title), \(codeBadge) waiting" : tab.title)
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
@@ -66,6 +73,35 @@ struct AppTabBar: View {
         .padding(.horizontal, 16)
         .padding(.bottom, 4)
         .animation(.easeInOut(duration: 0.2), value: selection)
+    }
+}
+
+/// The tab bar with the Code badge, redrawn when a Code conversation changes
+struct AppTabBarHost: View {
+    @Binding var selection: AppTab
+    var tint: Color
+    @ObservedObject var conversations: CodeConversationStore
+
+    var body: some View {
+        AppTabBar(selection: $selection, tint: tint, codeBadge: conversations.unansweredCount)
+    }
+}
+
+/// "Code: Tip Calc – working…" on the Live screen while Claude works on a project; tapping it opens the Code tab
+struct CodeWorkingPill: View {
+    @ObservedObject var conversations: CodeConversationStore
+    var open: () -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            if let project = conversations.workingProject(now: context.date) {
+                Button(action: open) {
+                    StatusPill(icon: "chevron.left.forwardslash.chevron.right", text: "Code: \(project) – working…", color: .hudCyan)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the Code tab")
+            }
+        }
     }
 }
 

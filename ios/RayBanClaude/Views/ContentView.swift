@@ -17,7 +17,9 @@ struct ContentView: View {
 
     var body: some View {
         tabContent
-            .safeAreaInset(edge: .bottom, spacing: 0) { AppTabBar(selection: $tab, tint: headTint) }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                AppTabBarHost(selection: $tab, tint: headTint, conversations: viewModel.conversations)
+            }
             .sheet(item: messageDraftBinding) { draft in
                 MessageComposeView(draft: draft) { viewModel.phoneActions.messageDraft = nil }
                     .ignoresSafeArea()
@@ -144,6 +146,7 @@ struct ContentView: View {
                     connectionPill
                     stateChip
                     micPill
+                    CodeWorkingPill(conversations: viewModel.conversations) { tab = .code }
                 }
             }
         }
