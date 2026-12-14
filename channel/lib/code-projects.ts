@@ -241,8 +241,11 @@ export const CODE_PROJECT_TOOL = {
 
 type CodeArgs = Readonly<Record<string, unknown>>
 
+/** The code_project tool; current() is the project opened last */
+export type CodeToolHandler = ((args: CodeArgs) => string) & { readonly current: () => string | null }
+
 /** The code_project tool with its "current project" (kept in memory only); onSync sends a manifest to the app */
-export function codeToolHandler(root: string, onSync: (manifest: Manifest) => void, now: () => Date): (args: CodeArgs) => string {
+export function codeToolHandler(root: string, onSync: (manifest: Manifest) => void, now: () => Date): CodeToolHandler {
   const state: { current: string | null } = { current: null }
 
   const existing = (raw: unknown): string => {
@@ -286,9 +289,10 @@ export function codeToolHandler(root: string, onSync: (manifest: Manifest) => vo
     },
   }
 
-  return args => {
+  const handle = (args: CodeArgs): string => {
     const action = typeof args.action === 'string' ? actions[args.action] : undefined
     if (!action) throw new Error('action must be create, open, list or sync')
     return action(args)
   }
+  return Object.assign(handle, { current: () => state.current })
 }

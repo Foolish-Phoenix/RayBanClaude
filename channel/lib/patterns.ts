@@ -217,3 +217,8 @@ export const ARCHIVE_NAME = /^archive-\d{8}T\d{6}-\d{8}T\d{6}(?:-\d{1,3})?\.json
 // Characters of an ISO time dropped for an archive name. Matches: "-", ":", "." and the milliseconds "123Z" in "2026-12-14T10:00:00.123Z"; rejects: digits and "T".
 // https://regex101.com/?flavor=javascript&regex=%5B-%3A%5D%7C%5C.%5Cd%2BZ%24&flags=g&testString=2026-12-14T10%3A00%3A00.123Z
 export const ISO_STAMP_DROP = /[-:]|\.\d+Z$/g
+
+// A message from a project's conversation in the Code tab: "[Code: <project>] <text>"; group 1 is the project name.
+// Matches: "[Code: Tip Calc] make it blue" (group 1 "Tip Calc"); rejects: "[Code mode] hi", "Code: Tip Calc make it blue".
+// https://regex101.com/?flavor=javascript&regex=%5E%5C%5BCode%3A%20%28%5B%5E%5C%5D%5Cn%5D%7B1%2C40%7D%29%5C%5D%20%3F&flags=u&testString=%5BCode%3A%20Tip%20Calc%5D%20make%20it%20blue%0A%5BCode%20mode%5D%20hi
+export const CODE_TAB_PREFIX = /^\[Code: ([^\]\n]{1,40})\] ?/u

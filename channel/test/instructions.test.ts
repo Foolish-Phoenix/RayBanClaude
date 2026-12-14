@@ -12,6 +12,9 @@ describe('feature instructions', () => {
     expect(book).toContain('SUMMARY.md')
     expect(book).toContain('Bella')
     expect(book).toContain('Atlas')
+    expect(book).toContain('code_post')
+    expect(book).toContain('Needs you')
+    expect(book).toContain('code_compact')
     expect(FEATURE_INSTRUCTIONS.join('\n')).toContain('code projects')
   })
 

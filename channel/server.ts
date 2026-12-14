@@ -52,6 +52,7 @@ import {
 } from './lib/heads.ts'
 import { listNotes, NOTE_TOOLS, noteToolHandlers, notesRoot } from './lib/notes.ts'
 import { allManifests, CODE_PROJECT_TOOL, codeRoot, codeToolHandler, findProject, listProjects, resolveProjectFile, type Manifest } from './lib/code-projects.ts'
+import { CODE_CONVERSATION_TOOLS, codeConversation, type CodeWireOut } from './lib/code-conversation.ts'
 import { HA_TOOLS, haConfig, haToolHandlers } from './lib/homeassistant.ts'
 import { cleanActions, cleanCaption, cleanGuide, cleanReplyFlags, REPLY_EXTRA_PROPERTIES } from './lib/reply-extras.ts'
 import type { Guide, ReplyAction, ReplyFlags } from './lib/reply-extras.ts'
@@ -289,6 +290,7 @@ type WireOut =
   | { readonly type: 'notes'; readonly notes: ReturnType<typeof listNotes> }
   | { readonly type: 'code_sync'; readonly manifest: Manifest }
   | { readonly type: 'code_projects'; readonly projects: readonly Manifest[] }
+  | CodeWireOut
   | { readonly type: 'photo_saved'; readonly id: string; readonly ok: boolean; readonly message: string }
   | { readonly type: 'ack'; readonly id: string }
   | ({ readonly type: 'reply'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string; readonly audio_b64?: string; readonly audio_more?: true; readonly reply_to?: string; readonly files?: readonly Attachment[]; readonly caption?: string; readonly actions?: readonly ReplyAction[]; readonly guide?: Guide } & ReplyFlags)
@@ -643,6 +645,7 @@ const TOOLS = [
   ...NOTE_TOOLS,
   ...HA_TOOLS,
   CODE_PROJECT_TOOL,
+  ...CODE_CONVERSATION_TOOLS,
 ] as const
 
 type ToolResult = CallToolResult
@@ -678,9 +681,25 @@ const CODE_HANDLER = codeToolHandler(CODE_ROOT, manifest => {
   logActivity({ direction: 'out', source: 'claude', text: `💻 code: ${manifest.project} (${manifest.files.length} files)` })
 }, () => new Date())
 
+const CODE_TALK = codeConversation({
+  codeRoot: CODE_ROOT,
+  stateDir: STATE_DIR,
+  current: CODE_HANDLER.current,
+  now: () => new Date(),
+  broadcast: message => {
+    broadcast(message)
+    if (message.type === 'code_post') logActivity({ direction: 'out', source: 'claude', text: `💻 ${message.project}: ${message.entry.kind}` })
+  },
+  speak: async (text, rawHead) => {
+    const url = await generateTTS(text, cleanHead(rawHead) || DEFAULT_HEAD)
+    return url ? outboxBase64(url) : undefined
+  },
+})
+
 const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolResult>>> = {
   ...TEXT_TOOL_HANDLERS,
   code_project: async args => textResult(CODE_HANDLER(args)),
+  ...Object.fromEntries(Object.entries(CODE_TALK.handlers).map(([name, handler]) => [name, async (args: ToolArgs) => textResult(await handler(args))])),
   escalate: async args => escalate(args),
   async reply(args) {
     const text = cleanText(args.text, C.MAX_REPLY_CHARS)
@@ -880,7 +899,13 @@ function saveHistory(speaker: 'du' | 'claude', text: string, note = ''): void {
   }
 }
 
-function deliver(msg: Inbound): void {
+/** codeReplyTo: the Code tab's answer to a "Needs you" question */
+function deliver(msg: Inbound, codeReplyTo?: unknown): void {
+  try {
+    CODE_TALK.noteInbound({ id: msg.id, text: msg.text, codeReplyTo })
+  } catch (e) {
+    log(`Code conversation not saved: ${errorText(e)}`)
+  }
   // After a quiet hour update.sh may have cleared the conversations – Claude needs memory and mode again
   if (isAfterQuietHour(idle, Date.now())) {
     memory.delivered = { main: '', quick: '' }
@@ -1235,7 +1260,7 @@ const ROUTES: Readonly<Record<string, Route>> = {
   // App + dashboard (token)
   'GET /api/status': {
     access: 'token',
-    handle: () => json({ status: 'ok', version: C.VERSION, clients: clients.size, ...ttsStatus() }),
+    handle: () => json({ status: 'ok', version: C.VERSION, clients: clients.size, code_speak: CODE_TALK.spoken(), ...ttsStatus() }),
   },
   'GET /api/activity': { access: 'token', handle: () => json({ activity: activityLog }) },
   'POST /upload': { access: 'token', handle: handleUpload },
@@ -1294,7 +1319,7 @@ function wsChatMessage(_ws: Socket, m: Readonly<Record<string, unknown>>): void 
   }
   const image = save(m.image)
   const msg = { ...buildInbound(key => m[key], image), reference: save(m.reference_image), crop: save(m.crop_image) }
-  if (msg.text || image) deliver(msg)
+  if (msg.text || image) deliver(msg, m.code_reply_to)
 }
 
 /** "Send this to the server": the photo goes into the photos folder (PHOTOS_DIR) */
@@ -1316,6 +1341,16 @@ function wsSavePhoto(ws: Socket, m: Readonly<Record<string, unknown>>): void {
   ws.send(JSON.stringify({ type: 'photo_saved', id, ok: true, message: `Saved on the server as “${name}”` } satisfies WireOut))
 }
 
+/** A conversation or archive for the app; any failure becomes one plain error (no file system details) */
+function codeReply(load: () => CodeWireOut, failure: string): CodeWireOut {
+  try {
+    return load()
+  } catch (e) {
+    log(`Code conversation: ${errorText(e)}`)
+    throw new HttpError(C.HTTP_NOT_FOUND, failure)
+  }
+}
+
 const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
   message: wsChatMessage,
   permission: (_ws, m) => resolvePermission(m.request_id, m.behavior),
@@ -1331,7 +1366,12 @@ const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
   code_list: ws => ws.send(JSON.stringify({
     type: 'code_projects', projects: allManifests(CODE_ROOT),
   } satisfies WireOut)),
-  ping: (_ws, m) => setRecording(m.recording),
+  code_thread: (ws, m) => ws.send(JSON.stringify(codeReply(() => CODE_TALK.thread(m.project), 'Project not found') satisfies WireOut)),
+  code_archive: (ws, m) => ws.send(JSON.stringify(codeReply(() => CODE_TALK.archive(m.project, m.archive), 'Archive not found') satisfies WireOut)),
+  ping: (_ws, m) => {
+    setRecording(m.recording)
+    CODE_TALK.setSpoken(m.code_speak)
+  },
 }
 const DEFAULT_WS_TYPE = 'message'
 

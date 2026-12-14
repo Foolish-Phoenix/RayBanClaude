@@ -4,7 +4,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type { Subprocess } from 'bun'
@@ -13,6 +13,8 @@ const TEST_PORT = 18797
 const BASE = `http://127.0.0.1:${TEST_PORT}`
 const WAIT_MS = 5000
 const POLL_MS = 50
+/** Polls to wait for a ping to reach the server (no answer comes back) */
+const PING_SETTLE_POLLS = 4
 const AUTH_ATTEMPTS = 10
 const HTTP_OK = 200
 const HTTP_ACCEPTED = 202
@@ -136,7 +138,7 @@ describe('MCP side', () => {
     expect(caps.experimental?.['claude/channel/permission']).toEqual({})
     const tools = (await rpc('tools/list')).tools as { name: string }[]
     expect(tools.map(t => t.name).sort()).toEqual([
-      'code_project', 'edit_message', 'forget', 'home_control', 'home_find', 'list_add', 'list_check', 'list_items', 'list_remove',
+      'code_compact', 'code_post', 'code_project', 'code_thread_read', 'edit_message', 'forget', 'home_control', 'home_find', 'list_add', 'list_check', 'list_items', 'list_remove',
       'note_read', 'note_save', 'notes_list', 'phone_action', 'remember', 'reply', 'request_photo',
     ])
   })
@@ -482,6 +484,66 @@ describe('Code mode', () => {
   })
 })
 
+describe('Code conversations', () => {
+  const threadFile = (): string => join(home, '.claude', 'channels', 'raybanclaude', 'code-threads', 'Talk', 'thread.jsonl')
+  const call = (name: string, args: Record<string, unknown>) => rpc('tools/call', { name, arguments: args })
+
+  test('posting to an unknown project is refused and writes nothing', async () => {
+    const result = await call('code_post', { project: 'Nope', kind: 'plan', text: 'x' })
+    expect(result.isError).toBe(true)
+    expect(existsSync(join(home, '.claude', 'channels', 'raybanclaude', 'code-threads', 'Nope'))).toBe(false)
+  })
+
+  test('posts reach the app; only switched-on kinds are voiced; Done goes into the changelog', async () => {
+    const { ws, inbox } = await openSocket()
+    await call('code_project', { action: 'create', name: 'Talk' })
+    const status = async () => ((await (await authed('/api/status')).json()) as { code_speak: string[] }).code_speak
+    expect(await status()).toEqual(['done', 'needs_you'])
+    await call('code_post', { kind: 'plan', text: 'Making the buttons bigger.' })
+    const plan = await waitFor(() => inbox.find(m => m.type === 'code_post'), 'code_post')
+    expect((plan.entry as { kind: string }).kind).toBe('plan')
+    expect(plan.project).toBe('Talk')
+    expect(plan.audio_b64).toBeUndefined()
+    ws.send(JSON.stringify({ type: 'ping', code_speak: ['plan', 'bogus'] }))
+    await Bun.sleep(POLL_MS * PING_SETTLE_POLLS)
+    expect(await status()).toEqual(['plan'])
+    ws.send(JSON.stringify({ type: 'ping', code_speak: ['done', 'needs_you'] }))
+    await call('code_post', { kind: 'done', text: 'Buttons are 30% bigger.' })
+    const changelog = readFileSync(join(home, 'Balaur Projects', 'Talk', 'CHANGELOG.md'), 'utf8')
+    expect(changelog).toContain('Buttons are 30% bigger.')
+    ws.close()
+  })
+
+  test('Code tab messages and answers are recorded; the thread and archives can be loaded', async () => {
+    const { ws, inbox } = await openSocket()
+    await call('code_post', { project: 'Talk', kind: 'needs_you', text: 'Keep the old colours?' })
+    const question = await waitFor(() => inbox.find(m => m.type === 'code_post'
+      && (m.entry as { kind: string }).kind === 'needs_you'), 'needs_you')
+    const questionId = (question.entry as { id: string }).id
+    ws.send(JSON.stringify({ type: 'message', text: '[Code: Talk] yes', source: 'iphone', code_reply_to: questionId }))
+    await waitFor(() => (readFileSync(threadFile(), 'utf8').includes('"answered":true') ? true : undefined), 'answered')
+    ws.send(JSON.stringify({ type: 'code_thread', project: 'talk' }))
+    const thread = await waitFor(() => inbox.find(m => m.type === 'code_thread'), 'code_thread')
+    const kinds = (thread.entries as { kind: string }[]).map(e => e.kind)
+    expect(kinds).toEqual(['plan', 'done', 'needs_you', 'answer'])
+
+    const compacted = await call('code_compact', { project: 'Talk', summary: 'Bigger buttons, colours kept.', keep_last: 1 })
+    expect(JSON.stringify(compacted.content)).toContain('Condensed 3 messages')
+    const after = await waitFor(() => inbox.find(m => m.type === 'code_thread'
+      && (m.entries as { kind: string }[])[0]?.kind === 'summary'), 'condensed thread')
+    const archive = (after.entries as { archive: string }[])[0]?.archive ?? ''
+    ws.send(JSON.stringify({ type: 'code_archive', project: 'Talk', archive }))
+    const archived = await waitFor(() => inbox.find(m => m.type === 'code_archive'), 'code_archive')
+    expect((archived.entries as unknown[]).length).toBe(3)
+    ws.send(JSON.stringify({ type: 'code_archive', project: 'Talk', archive: '../thread.jsonl' }))
+    const refused = await waitFor(() => inbox.find(m => m.type === 'error'), 'archive refused')
+    expect(refused.message).toBe('Archive not found')
+    const read = await call('code_thread_read', { project: 'Talk' })
+    expect(JSON.stringify(read.content)).toContain('claude/summary')
+    ws.close()
+  })
+})
+
 describe('Phone actions (phone_action)', () => {
   test('timer goes to the app, its result back to Claude', async () => {
     const { ws, inbox } = await openSocket()
@@ -667,6 +729,7 @@ describe('Quick session (worker)', () => {
     expect(names).toContain('escalate')
     expect(names).toContain('reply')
     expect(names).not.toContain('request_photo')
+    expect(names).not.toContain('code_post')
     expect(names).not.toContain('home_control')
   })
 
