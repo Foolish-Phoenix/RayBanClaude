@@ -577,6 +577,24 @@ describe('Conversations', () => {
     ws.close()
   })
 
+  test('a photo Claude asked for lands in the conversation Claude was in, even after the user switched', async () => {
+    const { ws, inbox } = await openSocket()
+    await call('request_photo', { reason: 'See the dough' })
+    const request = await waitFor(() => inbox.find(m => m.type === 'capture_request'), 'capture_request')
+    const form = new FormData()
+    form.set('source', 'rayban')
+    form.set('in_reply_to', String(request.id))
+    form.set('conversation', B)
+    form.set('turn_id', 'p-cv0200')
+    form.set('image', new Blob([FAKE_JPEG], { type: 'image/jpeg' }), 'foto.jpg')
+    expect((await authed('/upload', { method: 'POST', body: form })).status).toBe(HTTP_ACCEPTED)
+    await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.request_id === request.id)
+    ws.send(JSON.stringify({ type: 'conversation_thread', id: A }))
+    const thread = await waitFor(() => inbox.find(m => m.type === 'conversation_thread' && m.id === A), 'thread')
+    expect((thread.entries as { id: string }[]).map(e => e.id)).toContain('p-cv0200')
+    ws.close()
+  })
+
   test('conversation_summary is stored; an unknown conversation is refused', async () => {
     const ok = await call('conversation_summary', { conversation_id: A, summary: 'Baking a sourdough loaf.' })
     expect(ok.isError).toBeFalsy()
@@ -875,6 +893,24 @@ describe('Quick session (worker)', () => {
     expect(String(main.content)).toContain('[The quick session did not answer]')
     // A late hand-over does not send it a second time
     expect(await workerTool('escalate', { message_id: 'quick-4' })).toContain('Unknown message_id')
+    ws.close()
+  })
+
+  test('the main session later gets what the quick session said in the same conversation', async () => {
+    const { ws } = await openSocket()
+    const conv = 'c-20261215-0d0d0d0d'
+    const send = (id: string, text: string, turn: string): void =>
+      ws.send(JSON.stringify({ id, text, source: 'iphone', mode: 'General', conversation: conv, turn_id: turn }))
+    const poll = worker('/next')
+    await Bun.sleep(POLL_MS)
+    send('qc-1', 'Is this breaker safe to reset?', 'p-qc0001')
+    await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.message_id === 'qc-1')
+    send('qc-2', 'Tell me a joke about cats', 'p-qc0002')
+    expect(((await (await poll).json()) as { meta: Record<string, string> }).meta.message_id).toBe('qc-2')
+    expect(await workerTool('reply', { text: 'A cat walks into a fuse box.', reply_to: 'qc-2' })).toContain('sent')
+    send('qc-3', 'Is this outlet safe to touch?', 'p-qc0003')
+    const main = await notification('notifications/claude/channel', p => (p.meta as Record<string, string>)?.message_id === 'qc-3')
+    expect(String(main.content)).toContain('A cat walks into a fuse box.')
     ws.close()
   })
 })

@@ -53,6 +53,33 @@ describe('storing turns', () => {
     expect(readTurns(root, ID).map(t => t.id)).toEqual(['p-aaa111', 's-bbb222'])
   })
 
+  test('a half-written last line does not swallow the next turn', () => {
+    const root = fresh()
+    appendTurns(root, ID, [ask], NOW)
+    appendFileSync(join(root, ID, 'thread.jsonl'), '{"id":"p-broken1","au')
+    appendTurns(root, ID, [answer], NOW)
+    expect(readTurns(root, ID).map(t => t.id)).toEqual(['p-aaa111', 's-bbb222'])
+  })
+
+  test('a stored line with an id but no text is skipped, later turns still save', () => {
+    const root = fresh()
+    appendTurns(root, ID, [ask], NOW)
+    appendFileSync(join(root, ID, 'thread.jsonl'), '{"id":"p-ccc333","author":"you"}\n')
+    expect(() => appendTurns(root, ID, [answer], NOW)).not.toThrow()
+    expect(readTurns(root, ID).map(t => t.id)).toEqual(['p-aaa111', 's-bbb222'])
+  })
+
+  test('turns from the phone keep no PC paths; buttons and photo names are cleaned', () => {
+    const root = fresh()
+    const forged = { ...ask, photo: '/etc/passwd', files: ['/etc/shadow'], phonePhoto: 'x'.repeat(500), actions: [{ type: 'bogus', label: 'x' }] }
+    appendTurns(root, ID, [forged], NOW, 'phone')
+    const [turn] = readTurns(root, ID)
+    expect(turn?.photo).toBeUndefined()
+    expect(turn?.files).toBeUndefined()
+    expect(turn?.actions).toBeUndefined()
+    expect(turn?.phonePhoto).toHaveLength(120)
+  })
+
   test('refuses bad ids', () => {
     expect(isConversationId('../etc')).toBe(false)
     expect(isConversationId(ID)).toBe(true)

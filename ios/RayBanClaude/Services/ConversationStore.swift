@@ -17,7 +17,12 @@ struct ConversationAction: Codable, Equatable {
     var replyAction: ReplyAction? {
         let pairs: [(String, String?)] = [("type", type), ("label", label), ("value", value), ("text", text), ("date", date),
                                           ("time", time), ("title", title), ("name", name), ("phone", phone), ("email", email), ("url", url)]
-        return ReplyAction(json: Dictionary(uniqueKeysWithValues: pairs.compactMap { key, value in value.map { (key, $0 as Any) } }))
+        let present: [(String, Any)] = pairs.compactMap { pair -> (String, Any)? in
+            guard let value = pair.1 else { return nil }
+            return (pair.0, value)
+        }
+        let json: [String: Any] = Dictionary(uniqueKeysWithValues: present)
+        return ReplyAction(json: json)
     }
 }
 
@@ -68,6 +73,8 @@ final class ConversationStore: ObservableObject {
     @Published private(set) var threads: [String: [ConversationTurn]] = [:]
     /// Turns made on this iPhone (local answers, phone actions, direct mode) that still have to go to the PC
     @Published private(set) var pending: [String: [ConversationTurn]] = [:]
+    /// Deleted on this iPhone while the PC could not be told – sent on the next connection, and kept out of the PC's list until then
+    private(set) var pendingDeletes: Set<String> = []
     private var lastOpened: [String: String] = [:]
 
     static let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -130,13 +137,15 @@ final class ConversationStore: ObservableObject {
 
     /// The PC's list; conversations only this iPhone knows (made offline) stay
     func merge(metas incoming: [ConversationMeta]) {
-        let known = Set(incoming.map(\.id))
+        let listed = incoming.filter { !pendingDeletes.contains($0.id) }
+        let known = Set(listed.map(\.id))
         let localOnly = metas.filter { !known.contains($0.id) && pending[$0.id] != nil }
-        metas = Self.sorted(incoming + localOnly)
+        metas = Self.sorted(listed + localOnly)
         saveIndex()
     }
 
     func update(meta: ConversationMeta) {
+        guard !pendingDeletes.contains(meta.id) else { return }
         metas = Self.sorted(metas.filter { $0.id != meta.id } + [meta])
         saveIndex()
     }
@@ -187,6 +196,8 @@ final class ConversationStore: ObservableObject {
     }
 
     func delete(_ id: String) {
+        pendingDeletes.insert(id)
+        saveDeletes()
         metas.removeAll { $0.id == id }
         threads[id] = nil
         pending[id] = nil
@@ -194,6 +205,12 @@ final class ConversationStore: ObservableObject {
         try? fileManager.removeItem(at: threadURL(id))
         saveIndex()
         savePending()
+    }
+
+    /// The PC has deleted it too
+    func deleteConfirmed(_ id: String) {
+        guard pendingDeletes.remove(id) != nil else { return }
+        saveDeletes()
     }
 
     /// Stasis: messages not used within `keep` leave the phone; the row stays. Never the active one or one with unsent turns.
@@ -230,6 +247,12 @@ final class ConversationStore: ObservableObject {
     private func threadURL(_ id: String) -> URL { Self.root.appendingPathComponent("\(id).json") }
     private var indexURL: URL { Self.root.appendingPathComponent("index.json") }
     private var pendingURL: URL { Self.root.appendingPathComponent("pending.json") }
+    private var deletesURL: URL { Self.root.appendingPathComponent("deletes.json") }
+
+    private func saveDeletes() {
+        guard let data = try? JSONEncoder().encode(Array(pendingDeletes).sorted()) else { return }
+        try? data.write(to: deletesURL, options: .atomic)
+    }
 
     private func saveThread(_ id: String) {
         guard let data = try? JSONEncoder().encode(threads[id] ?? []) else { return }
@@ -253,6 +276,9 @@ final class ConversationStore: ObservableObject {
         }
         if let data = try? Data(contentsOf: pendingURL), let saved = try? JSONDecoder().decode([String: [ConversationTurn]].self, from: data) {
             pending = saved
+        }
+        if let data = try? Data(contentsOf: deletesURL), let saved = try? JSONDecoder().decode([String].self, from: data) {
+            pendingDeletes = Set(saved.filter(Self.isSafe(id:)))
         }
         let files = (try? fileManager.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil)) ?? []
         threads = Dictionary(uniqueKeysWithValues: files.compactMap { url in

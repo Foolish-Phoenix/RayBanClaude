@@ -8,7 +8,8 @@ import { randomBytes } from 'crypto'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import * as C from './constants.ts'
-import { CONVERSATION_ID, CONVERSATION_TITLE, TURN_ID } from './patterns.ts'
+import { CONVERSATION_ID, CONVERSATION_TITLE, TURN_ID, WHITESPACE_RUN } from './patterns.ts'
+import { cleanActions } from './reply-extras.ts'
 
 export interface Turn {
   readonly id: string
@@ -76,29 +77,35 @@ const strings = (raw: unknown, max: number): readonly string[] | undefined => {
   return list.length ? list : undefined
 }
 
+/** Where turns come from: the phone may not name PC paths (they would reach Claude's prompt as photos to read) */
+export type TurnSource = 'pc' | 'phone'
+
 /** A turn as it may be stored: known author, allowlisted id, text cut to size; anything else is dropped */
-function cleanTurn(raw: unknown, now: Date): Turn | null {
+function cleanTurn(raw: unknown, now: Date, source: TurnSource): Turn | null {
   if (!raw || typeof raw !== 'object') return null
   const t = raw as Readonly<Record<string, unknown>>
   const text = typeof t.text === 'string' ? t.text.trim().slice(0, C.MAX_TURN_CHARS) : ''
   if (!isTurnId(t.id) || !AUTHORS.includes(t.author as string) || !text) return null
   const at = typeof t.at === 'string' && !Number.isNaN(Date.parse(t.at)) ? new Date(t.at).toISOString() : now.toISOString()
-  const actions = Array.isArray(t.actions) && t.actions.length ? t.actions.slice(0, C.MAX_TURN_ACTIONS) : undefined
+  const actions = cleanActions(t.actions).slice(0, C.MAX_TURN_ACTIONS)
+  const fromPC = source === 'pc'
   return {
     id: t.id, at, author: t.author as Turn['author'], text,
     ...(typeof t.head === 'string' && HEADS.includes(t.head) ? { head: t.head } : {}),
-    ...(typeof t.photo === 'string' && t.photo ? { photo: t.photo } : {}),
-    ...(typeof t.phonePhoto === 'string' && t.phonePhoto ? { phonePhoto: t.phonePhoto } : {}),
-    ...(strings(t.files, C.MAX_TURN_FILES) ? { files: strings(t.files, C.MAX_TURN_FILES) } : {}),
-    ...(actions ? { actions } : {}),
+    ...(fromPC && typeof t.photo === 'string' && t.photo ? { photo: t.photo } : {}),
+    ...(typeof t.phonePhoto === 'string' && t.phonePhoto ? { phonePhoto: t.phonePhoto.slice(0, C.MAX_PHONE_PHOTO_CHARS) } : {}),
+    ...(fromPC && strings(t.files, C.MAX_TURN_FILES) ? { files: strings(t.files, C.MAX_TURN_FILES) } : {}),
+    ...(actions.length ? { actions } : {}),
   }
 }
 
+/** Stored lines pass the same check as new turns, so one bad line can never break later saves */
 function parseLines(text: string): Turn[] {
+  const epoch = new Date(0)
   return text.split(LINE_END).filter(Boolean).flatMap(line => {
     try {
-      const value: unknown = JSON.parse(line)
-      return value && typeof value === 'object' && isTurnId((value as { id?: unknown }).id) ? [value as Turn] : []
+      const turn = cleanTurn(JSON.parse(line), epoch, 'pc')
+      return turn ? [turn] : []
     } catch {
       return []
     }
@@ -123,7 +130,7 @@ export function readMeta(root: string, id: string): ConversationMeta | null {
 /** "How long do I bake sourdough?" → "How long do I bake" */
 function fallbackTitle(turns: readonly Turn[]): string {
   const first = turns.find(t => t.author === 'you')?.text ?? turns[0]?.text ?? ''
-  return first.split(/\s+/u).filter(Boolean).slice(0, C.TITLE_FALLBACK_WORDS).join(' ').slice(0, C.MAX_TITLE_CHARS)
+  return first.split(WHITESPACE_RUN).filter(Boolean).slice(0, C.TITLE_FALLBACK_WORDS).join(' ').slice(0, C.MAX_TITLE_CHARS)
 }
 
 function metaFor(id: string, turns: readonly Turn[], old: ConversationMeta | null): ConversationMeta {
@@ -153,11 +160,14 @@ function writeMeta(root: string, meta: ConversationMeta): ConversationMeta {
  * Add turns the conversation does not have yet (by id), in time order. Returns the new meta, or null when nothing
  * was added. Turns older than the last stored one (an import from the phone) make the thread be rewritten in order.
  */
-export function appendTurns(root: string, id: string, raw: readonly unknown[], now: Date): ConversationMeta | null {
+export function appendTurns(
+  root: string, id: string, raw: readonly unknown[], now: Date, source: TurnSource = 'pc',
+): ConversationMeta | null {
   const dir = dirOf(root, id)
-  const old = readTurns(root, id)
+  const stored = existsSync(threadFile(dir)) ? readFileSync(threadFile(dir), 'utf8') : ''
+  const old = parseLines(stored)
   const known = new Set(old.map(t => t.id))
-  const added = raw.map(t => cleanTurn(t, now)).filter((t): t is Turn => t !== null && !known.has(t.id))
+  const added = raw.map(t => cleanTurn(t, now, source)).filter((t): t is Turn => t !== null && !known.has(t.id))
   const fresh = [...new Map(added.map(t => [t.id, t])).values()].sort((a, b) => a.at.localeCompare(b.at))
   if (!fresh.length) return null
   mkdirSync(dir, { recursive: true })
@@ -165,7 +175,9 @@ export function appendTurns(root: string, id: string, raw: readonly unknown[], n
   const inOrder = (fresh[0]?.at ?? '') >= lastAt
   const all = inOrder ? [...old, ...fresh] : [...old, ...fresh].sort((a, b) => a.at.localeCompare(b.at))
   const lines = (turns: readonly Turn[]): string => turns.map(t => JSON.stringify(t) + LINE_END).join('')
-  if (inOrder) appendFileSync(threadFile(dir), lines(fresh), { mode: C.PRIVATE_FILE_MODE })
+  // A half-written last line (crash, full disk) must not swallow the first new turn
+  const lead = stored && !stored.endsWith(LINE_END) ? LINE_END : ''
+  if (inOrder) appendFileSync(threadFile(dir), lead + lines(fresh), { mode: C.PRIVATE_FILE_MODE })
   else replaceFile(threadFile(dir), lines(all))
   return writeMeta(root, metaFor(id, all, readMeta(root, id)))
 }

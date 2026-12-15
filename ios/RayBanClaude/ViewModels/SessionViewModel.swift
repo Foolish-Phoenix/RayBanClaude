@@ -458,6 +458,7 @@ final class SessionViewModel: ObservableObject {
             self.syncMemory() // Claude on the PC gets the memory list with the first message
             Task { try? await self.bridge.requestCodeProjects() } // catch up on code projects changed while away
             Task {
+                await self.sendPendingDeletes()
                 try? await self.bridge.requestConversations()
                 await self.uploadPendingTurns()
             }
@@ -1307,7 +1308,7 @@ final class SessionViewModel: ObservableObject {
         if translatorLanguage != nil { switchTranslatorTurn() }
 
         if currentRoute == .direct {
-            await sendDirect(text: text, image: image)
+            await sendDirect(text: text, image: image, conversation: conversation)
         } else if viaChannel {
             do {
                 armWatchdog(replyTimeout: false)
@@ -1417,7 +1418,8 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// No PC: directly to the Claude API; phone actions and photos run locally
-    private func sendDirect(text: String, image: Data?) async {
+    /// - Parameter conversation: the conversation the question was asked in – the answer goes there even if the user switched meanwhile
+    private func sendDirect(text: String, image: Data?, conversation: String?) async {
         do {
             let answer = try await directClient.ask(text, image: image, mode: modeManager.activeMode, config: config,
                                                     memory: config.memoryEnabled ? memory.texts : nil,
@@ -1425,8 +1427,10 @@ final class SessionViewModel: ObservableObject {
                 await self?.executeDirectTool(name: name, input: input)
                     ?? DirectClaudeClient.ToolOutput(text: "App not available", isError: true)
             }
-            transcript.append(TranscriptMessage(role: .assistant, text: answer.text, toolCalls: answer.toolsUsed, head: answer.head))
-            recordPhoneTurn(answer.text, head: answer.head)
+            if conversation == nil || conversation == activeConversation {
+                transcript.append(TranscriptMessage(role: .assistant, text: answer.text, toolCalls: answer.toolsUsed, head: answer.head))
+            }
+            if let conversation { recordPhoneTurn(answer.text, head: answer.head, in: conversation) }
             finishProcessing()
             speak(answer.text, audioPath: nil, head: answer.head)
         } catch {
@@ -1854,7 +1858,19 @@ extension SessionViewModel {
     func deleteConversation(_ id: String) {
         if id == activeConversation { newConversation() }
         conversationStore.delete(id)
-        Task { try? await bridge.deleteConversation(id: id) }
+        Task { await sendPendingDeletes() }
+    }
+
+    /// Deletes the PC has not heard of yet (made offline) – until it has, its list does not bring them back
+    func sendPendingDeletes() async {
+        for id in conversationStore.pendingDeletes {
+            do {
+                try await bridge.deleteConversation(id: id)
+                conversationStore.deleteConfirmed(id)
+            } catch {
+                return // offline – tried again with the next connection
+            }
+        }
     }
 
     /// Settings changed or the app started: old conversations leave the phone (their rows stay)
@@ -1863,9 +1879,10 @@ extension SessionViewModel {
     }
 
     /// A turn the iPhone made itself (a local answer, a phone action, a direct-mode answer) – it goes to the PC too
-    fileprivate func recordPhoneTurn(_ text: String, head: Head?) {
-        guard let conversation = currentConversation() else { return }
-        touchConversation(Date())
+    /// - Parameter conversation: where it belongs; nil = the active conversation, if any
+    fileprivate func recordPhoneTurn(_ text: String, head: Head?, in conversation: String? = nil) {
+        guard let conversation = conversation ?? currentConversation() else { return }
+        if conversation == activeConversation { touchConversation(Date()) }
         conversationStore.append(id: conversation, turn: ConversationTurn(id: ConversationStore.newTurnId(), at: ConversationStore.stamp(),
                                                                           author: "claude", text: text, head: head?.rawValue), upload: true)
         Task { await uploadPendingTurns() }

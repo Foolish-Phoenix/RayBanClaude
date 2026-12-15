@@ -60,7 +60,7 @@ import { photoFileName, photosRoot } from './lib/photos.ts'
 import { parseSteps, PHOTO_EDIT_TOOL, type Step } from './lib/photo-edit.ts'
 import {
   appendTurns, CONVERSATION_SUMMARY_TOOL, deleteConversation, hydrationBlock, isConversationId, isTurnId, listMetas, newTurnId,
-  readMeta, readTurns, setSummary, setTitle, type ConversationMeta, type Turn,
+  readMeta, readTurns, setSummary, setTitle, type ConversationMeta, type Turn, type TurnSource,
 } from './lib/conversations.ts'
 import { findMagick, latestPhoto, pruneEdits, resolvePhoto, runEdit, spawnRunner, type EditResult } from './lib/photo-edit-run.ts'
 import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/instructions.ts'
@@ -372,15 +372,18 @@ const conversationOf = new Map<string, string>()
 /** The conversation each Claude session is in and the last turn it has seen – it gets only what it missed */
 const seen: Record<Target, { readonly conversation: string; readonly turn: string } | null> = { main: null, quick: null }
 
+/** The conversation Claude was in when it asked for a photo: the photo belongs there, even if the user switched meanwhile */
+const captureConversation = new Map<string, string>()
+
 function rememberConversation(messageId: string, conversation: string): void {
   conversationOf.set(messageId, conversation)
   if (conversationOf.size > C.MAX_ROUTED_MESSAGES) conversationOf.delete(conversationOf.keys().next().value as string)
 }
 
 /** Add turns and tell the app; a failure is logged, never breaks the answer */
-function saveTurns(conversation: string, turns: readonly Turn[]): void {
+function saveTurns(conversation: string, turns: readonly unknown[], source: TurnSource = 'pc'): void {
   try {
-    const meta = appendTurns(CONVERSATIONS_ROOT, conversation, turns, new Date())
+    const meta = appendTurns(CONVERSATIONS_ROOT, conversation, turns, new Date(), source)
     if (meta) broadcast({ type: 'conversation_update', meta })
   } catch (e) {
     log(`Conversation not saved: ${errorText(e)}`)
@@ -807,7 +810,7 @@ async function photoEdit(args: ToolArgs): Promise<ToolResult> {
 }
 
 /** Claude's reply as a turn of its conversation (titled when Claude named it); the sending session is now up to date */
-function saveReplyTurn(conversation: string, reply: {
+function saveReplyTurn(caller: Target, conversation: string, reply: {
   readonly id: string; readonly text: string; readonly head: HeadId; readonly files: unknown; readonly actions: readonly ReplyAction[]; readonly title: unknown
 }): void {
   const turn = newTurnId('s')
@@ -822,7 +825,7 @@ function saveReplyTurn(conversation: string, reply: {
   } catch (e) {
     log(`Conversation not saved: ${errorText(e)}`)
   }
-  if (seen[toolCaller]?.conversation === conversation) seen[toolCaller] = { conversation, turn }
+  if (seen[caller]?.conversation === conversation) seen[caller] = { conversation, turn }
 }
 
 const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolResult>>> = {
@@ -837,6 +840,7 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
     return textResult('Summary saved.')
   },
   async reply(args) {
+    const caller = toolCaller // toolCaller is back to 'main' once this handler first awaits
     const text = cleanText(args.text, C.MAX_REPLY_CHARS)
     if (!text) throw new Error('text must not be empty')
     requireClients()
@@ -846,7 +850,7 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
     // A head the user named wins over Claude's pick; no or an unknown head → the default head
     // The quick session answers as Sage or Bella – an Atlas pick becomes Sage
     const picked = cleanHead(args.head)
-    const allowed = toolCaller === 'quick' && picked === 'atlas' ? DEFAULT_HEAD : picked
+    const allowed = caller === 'quick' && picked === 'atlas' ? DEFAULT_HEAD : picked
     const head = (replyTo && requestedHeads.get(replyTo)) || allowed || DEFAULT_HEAD
     rememberHead(replyHeads, id, head)
     // Faster speech: voice the first sentence(s) now, the rest while they already play
@@ -868,7 +872,7 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
       conversation,
       ...cleanReplyFlags(args),
     })
-    if (conversation) saveReplyTurn(conversation, { id, text, head, files: files.length ? args.files : undefined, actions, title: args.title })
+    if (conversation) saveReplyTurn(caller, conversation, { id, text, head, files: files.length ? args.files : undefined, actions, title: args.title })
     if (more) void sendRestAudio(id, rest, head)
     logActivity({ direction: 'out', source: 'claude', text })
     session.recent = pushRecent(session.recent, `Balaur: ${text}`)
@@ -892,6 +896,9 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
     requireClients()
     const id = nextId()
     pendingCaptures.set(id, Date.now())
+    const asking = seen[toolCaller]?.conversation
+    if (asking) captureConversation.set(id, asking)
+    if (captureConversation.size > C.MAX_ROUTED_MESSAGES) captureConversation.delete(captureConversation.keys().next().value as string)
     const reason = cleanText(args.reason, C.MAX_REASON_CHARS) || undefined
     broadcast({ type: 'capture_request', id, reason })
     logActivity({ direction: 'out', source: 'claude', text: `📸 Photo requested${reason ? `: ${reason}` : ''}` })
@@ -1063,7 +1070,10 @@ function deliver(msg: Inbound, codeReplyTo?: unknown): void {
 }
 
 /** A message of a saved conversation: its user turn is stored (Code messages keep their own threads) */
-function withConversationTurn(msg: Inbound): Inbound {
+function withConversationTurn(raw: Inbound): Inbound {
+  const asked = raw.inReplyTo ? captureConversation.get(raw.inReplyTo) : undefined
+  if (raw.inReplyTo) captureConversation.delete(raw.inReplyTo)
+  const msg = asked ? { ...raw, conversation: asked } : raw
   if (!msg.conversation || msg.text.startsWith(CODE_MESSAGE_PREFIX)) return { ...msg, conversation: undefined }
   const tagged = { ...msg, turnId: msg.turnId ?? newTurnId('s') }
   rememberConversation(msg.id, msg.conversation)
@@ -1565,7 +1575,7 @@ const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
   // Turns the phone made itself (local answers, phone actions, direct mode) – appended once by id
   conversation_append: (_ws, m) => {
     const id = conversationIdField(m.id)
-    saveTurns(id, Array.isArray(m.turns) ? m.turns.slice(0, C.MAX_IMPORT_TURNS) : [])
+    saveTurns(id, Array.isArray(m.turns) ? m.turns.slice(0, C.MAX_IMPORT_TURNS) : [], 'phone')
   },
   ping: (_ws, m) => {
     setRecording(m.recording)
