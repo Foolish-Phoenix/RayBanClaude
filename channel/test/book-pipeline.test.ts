@@ -1,0 +1,137 @@
+/**
+ * Audiobooks: the pipeline from a PDF to chapter audio, with every program faked.
+ */
+
+import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { createPipeline, type PipelineDeps } from '../lib/book-pipeline.ts'
+import { listBooks, readBook, type Book } from '../lib/books.ts'
+import type { Runner } from '../lib/photo-edit-run.ts'
+
+const PAGES = 8
+const body = (n: number): string => `Page ${n} begins. ` + 'This is a sentence of the book that goes on for a while so the page has real text in it. '.repeat(3)
+const PAGE_TEXT = Array.from({ length: PAGES }, (_, i) =>
+  [i === 0 ? 'Chapter One' : i === 4 ? 'Chapter Two' : '', body(i + 1), String(i + 1)].join('\n')).join('\f')
+const STRUCTURE = (stdin: string): string => {
+  const lines = stdin.split('\n').filter(l => l.startsWith('L'))
+  const at = (title: string): number => Number(lines.find(l => l.endsWith(`: ${title}`))?.match(/^L(\d+)/)?.[1])
+  return JSON.stringify({ chapters: [{ line: at('Chapter One'), title: 'Chapter One' }, { line: at('Chapter Two'), title: 'Chapter Two' }], skip: [], footnoteMarkers: false })
+}
+
+interface Fake { deps: PipelineDeps; ran: string[]; updates: [Book, boolean][]; sleeps: number[]; ttsCalls: string[] }
+
+function fake(over: Partial<PipelineDeps> = {}, pdftotext = PAGE_TEXT): Fake {
+  const ran: string[] = []
+  const updates: [Book, boolean][] = []
+  const sleeps: number[] = []
+  const ttsCalls: string[] = []
+  const run: Runner = async (cmd, _ms, stdin) => {
+    ran.push(cmd[0]!)
+    const answers: Record<string, () => string> = {
+      pdfinfo: () => 'Title:          The Hobbit\nAuthor:         J. R. R. Tolkien\nPages:          8\n',
+      pdftotext: () => pdftotext,
+      claude: () => STRUCTURE(stdin ?? ''),
+      pdftoppm: () => '',
+      ffmpeg: () => { writeFileSync(cmd[cmd.length - 1]!, 'mp3'); return '' },
+      ffprobe: () => '12.5\n',
+    }
+    return { ok: true, stdout: answers[cmd[0]!]?.() ?? '' }
+  }
+  const deps: PipelineDeps = {
+    root: mkdtempSync(join(tmpdir(), 'pipeline-')), run, model: 'sonnet',
+    tts: async text => { ttsCalls.push(text); return Buffer.from('mp3') },
+    voiceBusy: () => false,
+    onUpdate: (book, first) => { updates.push([book, first]) },
+    sleep: async ms => { sleeps.push(ms) },
+    ...over,
+  }
+  return { deps, ran, updates, sleeps, ttsCalls }
+}
+
+const pdf = (content = 'pdf bytes'): string => {
+  const path = join(mkdtempSync(join(tmpdir(), 'pdf-')), 'hobbit.pdf')
+  writeFileSync(path, content)
+  return path
+}
+
+describe('book pipeline', () => {
+  test('a book goes from PDF to playable chapters', async () => {
+    const f = fake()
+    const p = createPipeline(f.deps)
+    const added = await p.add(pdf(), 'hobbit.pdf')
+    await p.idle()
+    const id = (added as { id: string }).id
+    const book = readBook(f.deps.root, id)!
+    expect(book.status).toBe('ready')
+    expect(book.title).toBe('The Hobbit')
+    expect(book.author).toBe('J. R. R. Tolkien')
+    expect(book.chapters.map(c => c.title)).toEqual(['Chapter One', 'Chapter Two'])
+    expect(book.chapters.every(c => c.audio !== undefined && c.seconds === 12.5)).toBe(true)
+    expect(f.updates.filter(([, first]) => first).length).toBe(1)
+    expect(listBooks(f.deps.root).length).toBe(1)
+    expect(f.ttsCalls[0]?.startsWith('Chapter One.')).toBe(true)
+  })
+
+  test('scanned PDF fails before Claude is asked', async () => {
+    const f = fake({}, '\f\f\f')
+    const p = createPipeline(f.deps)
+    const added = await p.add(pdf(), 'scan.pdf')
+    await p.idle()
+    const book = readBook(f.deps.root, (added as { id: string }).id)!
+    expect(book.status).toBe('failed')
+    expect(book.error?.startsWith('No text in this PDF')).toBe(true)
+    expect(f.ran).not.toContain('claude')
+  })
+
+  test('rendering waits while Balaur speaks', async () => {
+    let checks = 0
+    let sleepsBeforeTts = -1
+    const f = fake()
+    f.deps = {
+      ...f.deps,
+      voiceBusy: () => { checks += 1; return checks <= 3 },
+      tts: async () => { if (sleepsBeforeTts < 0) sleepsBeforeTts = f.sleeps.length; return Buffer.from('mp3') },
+    }
+    const p = createPipeline(f.deps)
+    await p.add(pdf(), 'hobbit.pdf')
+    await p.idle()
+    expect(sleepsBeforeTts).toBeGreaterThanOrEqual(3)
+  })
+
+  test('a failure keeps done chapters and retry continues', async () => {
+    let failing = true
+    const f = fake()
+    f.deps = { ...f.deps, tts: async text => (failing && text.startsWith('Chapter Two') ? null : Buffer.from('mp3')) }
+    const p = createPipeline(f.deps)
+    const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+    await p.idle()
+    const failed = readBook(f.deps.root, id)!
+    expect(failed.status).toBe('failed')
+    expect(failed.failedAt).toBe(1)
+    expect(failed.error).toBe('Kokoro stopped at chapter 2')
+    expect(failed.chapters[0]?.audio).toBeDefined()
+    failing = false
+    const claudeRuns = f.ran.filter(c => c === 'claude').length
+    expect(p.retry(id)).toBe(true)
+    await p.idle()
+    expect(readBook(f.deps.root, id)?.status).toBe('ready')
+    expect(f.ran.filter(c => c === 'claude').length).toBe(claudeRuns)
+  })
+
+  test('the same PDF twice is skipped', async () => {
+    const f = fake()
+    const p = createPipeline(f.deps)
+    await p.add(pdf('same'), 'a.pdf')
+    expect(await p.add(pdf('same'), 'b.pdf')).toEqual({ skipped: 'known' })
+    await p.idle()
+  })
+
+  test('retry of an unknown or finished book does nothing', async () => {
+    const f = fake()
+    const p = createPipeline(f.deps)
+    expect(p.retry('b-000000000000')).toBe(false)
+    expect(p.retry('../x')).toBe(false)
+  })
+})

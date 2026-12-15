@@ -296,3 +296,7 @@ export const SMB_UNREACHABLE = /Connection to .* failed|NT_STATUS_(HOST_UNREACHA
 // A full ISO time as JavaScript writes it. Matches: "2026-12-15T13:00:00.000Z"; rejects: "2026-12-15", "yesterday".
 // https://regex101.com/?flavor=javascript&regex=%5E%5Cd%7B4%7D-%5Cd%5Cd-%5Cd%5CdT%5Cd%5Cd%3A%5Cd%5Cd%3A%5Cd%5Cd%28%5C.%5Cd%2B%29%3FZ%24&flags=gm&testString=2026-12-15T13%3A00%3A00.000Z%0A2026-12-15%0Ayesterday
 export const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/
+
+// A "Key: value" line of `pdfinfo` output. Matches: "Title:          The Hobbit" (Title, The Hobbit); rejects: "Title:", "no colon here".
+// https://regex101.com/?flavor=javascript&regex=%5E%28%5Cw%2B%29%3A%5Cs%2B%28%5CS.*%29%24&flags=gm&testString=Title%3A%20%20%20%20%20%20%20%20%20%20The%20Hobbit%0ATitle%3A%0Ano%20colon%20here
+export const PDFINFO_FIELD = /^(\w+):\s+(\S.*)$/
