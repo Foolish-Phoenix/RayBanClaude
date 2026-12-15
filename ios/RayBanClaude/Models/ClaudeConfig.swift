@@ -166,6 +166,21 @@ struct ClaudeConfig: Codable, Equatable {
         return url(scheme: "http", path: "/conversation-photo/\(id)/\(turnId)")
     }
 
+    /// An audiobook file: /books/<id>/cover.jpg or /books/<id>/audio/NNN.mp3 (only these shapes)
+    func bookURL(id: String, file: String) -> URL? {
+        guard id.range(of: #"^b-[0-9a-f]{12}$"#, options: .regularExpression) != nil,
+              file == "cover.jpg" || file.range(of: #"^audio/\d{3}\.mp3$"#, options: .regularExpression) != nil else { return nil }
+        return url(scheme: "http", path: "/books/\(id)/\(file)")
+    }
+
+    /// One part of a PDF going up: /books/upload?upload=<16 hex>&part=<n>[&last=1]
+    func bookUploadURL(upload: String, part: Int, last: Bool) -> URL? {
+        guard var comps = url(scheme: "http", path: "/books/upload").flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else { return nil }
+        comps.queryItems = [URLQueryItem(name: "upload", value: upload), URLQueryItem(name: "part", value: String(part))]
+            + (last ? [URLQueryItem(name: "last", value: "1")] : [])
+        return comps.url
+    }
+
     /// The same settings, but with a different PC address (Wi-Fi or Tailscale)
     func using(host: String) -> ClaudeConfig {
         guard !host.isEmpty else { return self }

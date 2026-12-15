@@ -666,8 +666,12 @@ final class SpeechManager: NSObject, ObservableObject {
     /// The glasses need about this long to bring up their music link – without it the first word is cut off
     private let clearVoiceSwitchDelay: TimeInterval = 0.6
 
+    /// Called before an answer starts – an audiobook pauses then, so the two never play over each other
+    var onWillSpeak: (() -> Void)?
+
     /// An answer starts: listen for "stop" and the glasses tap while it plays
     private func beginSpeaking(_ text: String) {
+        onWillSpeak?()
         isSpeaking = true
         spokenText = text
         if !enterClearVoiceIfWanted() { startBargeIn() }

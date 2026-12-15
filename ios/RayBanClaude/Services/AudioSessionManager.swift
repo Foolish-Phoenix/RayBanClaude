@@ -44,6 +44,15 @@ final class AudioSessionManager {
         isClearVoice = true
     }
 
+    /// An audiobook: the music link at full quality, no microphone (the wake word is off while a book plays)
+    func configureForBook() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, mode: .spokenAudio, options: [])
+        try session.setActive(true)
+        isHoldingSession = true
+        isClearVoice = false
+    }
+
     /// For playing sound: keeps the clear-voice link while it is on, otherwise the voice chat session
     func configureForOutput() throws {
         if !isClearVoice { try configureForVoiceChat() }

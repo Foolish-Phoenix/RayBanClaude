@@ -77,6 +77,12 @@ final class SessionViewModel: ObservableObject {
     let conversations = CodeConversationStore()
     /// Saved conversations: every exchange goes into one (the PC keeps them, this iPhone a copy for lists and offline)
     let conversationStore = ConversationStore()
+    /// Audiobooks: the server's books, positions, downloads and waiting uploads
+    let audiobookStore = AudiobookStore()
+    /// The book being listened to – while it plays the wake word is off
+    let audiobookPlayer = AudiobookPlayer()
+    /// "Open in Balaur" or "play my book": the Books tab should open
+    @Published var booksRequest = false
     /// The conversation new messages go into; nil = the next message starts a new one
     @Published private(set) var activeConversation: String?
     private var conversationLastUse = Date.distantPast
@@ -448,6 +454,22 @@ final class SessionViewModel: ObservableObject {
 
     private func setupBridgeCallbacks() {
         restoreConversation()
+        bridge.onBooks = { [weak self] list, available, reason in
+            guard let self else { return }
+            self.audiobookStore.apply(list: list, available: available, reason: reason)
+            if let id = self.audiobookPlayer.book?.id, let fresh = self.audiobookStore.book(id) { self.audiobookPlayer.refresh(fresh) }
+        }
+        bridge.onBookUpdate = { [weak self] book, ready in
+            guard let self else { return }
+            self.audiobookStore.update(book)
+            self.audiobookPlayer.refresh(book)
+            if ready { self.announceBookReady(book) }
+        }
+        bridge.onBooksCheckResult = { [weak self] added, skipped, error in
+            self?.audiobookStore.checkMessage = Self.booksCheckMessage(added: added.count, skipped: skipped, error: error)
+        }
+        audiobookPlayer.onPlayingChanged = { [weak self] playing in self?.bookPlayingChanged(playing) }
+        speechManager.onWillSpeak = { [weak self] in self?.audiobookPlayer.pauseForAnswer() }
         bridge.onConversations = { [weak self] list in self?.conversationStore.merge(metas: list) }
         bridge.onConversationThread = { [weak self] id, turns in self?.conversationArrived(id: id, turns: turns) }
         bridge.onConversationUpdate = { [weak self] meta in self?.conversationStore.update(meta: meta) }
@@ -457,6 +479,10 @@ final class SessionViewModel: ObservableObject {
             if self.listenerPresent { try? AudioSessionManager.shared.configureForVoiceChat() }
             self.syncMemory() // Claude on the PC gets the memory list with the first message
             Task { try? await self.bridge.requestCodeProjects() } // catch up on code projects changed while away
+            Task {
+                try? await self.bridge.requestBooks()
+                await self.audiobookStore.uploadPending(bridge: self.bridge)
+            }
             Task {
                 await self.sendPendingDeletes()
                 try? await self.bridge.requestConversations()
@@ -625,7 +651,7 @@ final class SessionViewModel: ObservableObject {
     /// microphone, or in the background when "Release mic when app is in background" is on.
     var wakeWordActive: Bool {
         config.wakeWordEnabled && listenerPresent && !lowBatteryMode && !wakeWordPause.isPaused && !micYielded
-            && !(isInBackground && !config.listenWhenLocked)
+            && !(isInBackground && !config.listenWhenLocked) && !audiobookPlayer.isPlaying
     }
 
     /// Glasses connected over Bluetooth and not folded up (in the case the hinges report closed).
@@ -658,11 +684,59 @@ final class SessionViewModel: ObservableObject {
         } else {
             // Without the wake word nobody needs the microphone. Paused, lent to another app or released for
             // the background: also let go of the audio session so dictation and other apps can record.
-            let freeForOthers = !listenerPresent || lowBatteryMode
-                || (config.wakeWordEnabled && (wakeWordPause.isPaused || micYielded || isInBackground))
+            // A playing book holds the session itself – deactivating it would stop the book
+            let freeForOthers = !audiobookPlayer.isPlaying && (!listenerPresent || lowBatteryMode
+                || (config.wakeWordEnabled && (wakeWordPause.isPaused || micYielded || isInBackground)))
             speechManager.releaseMicrophone(deactivateSession: freeForOthers)
         }
         state = isProcessing ? .thinking : restingState
+    }
+
+    // MARK: - Audiobooks
+
+    /// A book started or stopped playing. Playing: the wake word lets go of the mic before the book takes the music
+    /// link. Paused or stopped: "Hey Balaur" comes back right away.
+    private func bookPlayingChanged(_ playing: Bool) {
+        if playing {
+            conversationMode = false
+            if speechManager.listenMode == .command {
+                speechManager.stopListening()
+                endExchange()
+            }
+            if speechManager.isSpeaking { speechManager.stopSpeaking() }
+            updateWakeWordGate()
+            speechManager.releaseMicrophone(deactivateSession: false)
+            if state == .standby || state == .listening || state == .speaking { state = isProcessing ? .thinking : restingState }
+        } else if state == .idle || state == .standby || state == .disconnected {
+            goIdle()
+        }
+    }
+
+    /// Plays a book (or resumes the last one); used by the Books tab and "play my book"
+    func playBook(_ book: Audiobook, chapter: Int? = nil) {
+        audiobookPlayer.play(book, store: audiobookStore, bridge: bridge, chapter: chapter)
+    }
+
+    /// "<title> is ready to listen." – a chime and the iPhone voice; only a notice while another book plays
+    private func announceBookReady(_ book: Audiobook) {
+        let line = "\(book.title) is ready to listen."
+        transcript.append(TranscriptMessage(role: .system, text: "📚 \(line)"))
+        // Never over a playing book or in the middle of a question
+        guard !audiobookPlayer.isPlaying, state == .idle || state == .standby else {
+            notice = line
+            return
+        }
+        AudioServicesPlaySystemSound(chimeSoundId)
+        speak(line, audioPath: nil)
+    }
+
+    nonisolated static func booksCheckMessage(added: Int, skipped: Int, error: String?) -> String {
+        if let error { return error }
+        switch added {
+        case 0: return skipped > 0 ? "No new books in the folder" : "The books folder is empty"
+        case 1: return "1 new book – it shows up when chapter 1 can play"
+        default: return "\(added) new books – they show up when chapter 1 can play"
+        }
     }
 
     // MARK: - Sharing the microphone
@@ -821,6 +895,17 @@ final class SessionViewModel: ObservableObject {
 
     /// Links into the app: pairing (`raybanclaude://pair?…`) or callback from the Meta AI app.
     func handleIncomingURL(_ url: URL) {
+        // "Open in Balaur" on a PDF: into the upload queue, then up to the server
+        if url.isFileURL {
+            do {
+                try audiobookStore.queueUpload(from: url)
+                booksRequest = true
+                Task { await audiobookStore.uploadPending(bridge: bridge) }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            return
+        }
         if let pairing = PairingRequest(url: url) {
             pendingPairing = pairing
             return
@@ -993,6 +1078,8 @@ final class SessionViewModel: ObservableObject {
     }
 
     func startListening(noSpeechTimeout: TimeInterval? = nil) {
+        // Talking to Balaur pauses the book (the mic and the music link can't be used at once)
+        if audiobookPlayer.isPlaying { audiobookPlayer.pause() }
         do {
             try speechManager.startListening(mode: .command, noSpeechTimeout: noSpeechTimeout)
             state = .listening

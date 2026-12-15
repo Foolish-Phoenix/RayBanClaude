@@ -15,6 +15,10 @@ final class RemoteStopControl {
     /// Called on the main actor when the tap arrives
     var onStop: (() -> Void)?
     private var active = false
+    /// An audiobook is loaded: it owns the play/pause buttons and the lock screen, so answers register nothing
+    var suspended = false {
+        didSet { if suspended { deactivate() } }
+    }
 
     private var commands: [MPRemoteCommand] {
         let center = MPRemoteCommandCenter.shared()
@@ -23,7 +27,7 @@ final class RemoteStopControl {
 
     /// An answer started playing
     func activate() {
-        guard enabled, !active else { return }
+        guard enabled, !active, !suspended else { return }
         active = true
         for command in commands {
             command.isEnabled = true
