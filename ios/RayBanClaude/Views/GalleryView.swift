@@ -114,6 +114,10 @@ private struct GalleryPhotoView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var savedToPhotos = false
     @State private var sending = false
+    /// "Sure you want to delete?" is showing
+    @State private var confirmingDelete = false
+    /// "Group delete" was chosen: further deletes skip the question until the viewer closes (a new viewer starts off)
+    @State private var groupDelete = false
 
     init(gallery: GalleryStore, viewModel: SessionViewModel, urls: [URL], start: URL) {
         self.gallery = gallery
@@ -150,6 +154,16 @@ private struct GalleryPhotoView: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
+            .alert("Sure you want to delete this photo?", isPresented: $confirmingDelete) {
+                Button("Delete", role: .destructive) { deleteCurrent() }
+                Button("Group delete") {
+                    groupDelete = true
+                    deleteCurrent()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Group delete removes this one and every photo you delete next without asking, until you leave the photo viewer.")
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 ToolbarItemGroup(placement: .bottomBar) {
@@ -166,9 +180,9 @@ private struct GalleryPhotoView: View {
                     .disabled(savedToPhotos)
                     Spacer()
                     Button(role: .destructive) {
-                        deleteCurrent()
+                        if groupDelete { deleteCurrent() } else { confirmingDelete = true }
                     } label: {
-                        Label("Delete", systemImage: "trash")
+                        Label(groupDelete ? "Delete (group)" : "Delete", systemImage: "trash")
                     }
                 }
             }
