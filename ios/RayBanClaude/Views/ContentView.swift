@@ -5,6 +5,7 @@ struct ContentView: View {
     @ObservedObject var viewModel: SessionViewModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab: AppTab = .live
+    @State private var conversationsPage: ConversationsPage = .conversations
     @State private var galleryQuery = ""
     @State private var textInput = ""
     @State private var hasRequestedPermissions = false
@@ -61,8 +62,8 @@ struct ContentView: View {
             GalleryView(gallery: viewModel.gallery, viewModel: viewModel, query: $galleryQuery)
         case .memory:
             MemoryTab(viewModel: viewModel)
-        case .code:
-            CodeTab(viewModel: viewModel, store: viewModel.code)
+        case .conversations:
+            ConversationsTab(viewModel: viewModel, page: $conversationsPage)
         case .settings:
             SettingsView(viewModel: viewModel, rayBanManager: viewModel.rayBanManager, modeManager: viewModel.modeManager,
                          embedded: true)
@@ -146,7 +147,10 @@ struct ContentView: View {
                     connectionPill
                     stateChip
                     micPill
-                    CodeWorkingPill(conversations: viewModel.conversations) { tab = .code }
+                    CodeWorkingPill(conversations: viewModel.conversations) {
+                        conversationsPage = .code
+                        tab = .conversations
+                    }
                 }
             }
         }
@@ -286,12 +290,22 @@ struct ContentView: View {
         }
     }
 
-    /// The latest exchanges, newest first
-    @ViewBuilder
+    /// The active conversation (newest first), then the latest saved conversations – tap one to pick it up again
     private var recentFeed: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            activeConversationFeed
+            RecentConversationsCard(viewModel: viewModel, store: viewModel.conversationStore) {
+                conversationsPage = .conversations
+                tab = .conversations
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var activeConversationFeed: some View {
         if !viewModel.transcript.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "Recent", detail: "\(viewModel.transcript.count)")
+                SectionLabel(text: activeConversationTitle, detail: "\(viewModel.transcript.count)")
                 ForEach(Array(viewModel.transcript.suffix(Self.recentLimit).reversed())) { message in
                     MessageBubble(message: message, fileRequest: viewModel.bridge.fileRequest) { action in
                         Task { await viewModel.runAction(action) }
@@ -303,6 +317,10 @@ struct ContentView: View {
     }
 
     private static let recentLimit = 20
+
+    private var activeConversationTitle: String {
+        viewModel.activeConversation.flatMap { viewModel.conversationStore.meta($0)?.title } ?? "Recent"
+    }
 
     /// 75 → "1:15", 3725 → "1:02:05"
     static func clock(_ seconds: TimeInterval) -> String {

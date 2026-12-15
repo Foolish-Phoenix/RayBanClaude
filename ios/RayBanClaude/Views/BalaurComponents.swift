@@ -4,7 +4,7 @@ import UIKit
 // Pieces of the Balaur design: tab bar, guide card, pinned photo, running-mode banner, reply buttons, Memory tab.
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case live, gallery, memory, code, settings
+    case live, gallery, memory, conversations, settings
 
     var id: String { rawValue }
 
@@ -13,7 +13,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .live: return "Live"
         case .gallery: return "Gallery"
         case .memory: return "Memory"
-        case .code: return "Code"
+        case .conversations: return "Conversations"
         case .settings: return "Settings"
         }
     }
@@ -23,7 +23,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .live: return "waveform"
         case .gallery: return "photo.on.rectangle"
         case .memory: return "brain"
-        case .code: return "chevron.left.forwardslash.chevron.right"
+        case .conversations: return "bubble.left.and.bubble.right"
         case .settings: return "gearshape"
         }
     }
@@ -33,7 +33,7 @@ enum AppTab: String, CaseIterable, Identifiable {
 struct AppTabBar: View {
     @Binding var selection: AppTab
     var tint: Color = .hudCyan
-    /// Code questions waiting for an answer – a dot on the Code tab
+    /// Code questions waiting for an answer – a dot on the Conversations tab (its Code page)
     var codeBadge: Int = 0
 
     var body: some View {
@@ -47,11 +47,13 @@ struct AppTabBar: View {
                     VStack(spacing: 3) {
                         Image(systemName: tab.icon).font(.system(size: 17, weight: active ? .semibold : .regular))
                             .overlay(alignment: .topTrailing) {
-                                if tab == .code, codeBadge > 0 {
+                                if tab == .conversations, codeBadge > 0 {
                                     Circle().fill(Color.hudGold).frame(width: 8, height: 8).offset(x: 6, y: -3)
                                 }
                             }
                         Text(tab.title).font(.system(size: 10, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                     .foregroundStyle(active ? tint : Color.hudMuted)
                     .frame(maxWidth: .infinity)
@@ -61,7 +63,7 @@ struct AppTabBar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(tab == .code && codeBadge > 0 ? "\(tab.title), \(codeBadge) waiting" : tab.title)
+                .accessibilityLabel(tab == .conversations && codeBadge > 0 ? "\(tab.title), \(codeBadge) waiting" : tab.title)
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
@@ -87,7 +89,7 @@ struct AppTabBarHost: View {
     }
 }
 
-/// "Code: Tip Calc – working…" on the Live screen while Claude works on a project; tapping it opens the Code tab
+/// "Code: Tip Calc – working…" on the Live screen while Claude works on a project; tapping it opens the Code page
 struct CodeWorkingPill: View {
     @ObservedObject var conversations: CodeConversationStore
     var open: () -> Void

@@ -32,6 +32,7 @@ struct SettingsView: View {
                     rayBanSection
                     voiceSection
                     callsSection
+                    conversationsSection
                     codeSection
                     headsSection
                     aboutSection
@@ -483,6 +484,19 @@ struct SettingsView: View {
                 if on { viewModel.config.codeSpeak.insert(kind) } else { viewModel.config.codeSpeak.remove(kind) }
             }
         )
+    }
+
+    private var conversationsSection: some View {
+        Section {
+            Picker("Keep on this iPhone for", selection: $viewModel.config.conversationKeep) {
+                ForEach(ConversationKeep.allCases) { Text($0.label).tag($0) }
+            }
+            .onChange(of: viewModel.config.conversationKeep) { _, _ in viewModel.sweepConversations() }
+        } header: {
+            HUDLabel("Conversations")
+        } footer: {
+            Text("Every conversation is saved on the PC. Older ones stay listed; opening one downloads it from the PC again.")
+        }
     }
 
     private var codeSection: some View {
