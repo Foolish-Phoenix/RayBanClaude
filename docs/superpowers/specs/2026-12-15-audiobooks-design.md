@@ -64,7 +64,7 @@ The user left these choices to me ("yes" to the plan above).
 - Claude makes one pass at upload: chapters in the right place, formatting fixed for reading, saved as a single book file.
 - The book is played like Audible or Hoopla: one book, remembered place, −15 s, +15 s, and a play/pause button that swaps.
 - Stream by default, with a per-book download.
-- The Windows PC is on when a check runs.
+- The Windows PC is on when a check runs. The books folder is `E:\Balaur Books` on the user's Windows PC (created 2026-12-14), shared read-only as `Balaur Books`.
 - **The wake word pauses while a book plays.** The book plays at full quality: the app releases the microphone and uses the music link (`.playback`, `.spokenAudio`) like the clear-voice answers. Controls are the AirPods or glasses (play/pause, a glasses tap), the lock screen and the tab. Pausing or stopping the book brings "Hey Balaur" back right away. While the book plays, Live shows "Wake word paused – book playing". The voice commands that control the book (decision 4 below) therefore work only while the book is paused or stopped, e.g. "Hey Balaur, resume my book".
 
 ## Decisions after the builder check (my calls)
