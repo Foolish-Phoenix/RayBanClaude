@@ -278,3 +278,21 @@ export const LOWERCASE_START = /^\p{Ll}/u
 // Matches: "12" in "the end.12 Next", "3" in "word3 more"; rejects: "19" in "COVID-19", "12" in "page 12", "12" in "B12".
 // https://regex101.com/?flavor=javascript&regex=%28%3F%3C%3D%5Cp%7BLl%7D%5B.%2C%3B%3A%21%3F%22%E2%80%9D%E2%80%99%29%5D%3F%29%5Cd%7B1%2C3%7D%28%3F%3D%5Cs%7C%24%29&flags=gmu&testString=the%20end.12%20Next%0Aword3%20more%0ACOVID-19%20cases%0Apage%2012%0AB12%20vitamin
 export const FOOTNOTE_MARKER = /(?<=\p{Ll}[.,;:!?"”’)]?)\d{1,3}(?=\s|$)/gu
+
+// An audiobook id: "b-" + the first 12 hex digits of the PDF's sha256. Matches: "b-abababababab"; rejects: "../x", "b-ABC", "b-abababababab0".
+// https://regex101.com/?flavor=javascript&regex=%5Eb-%5B0-9a-f%5D%7B12%7D%24&flags=gm&testString=b-abababababab%0A..%2Fx%0Ab-ABC%0Ab-abababababab0
+export const BOOK_ID = /^b-[0-9a-f]{12}$/
+
+// A PDF in `smbclient -c ls` output: two spaces, the name (may contain spaces), attributes, size, date.
+// Matches: "  My Book.pdf    A  1234567  Sun Dec 14 22:10:00 2026"; rejects: "  Old Books   D  0  Sun Dec 14 22:00:00 2026", "  notes.txt  A  12  Sun Dec 14 22:00:00 2026".
+// https://regex101.com/?flavor=javascript&regex=%5E%20%20%28.%2B%3F%5C.pdf%29%5Cs%2B%5BA-Z%5D*%5Cs%2B%28%5Cd%2B%29%5Cs%2B%5Cw%7B3%7D%20%5Cw%7B3%7D%20%2B%5Cd%7B1%2C2%7D%20%5Cd%5Cd%3A%5Cd%5Cd%3A%5Cd%5Cd%20%5Cd%7B4%7D%5Cs*%24&flags=gmi&testString=%20%20My%20Book.pdf%20%20%20%20A%20%201234567%20%20Sun%20Dec%2014%2022%3A10%3A00%202026%0A%20%20Old%20Books%20%20%20D%20%200%20%20Sun%20Dec%2014%2022%3A00%3A00%202026%0A%20%20notes.txt%20%20A%20%2012%20%20Sun%20Dec%2014%2022%3A00%3A00%202026
+export const SMB_PDF_LINE = /^ {2}(.+?\.pdf)\s+[A-Z]*\s+(\d+)\s+\w{3} \w{3} +\d{1,2} \d\d:\d\d:\d\d \d{4}\s*$/i
+
+// What smbclient says when the PC can't be reached (off, wrong address, timeout). Matches: "Connection to DESKTOP failed",
+// "NT_STATUS_HOST_UNREACHABLE", "NT_STATUS_IO_TIMEOUT", "NT_STATUS_INVALID_PARAMETER" (an unresolved name); rejects: "NT_STATUS_LOGON_FAILURE".
+// https://regex101.com/?flavor=javascript&regex=Connection%20to%20.*%20failed%7CNT_STATUS_%28HOST_UNREACHABLE%7CIO_TIMEOUT%7CCONNECTION_REFUSED%7CNETWORK_UNREACHABLE%7CINVALID_PARAMETER%7CBAD_NETWORK_NAME%29%7Ctimed%3F%20out&flags=gmi&testString=Connection%20to%20DESKTOP%20failed%0ANT_STATUS_HOST_UNREACHABLE%0ANT_STATUS_IO_TIMEOUT%0ANT_STATUS_LOGON_FAILURE
+export const SMB_UNREACHABLE = /Connection to .* failed|NT_STATUS_(HOST_UNREACHABLE|IO_TIMEOUT|CONNECTION_REFUSED|NETWORK_UNREACHABLE|INVALID_PARAMETER|BAD_NETWORK_NAME)|timed? out/i
+
+// A full ISO time as JavaScript writes it. Matches: "2026-12-15T13:00:00.000Z"; rejects: "2026-12-15", "yesterday".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Cd%7B4%7D-%5Cd%5Cd-%5Cd%5CdT%5Cd%5Cd%3A%5Cd%5Cd%3A%5Cd%5Cd%28%5C.%5Cd%2B%29%3FZ%24&flags=gm&testString=2026-12-15T13%3A00%3A00.000Z%0A2026-12-15%0Ayesterday
+export const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/

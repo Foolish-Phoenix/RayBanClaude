@@ -1,0 +1,105 @@
+/**
+ * Audiobooks: book records, listening positions, fingerprints and the read-only Windows books folder.
+ */
+
+import { describe, expect, test } from 'bun:test'
+import { mkdtempSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import {
+  bookIdFor, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
+  readBook, rememberFingerprint, shareConfig, shareError, writeBook, type Book,
+} from '../lib/books.ts'
+import type { Runner } from '../lib/photo-edit-run.ts'
+
+const root = (): string => mkdtempSync(join(tmpdir(), 'books-'))
+const SHA = 'ab'.repeat(32)
+const book = (over: Partial<Book> = {}): Book => ({
+  id: bookIdFor(SHA), title: 'The Hobbit', sha256: SHA, added: '2026-12-15T10:00:00.000Z', status: 'rendering',
+  chapters: [{ title: 'Chapter One', chars: 100 }, { title: 'Chapter Two', chars: 100 }], ...over,
+})
+const CFG = { share: '//192.168.1.85/Balaur Books', user: 'me', password: 'pw' }
+
+describe('book records', () => {
+  test('ids and bad ids', () => {
+    expect(bookIdFor(SHA)).toBe('b-abababababab')
+    expect(isBookId('b-abababababab')).toBe(true)
+    expect(isBookId('../x')).toBe(false)
+    expect(isBookId(42)).toBe(false)
+  })
+
+  test('a book is listed only once chapter 1 plays', () => {
+    const dir = root()
+    writeBook(dir, book())
+    expect(listBooks(dir)).toEqual([])
+    writeBook(dir, book({ chapters: [{ title: 'Chapter One', chars: 100, audio: '000.mp3', seconds: 12 }, { title: 'Chapter Two', chars: 100 }] }))
+    expect(listBooks(dir).map(b => b.id)).toEqual(['b-abababababab'])
+    expect(readBook(dir, 'b-abababababab')?.title).toBe('The Hobbit')
+    expect(readBook(dir, '../etc')).toBeNull()
+  })
+
+  test('positions: newer wins, garbage ignored', () => {
+    const b = book({ position: { chapter: 1, seconds: 30, updated: '2026-12-15T12:00:00.000Z' } })
+    expect(mergePosition(b, { chapter: 0, seconds: 5, updated: '2026-12-15T11:00:00.000Z' }).position?.seconds).toBe(30)
+    expect(mergePosition(b, { chapter: 99, seconds: 5, updated: '2026-12-15T13:00:00.000Z' }).position?.chapter).toBe(1)
+    expect(mergePosition(b, { chapter: 0, seconds: -1, updated: '2026-12-15T13:00:00.000Z' }).position?.seconds).toBe(30)
+    expect(mergePosition(b, 'nope').position?.seconds).toBe(30)
+    expect(mergePosition(b, { chapter: 0, seconds: 7.5, updated: '2026-12-15T13:00:00.000Z' }).position).toEqual(
+      { chapter: 0, seconds: 7.5, updated: '2026-12-15T13:00:00.000Z' })
+  })
+
+  test('a known fingerprint is skipped', () => {
+    const dir = root()
+    writeBook(dir, book())
+    rememberFingerprint(dir, SHA, 'hobbit.pdf')
+    expect(knownFingerprints(dir).has(SHA)).toBe(true)
+    expect(deleteBook(dir, bookIdFor(SHA))).toBe(true)
+    expect(readBook(dir, bookIdFor(SHA))).toBeNull()
+    expect(knownFingerprints(dir).has(SHA)).toBe(true)
+    expect(deleteBook(dir, '../x')).toBe(false)
+  })
+})
+
+describe('the Windows books folder', () => {
+  test('share settings come from .env', () => {
+    expect(shareConfig({ BOOKS_SHARE: CFG.share, BOOKS_SMB_USER: 'me', BOOKS_SMB_PASSWORD: 'pw' })).toEqual(CFG)
+    expect(shareConfig({ BOOKS_SHARE: CFG.share })).toBeNull()
+  })
+
+  test('share listing parses PDFs only', () => {
+    const out = [
+      '  .                                   D        0  Sun Dec 14 22:00:00 2026',
+      '  ..                                  D        0  Sun Dec 14 22:00:00 2026',
+      '  desktop.ini                       AHS      282  Sun Dec 14 21:00:00 2026',
+      '  Old Books                           D        0  Sun Dec 14 22:00:00 2026',
+      '  notes.txt                           A       12  Sun Dec 14 22:00:00 2026',
+      '  My Book.pdf                         A  1234567  Sun Dec 14 22:10:00 2026',
+      '  ._hidden.pdf                        A      100  Sun Dec  7 22:10:00 2026',
+      '',
+      '\t\t61017087 blocks of size 4096. 1000 blocks available',
+    ].join('\n')
+    expect(parseShareListing(out)).toEqual([{ name: 'My Book.pdf', size: 1234567 }])
+  })
+
+  test('share errors become a plain message', async () => {
+    const failing = (detail: string): Runner => async () => ({ ok: false, stdout: '', detail })
+    expect(await listShare(CFG, failing('session setup failed: NT_STATUS_LOGON_FAILURE'), '/x'))
+      .toEqual({ error: 'The PC refused the sign-in – check BOOKS_SMB_USER/PASSWORD' })
+    expect(await listShare(CFG, failing('Connection to DESKTOP failed (Error NT_STATUS_IO_TIMEOUT)'), '/x'))
+      .toEqual({ error: "I can't reach the books folder on your PC – is it on?" })
+    expect(shareError('NT_STATUS_INVALID_PARAMETER')).toBe("I can't reach the books folder on your PC – is it on?")
+    expect(shareError('weird')).toBe('The books folder could not be read')
+  })
+
+  test('the password never goes on the command line', async () => {
+    const seen: string[][] = []
+    const run: Runner = async cmd => { seen.push([...cmd]); return { ok: true, stdout: '  a.pdf  A  10  Sun Dec 14 22:10:00 2026' } }
+    expect(await listShare(CFG, run, '/auth')).toEqual({ files: [{ name: 'a.pdf', size: 10 }] })
+    expect(await fetchFromShare(CFG, run, '/auth', 'a.pdf', '/tmp/a.pdf')).toBe(true)
+    expect(await fetchFromShare(CFG, run, '/auth', 'b".pdf', '/tmp/b.pdf')).toBe(false)
+    expect(seen.length).toBe(2)
+    expect(seen.flat().join(' ')).not.toContain('pw')
+    expect(seen[0]).toEqual(['smbclient', CFG.share, '-A', '/auth', '-c', 'ls'])
+    expect(seen[1]).toEqual(['smbclient', CFG.share, '-A', '/auth', '-c', 'get "a.pdf" "/tmp/a.pdf"'])
+  })
+})

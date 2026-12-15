@@ -1,0 +1,164 @@
+/**
+ * Audiobooks: where books live on the server, listening positions, fingerprints of PDFs already taken, and the
+ * read-only Windows books folder. Layout: STATE_DIR/books/<id>/book.json (+ source.pdf, cover.jpg, chapters/, audio/);
+ * STATE_DIR/books/fingerprints.json remembers every PDF taken (sha256 → name), also after the book is deleted, so a
+ * folder check never adds it again.
+ */
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { join } from 'path'
+import * as C from './constants.ts'
+import { BOOK_ID, ISO_TIME, SMB_PDF_LINE, SMB_UNREACHABLE } from './patterns.ts'
+import type { Runner } from './photo-edit-run.ts'
+
+export type BookStatus = 'queued' | 'cleaning' | 'rendering' | 'ready' | 'failed'
+
+export interface BookChapter {
+  readonly title: string
+  readonly chars: number
+  /** "NNN.mp3" once rendered */
+  readonly audio?: string
+  readonly seconds?: number
+}
+
+export interface BookPosition { readonly chapter: number; readonly seconds: number; readonly updated: string }
+
+export interface Book {
+  readonly id: string
+  readonly title: string
+  readonly author?: string
+  readonly sha256: string
+  readonly added: string
+  readonly status: BookStatus
+  readonly chapters: readonly BookChapter[]
+  readonly failedAt?: number
+  readonly error?: string
+  readonly position?: BookPosition
+}
+
+export interface ShareConfig { readonly share: string; readonly user: string; readonly password: string }
+export interface ShareFile { readonly name: string; readonly size: number }
+
+const BOOK_FILE = 'book.json'
+const FINGERPRINTS = 'fingerprints.json'
+const TEMP_SUFFIX = '.tmp'
+const LOGON_FAILED = 'NT_STATUS_LOGON_FAILURE'
+const SIGN_IN_REFUSED = 'The PC refused the sign-in – check BOOKS_SMB_USER/PASSWORD'
+const UNREACHABLE = "I can't reach the books folder on your PC – is it on?"
+const UNREADABLE = 'The books folder could not be read'
+const QUOTE = '"'
+const HIDDEN_PREFIX = '.'
+
+export const bookIdFor = (sha256: string): string => `b-${sha256.slice(0, C.BOOK_ID_HEX)}`
+export const isBookId = (raw: unknown): raw is string => typeof raw === 'string' && BOOK_ID.test(raw)
+export const bookDir = (root: string, id: string): string => join(root, id)
+
+function writeJson(path: string, value: unknown): void {
+  writeFileSync(path + TEMP_SUFFIX, JSON.stringify(value, null, 1), { mode: C.PRIVATE_FILE_MODE })
+  renameSync(path + TEMP_SUFFIX, path)
+}
+
+function readJson(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+export function readBook(root: string, id: string): Book | null {
+  if (!isBookId(id)) return null
+  const value = readJson(join(bookDir(root, id), BOOK_FILE))
+  return value && typeof value === 'object' && (value as Book).id === id && Array.isArray((value as Book).chapters) ? value as Book : null
+}
+
+export function writeBook(root: string, book: Book): Book {
+  mkdirSync(bookDir(root, book.id), { recursive: true })
+  writeJson(join(bookDir(root, book.id), BOOK_FILE), book)
+  return book
+}
+
+/** A book shows in the app once its first chapter can play */
+export const isListed = (book: Book): boolean => book.chapters[0]?.audio !== undefined
+
+/** Every book on the server, listed or not */
+export function allBooks(root: string): Book[] {
+  if (!existsSync(root)) return []
+  return readdirSync(root).filter(isBookId).flatMap(id => readBook(root, id) ?? [])
+}
+
+/** Books the app shows, newest first */
+export function listBooks(root: string): Book[] {
+  return allBooks(root).filter(isListed).sort((a, b) => b.added.localeCompare(a.added))
+}
+
+/** Removes the book and its audio; its fingerprint stays so the folder check does not take it again */
+export function deleteBook(root: string, id: string): boolean {
+  if (!isBookId(id) || !existsSync(bookDir(root, id))) return false
+  rmSync(bookDir(root, id), { recursive: true, force: true })
+  return true
+}
+
+function fingerprints(root: string): Record<string, string> {
+  const value = readJson(join(root, FINGERPRINTS))
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, string> : {}
+}
+
+export const knownFingerprints = (root: string): ReadonlySet<string> => new Set(Object.keys(fingerprints(root)))
+
+export function rememberFingerprint(root: string, sha256: string, name: string): void {
+  mkdirSync(root, { recursive: true })
+  writeJson(join(root, FINGERPRINTS), { ...fingerprints(root), [sha256]: name })
+}
+
+/** The app's listening position, taken only when valid and newer than the stored one */
+export function mergePosition(book: Book, p: unknown): Book {
+  if (!p || typeof p !== 'object') return book
+  const { chapter, seconds, updated } = p as Record<string, unknown>
+  const valid = Number.isInteger(chapter) && (chapter as number) >= 0 && (chapter as number) < book.chapters.length
+    && typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0
+    && typeof updated === 'string' && ISO_TIME.test(updated)
+  if (!valid) return book
+  if (book.position && book.position.updated >= (updated as string)) return book
+  return { ...book, position: { chapter: chapter as number, seconds: seconds as number, updated: updated as string } }
+}
+
+/** The books folder settings from .env, or null when not set up */
+export function shareConfig(env: Readonly<Record<string, string | undefined>>): ShareConfig | null {
+  const share = env.BOOKS_SHARE?.trim()
+  const user = env.BOOKS_SMB_USER?.trim()
+  const password = env.BOOKS_SMB_PASSWORD
+  return share && user && password ? { share, user, password } : null
+}
+
+/** The contents of the `-A` file smbclient reads the sign-in from (the caller writes it with mode 600) */
+export const authFileText = (cfg: ShareConfig): string => `username=${cfg.user}\npassword=${cfg.password}\n`
+
+/** PDFs in `smbclient -c ls` output; hidden files ignored */
+export function parseShareListing(stdout: string): ShareFile[] {
+  return stdout.split('\n').flatMap(line => {
+    const m = line.match(SMB_PDF_LINE)
+    return m && !m[1]!.startsWith(HIDDEN_PREFIX) ? [{ name: m[1]!, size: Number(m[2]) }] : []
+  })
+}
+
+/** smbclient's error in one plain sentence (never its own text) */
+export function shareError(detail: string): string {
+  if (detail.includes(LOGON_FAILED)) return SIGN_IN_REFUSED
+  return SMB_UNREACHABLE.test(detail) ? UNREACHABLE : UNREADABLE
+}
+
+const smb = (cfg: ShareConfig, authFile: string, command: string): string[] =>
+  ['smbclient', cfg.share, '-A', authFile, '-c', command]
+
+export async function listShare(cfg: ShareConfig, run: Runner, authFile: string): Promise<{ files: ShareFile[] } | { error: string }> {
+  const r = await run(smb(cfg, authFile, 'ls'), C.SHARE_TIMEOUT_MS)
+  return r.ok ? { files: parseShareListing(r.stdout) } : { error: shareError(`${r.detail ?? ''}\n${r.stdout}`) }
+}
+
+/** Copies one PDF from the share; names with a quote are refused (they would break the smbclient command) */
+export async function fetchFromShare(cfg: ShareConfig, run: Runner, authFile: string, name: string, dest: string): Promise<boolean> {
+  if (name.includes(QUOTE) || dest.includes(QUOTE)) return false
+  const r = await run(smb(cfg, authFile, `get "${name}" "${dest}"`), C.SHARE_TIMEOUT_MS)
+  return r.ok
+}
