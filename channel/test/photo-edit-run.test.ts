@@ -4,13 +4,14 @@
  */
 
 import { afterAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { parseSteps } from '../lib/photo-edit.ts'
 import { latestPhoto, pruneEdits, resolvePhoto, runEdit, findMagick, type EditDeps } from '../lib/photo-edit-run.ts'
 
-const root = mkdtempSync(join(tmpdir(), 'photo-edit-'))
+// The real path: on macOS the temp folder is behind a link (/var → /private/var), and photos are resolved to real paths
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'photo-edit-')))
 const inbox = join(root, 'inbox')
 const edits = join(root, 'edits')
 mkdirSync(inbox)
