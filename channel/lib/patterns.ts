@@ -256,3 +256,25 @@ export const TURN_ID = /^[ps]-[0-9a-z-]{6,24}$/
 // Matches: "Sourdough Starter Ratios", "Brötchen backen", "Truck Fuse Box – Check"; rejects: "<script>", "a/b".
 // https://regex101.com/?flavor=javascript&regex=%5E%5B%5Cp%7BL%7D%5Cp%7BN%7D%20%27%E2%80%99%26%2B%5C-%E2%80%93%2C.%3A%21%3F%5D%7B1%2C40%7D%24&flags=u&testString=Sourdough%20Starter%20Ratios%0ABr%C3%B6tchen%20backen%0ATruck%20Fuse%20Box%20%E2%80%93%20Check%0A%3Cscript%3E%0Aa%2Fb
 export const CONVERSATION_TITLE = /^[\p{L}\p{N} '’&+\-–,.:!?]{1,40}$/u
+
+// A line that is only a page number (up to 4 digits, optional spaces). Matches: "12", "  204 "; rejects: "12 Main Street", "Chapter 12".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Cs*%5Cd%7B1%2C4%7D%5Cs*%24&flags=gm&testString=12%0A%20%20204%20%0A12%20Main%20Street%0AChapter%2012
+export const PAGE_NUMBER_LINE = /^\s*\d{1,4}\s*$/
+
+// A page number at the start or end of a header line, so "THE HOBBIT 41" ~ "THE HOBBIT 42". Matches: "41" in "THE HOBBIT 41", "12 " in "12 Chapter One";
+// rejects: "3" in "Body text of page 3." (not at the very end), "3" in "Chapter 3 begins".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Cd%2B%5Cs*%7C%5Cs*%5Cd%2B%24&flags=gm&testString=THE%20HOBBIT%2041%0A12%20Chapter%20One%0ABody%20text%20of%20page%203.%0AChapter%203%20begins
+export const RUNNING_DIGITS = /^\d+\s*|\s*\d+$/g
+
+// A word broken at the end of a line: a lowercase letter, then "-" at the end. Matches: "exam-"; rejects: "well-known", "-" alone.
+// https://regex101.com/?flavor=javascript&regex=%5Cp%7BLl%7D-%24&flags=gmu&testString=exam-%0Awell-known%0A-
+export const HYPHEN_BREAK = /\p{Ll}-$/u
+
+// The start of a line that continues a broken word (a lowercase letter). Matches: "ple text"; rejects: "Known", "3 more".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Cp%7BLl%7D&flags=gmu&testString=ple%20text%0AKnown%0A3%20more
+export const LOWERCASE_START = /^\p{Ll}/u
+
+// A footnote marker: 1–3 digits glued after a lowercase letter (or one closing mark after it), before a space or the end.
+// Matches: "12" in "the end.12 Next", "3" in "word3 more"; rejects: "19" in "COVID-19", "12" in "page 12", "12" in "B12".
+// https://regex101.com/?flavor=javascript&regex=%28%3F%3C%3D%5Cp%7BLl%7D%5B.%2C%3B%3A%21%3F%22%E2%80%9D%E2%80%99%29%5D%3F%29%5Cd%7B1%2C3%7D%28%3F%3D%5Cs%7C%24%29&flags=gmu&testString=the%20end.12%20Next%0Aword3%20more%0ACOVID-19%20cases%0Apage%2012%0AB12%20vitamin
+export const FOOTNOTE_MARKER = /(?<=\p{Ll}[.,;:!?"”’)]?)\d{1,3}(?=\s|$)/gu

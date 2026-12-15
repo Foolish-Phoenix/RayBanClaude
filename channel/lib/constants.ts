@@ -279,3 +279,9 @@ export const SUMMARY_AFTER_TURNS = 60        // longer threads also carry a summ
 export const MAX_CONVERSATION_SUMMARY_CHARS = 1_500
 export const MAX_PHONE_PHOTO_CHARS = 120     // a Gallery file name sent with a conversation turn
 export const MAX_IMPORT_TURNS = 500          // turns the phone may send in one conversation_append
+
+// ── Audiobooks ──
+export const RUNNING_LINE_SHARE = 0.3        // a line on this share of pages is a running header/footer
+export const RUNNING_EDGE_LINES = 2          // only a page's first/last lines can be headers or footers
+export const MIN_PAGES_FOR_RUNNING = 6       // fewer pages: no header detection (too little to tell)
+export const BOOK_CHUNK_CHARS = 600          // text per Kokoro request – short, so a reply never waits long
