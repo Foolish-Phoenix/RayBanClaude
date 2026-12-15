@@ -7,7 +7,7 @@ import { appendFileSync, mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
-  appendTurns, deleteConversation, isConversationId, listMetas, readMeta, readTurns, setTitle, type Turn,
+  appendTurns, deleteConversation, hydrationBlock, isConversationId, listMetas, readMeta, readTurns, setTitle, type Turn,
 } from '../lib/conversations.ts'
 
 const fresh = (): string => mkdtempSync(join(tmpdir(), 'conv-'))
@@ -76,5 +76,52 @@ describe('storing turns', () => {
     expect(deleteConversation(root, OTHER)).toBe(true)
     expect(listMetas(root).map(m => m.id)).toEqual([ID])
     expect(deleteConversation(root, '../x')).toBe(false)
+  })
+})
+
+describe('bringing a session up to date', () => {
+  const turn = (n: number, text = `turn ${n}`): Turn => ({
+    id: `p-turn${String(n).padStart(4, '0')}`, at: at(n), author: n % 2 ? 'claude' : 'you', text, ...(n % 2 ? { head: 'sage' } : {}),
+  })
+  const meta = (turns: number, extra = {}) => ({
+    id: ID, title: 'Sourdough Starter Ratios', created: at(0), updated: at(turns), preview: '', heads: {}, turns, ...extra,
+  })
+
+  test('new conversation asks for a title', () => {
+    expect(hydrationBlock(null, [], undefined)).toContain('[New conversation')
+  })
+
+  test('up-to-date session gets nothing', () => {
+    const turns = [turn(0), turn(1)]
+    expect(hydrationBlock(meta(2), turns, 'p-turn0001')).toBe('')
+  })
+
+  test('missed turns only', () => {
+    const turns = [turn(0, 'first'), turn(1, 'second'), turn(2, 'third'), turn(3, 'fourth')]
+    const block = hydrationBlock(meta(4), turns, 'p-turn0001')
+    expect(block).toContain('third')
+    expect(block).toContain('fourth')
+    expect(block).not.toContain('first')
+    expect(block).not.toContain('so far')
+  })
+
+  test('full block caps at 20 turns and 500 chars, with photos', () => {
+    const turns = Array.from({ length: 25 }, (_, n) => turn(n, n === 24 ? 'y'.repeat(600) : `turn ${n}`))
+    const withPhoto = [...turns.slice(0, 23), { ...turns[23], photo: '/inbox/p.jpg' } as Turn, turns[24] as Turn]
+    const block = hydrationBlock(meta(25), withPhoto, undefined)
+    expect(block).toContain('Conversation "Sourdough Starter Ratios" so far')
+    expect(block).not.toContain('turn 4\n')
+    expect(block).toContain('turn 5')
+    expect(block).toContain('[photo: /inbox/p.jpg]')
+    expect(block).toContain('Balaur (Sage):')
+    expect(block).not.toContain('y'.repeat(501))
+  })
+
+  test('long thread asks for a summary, and a summary is used', () => {
+    const turns = Array.from({ length: 61 }, (_, n) => turn(n))
+    expect(hydrationBlock(meta(61), turns, undefined)).toContain('conversation_summary')
+    const summed = hydrationBlock(meta(61, { summary: 'Baking a sourdough loaf.', summaryTurns: 61 }), turns, undefined)
+    expect(summed).toContain('Summary: Baking a sourdough loaf.')
+    expect(summed).not.toContain('conversation_summary')
   })
 })
