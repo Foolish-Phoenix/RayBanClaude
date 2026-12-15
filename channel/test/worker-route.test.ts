@@ -34,6 +34,12 @@ describe('choosing the session', () => {
     expect(chooseTarget({ ...plain, text: 'Who was the first doctor on the moon?' }, true)).toBe('quick')
   })
 
+  test('photo edits go to the main session (photo_edit is only there)', () => {
+    expect(chooseTarget({ ...plain, text: 'Enhance that last photo' }, true)).toBe('main')
+    expect(chooseTarget({ ...plain, text: 'Crop it to the sign and sharpen it' }, true)).toBe('main')
+    expect(chooseTarget({ ...plain, text: 'Blur the faces in it' }, true)).toBe('main')
+  })
+
   test('code mode always goes to the main session', () => {
     expect(chooseTarget({ ...plain, text: 'new code project' }, true)).toBe('main')
     expect(chooseTarget({ ...plain, text: '[Code: Tip Calc] make it blue' }, true)).toBe('main')

@@ -200,3 +200,43 @@ export function realesrganCommand(bin: string, input: string, output: string): s
   return [bin, '-i', input, '-o', output, '-n', C.REALESRGAN_MODEL, '-s', String(C.ENHANCE_SCALE),
     '-g', C.REALESRGAN_GPU, '-m', join(dirname(bin), C.REALESRGAN_MODELS_DIR)]
 }
+
+const AREA_PROPS = {
+  x: { type: 'number', description: 'Left edge, 0–1 of the width' },
+  y: { type: 'number', description: 'Top edge, 0–1 of the height' },
+  w: { type: 'number', description: 'Width, 0–1' },
+  h: { type: 'number', description: 'Height, 0–1' },
+} as const
+
+export const PHOTO_EDIT_TOOL = {
+  name: 'photo_edit',
+  description: 'Edit a photo on the server (ImageMagick; "enhance" = Real-ESRGAN 4× sharpen/upscale). Steps run in order; with '
+    + 'enhance, crops run first, then enhance, then the rest. Without enhance: returns the edited file – attach it to your reply '
+    + '(files). With enhance: runs in the background (can take minutes) and is sent to the phone with a chime by itself.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      photo: { type: 'string', description: 'file_path of the photo to edit (a photo from a message, or an earlier edit). Default: the latest photo.' },
+      reply_to: { type: 'string', description: 'message_id of the request (for the background result)' },
+      steps: {
+        type: 'array',
+        description: `Up to ${C.PHOTO_EDIT_MAX_STEPS} steps. Positions are fractions (0–1) of the image as it is at that step.`,
+        items: {
+          type: 'object',
+          properties: {
+            op: { type: 'string', enum: ['enhance', 'crop', 'rotate', 'brightness', 'contrast', 'sharpen', 'grayscale', 'blur_area', 'box', 'label', 'resize'] },
+            ...AREA_PROPS,
+            degrees: { type: 'number', enum: [...ROTATIONS], description: 'rotate: clockwise' },
+            amount: { type: 'number', description: `brightness/contrast: −${C.ADJUST_LIMIT}…${C.ADJUST_LIMIT}; sharpen: 0–${C.SHARPEN_MAX}` },
+            color: { type: 'string', enum: Object.keys(BOX_COLORS), description: 'box colour' },
+            text: { type: 'string', description: `label: up to ${C.LABEL_MAX_CHARS} characters, letters, digits and plain punctuation` },
+            position: { type: 'string', enum: ['top', 'bottom'], description: 'label position' },
+            max_px: { type: 'number', description: `resize: longest side in pixels, ${C.RESIZE_MIN_PX}–${C.RESIZE_MAX_PX}` },
+          },
+          required: ['op'],
+        },
+      },
+    },
+    required: ['steps'],
+  },
+} as const

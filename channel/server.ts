@@ -19,7 +19,7 @@ import type { CallToolResult, Notification } from '@modelcontextprotocol/sdk/typ
 import {
   chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync,
 } from 'fs'
-import { platform } from 'os'
+import { homedir, platform } from 'os'
 import { basename, extname, join } from 'path'
 import { randomBytes, timingSafeEqual } from 'crypto'
 import type { Server as BunServer, ServerWebSocket } from 'bun'
@@ -57,6 +57,8 @@ import { HA_TOOLS, haConfig, haToolHandlers } from './lib/homeassistant.ts'
 import { cleanActions, cleanCaption, cleanGuide, cleanReplyFlags, REPLY_EXTRA_PROPERTIES } from './lib/reply-extras.ts'
 import type { Guide, ReplyAction, ReplyFlags } from './lib/reply-extras.ts'
 import { photoFileName, photosRoot } from './lib/photos.ts'
+import { parseSteps, PHOTO_EDIT_TOOL, type Step } from './lib/photo-edit.ts'
+import { latestPhoto, pruneEdits, resolvePhoto, runEdit, spawnRunner, type EditResult } from './lib/photo-edit-run.ts'
 import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/instructions.ts'
 import type { HeadId, HeadVoice } from './lib/heads.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
@@ -646,6 +648,7 @@ const TOOLS = [
   ...HA_TOOLS,
   CODE_PROJECT_TOOL,
   ...CODE_CONVERSATION_TOOLS,
+  PHOTO_EDIT_TOOL,
 ] as const
 
 type ToolResult = CallToolResult
@@ -696,11 +699,62 @@ const CODE_TALK = codeConversation({
   },
 })
 
+// ── Photo editing (lib/photo-edit.ts, lib/photo-edit-run.ts) ─────────────────────
+const EDITS_DIR = join(STATE_DIR, C.EDITS_DIR_NAME)
+const REALESRGAN_BIN = process.env.REALESRGAN_BIN?.trim() || join(homedir(), 'realesrgan', 'realesrgan-ncnn-vulkan')
+const EDIT_DEPS = {
+  magick: process.env.MAGICK_BIN?.trim() || 'magick',
+  realesrgan: REALESRGAN_BIN,
+  editsDir: EDITS_DIR,
+  hasRealesrgan: () => existsSync(REALESRGAN_BIN),
+  name: () => `${Date.now()}-${randomBytes(C.RANDOM_SUFFIX_BYTES).toString('hex')}`,
+  run: async (cmd: readonly string[], timeoutMs: number) => {
+    const result = await spawnRunner(cmd, timeoutMs)
+    if (!result.ok) log(`Photo edit: ${basename(cmd[0])} failed${result.detail ? `: ${result.detail}` : ''}`)
+    return result
+  },
+}
+const ENHANCED_TEXT: Readonly<Record<EditResult['enhanced'], string>> = {
+  none: 'Here is your edited photo – it is in your Gallery.',
+  realesrgan: 'Your enhanced photo is ready – it is in your Gallery.',
+  fallback: 'Here is your photo, sharpened the simple way – Real-ESRGAN is not set up on the server. It is in your Gallery.',
+}
+
+/** Sends a background edit's result (or its failure) to the phone with a chime, like any other reply */
+async function deliverEdit(job: Promise<EditResult>, replyTo: string | undefined): Promise<void> {
+  const base = { chime: true, ...(replyTo ? { reply_to: replyTo } : {}) }
+  try {
+    const result = await job
+    await TOOL_HANDLERS.reply({ ...base, text: ENHANCED_TEXT[result.enhanced], files: [result.output], caption: 'Edited photo' })
+  } catch (e) {
+    log(`Photo edit failed: ${errorText(e)}`)
+    await TOOL_HANDLERS.reply({ ...base, text: 'Sorry – editing the photo did not work.' }).catch(() => undefined)
+  }
+}
+
+async function photoEdit(args: ToolArgs): Promise<ToolResult> {
+  const steps: Step[] = parseSteps(args.steps)
+  const input = args.photo === undefined ? latestPhoto(INBOX_DIR) : resolvePhoto(args.photo, [INBOX_DIR, EDITS_DIR])
+  if (!input) throw new Error('No photo yet – call request_photo first')
+  mkdirSync(EDITS_DIR, { recursive: true })
+  pruneEdits(EDITS_DIR, Date.now())
+  if (!steps.some(step => step.op === 'enhance')) {
+    const result = await runEdit(input, steps, EDIT_DEPS)
+    logActivity({ direction: 'out', source: 'claude', text: '🖼️ Photo edited' })
+    return textResult(`Edited photo: ${result.output} – attach it to your reply with files: ["${result.output}"].`)
+  }
+  void deliverEdit(runEdit(input, steps, EDIT_DEPS), isValidId(args.reply_to) ? args.reply_to : undefined)
+  logActivity({ direction: 'out', source: 'claude', text: '🖼️ Enhancing a photo in the background' })
+  return textResult('Enhancing in the background – a whole photo can take a few minutes. Reply now, briefly, that you are on it '
+    + '("On it – I\'ll let you know."). The photo goes to the phone with a chime by itself: do not wait, do not attach it, do not reply again.')
+}
+
 const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolResult>>> = {
   ...TEXT_TOOL_HANDLERS,
   code_project: async args => textResult(CODE_HANDLER(args)),
   ...Object.fromEntries(Object.entries(CODE_TALK.handlers).map(([name, handler]) => [name, async (args: ToolArgs) => textResult(await handler(args))])),
   escalate: async args => escalate(args),
+  photo_edit: photoEdit,
   async reply(args) {
     const text = cleanText(args.text, C.MAX_REPLY_CHARS)
     if (!text) throw new Error('text must not be empty')

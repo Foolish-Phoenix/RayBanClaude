@@ -70,6 +70,8 @@ $allowed = @(
     'mcp__raybanclaude__home_find',
     # Google Docs from a photo: creating a file in the claude.ai Google Drive connector needs no approval
     'mcp__claude_ai_Google_Drive__create_file',
+    # Photo edits: only Balaur's own photos, ImageMagick / Real-ESRGAN run by the tool itself
+    'mcp__raybanclaude__photo_edit',
     'Read(~/.claude/channels/raybanclaude/inbox/**)', 'Read(~/.claude/channels/raybanclaude/handbook.md)'
 )
 claude @resume @speed --dangerously-load-development-channels server:raybanclaude --allowedTools @allowed

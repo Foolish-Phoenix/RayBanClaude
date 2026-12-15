@@ -77,6 +77,8 @@ allowed=(
   # Google Docs from a photo: creating a file in the user's claude.ai Google Drive connector needs no phone approval;
   # changing, sharing or deleting Drive files still asks.
   "mcp__claude_ai_Google_Drive__create_file"
+  # Photo edits: the tool only takes Balaur's own photos and runs ImageMagick / Real-ESRGAN itself (no shell)
+  "mcp__raybanclaude__photo_edit"
   "Read(~/.claude/channels/raybanclaude/inbox/**)" "Read(~/.claude/channels/raybanclaude/handbook.md)"
 )
 exec claude "${resume[@]}" "${speed[@]}" --dangerously-load-development-channels server:raybanclaude \

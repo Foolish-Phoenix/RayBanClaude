@@ -45,7 +45,9 @@ interface RpcMessage {
 }
 
 const home = mkdtempSync(join(tmpdir(), 'raybanclaude-test-'))
-const testEnv = { ...process.env, HOME: home, USERPROFILE: home, RAYBANCLAUDE_PORT: String(TEST_PORT), RAYBANCLAUDE_NO_BROWSER: '1', RAYBANCLAUDE_QUICK_ANSWER_MS: String(QUICK_ANSWER_MS) }
+const testEnv = { ...process.env, HOME: home, USERPROFILE: home, RAYBANCLAUDE_PORT: String(TEST_PORT), RAYBANCLAUDE_NO_BROWSER: '1', RAYBANCLAUDE_QUICK_ANSWER_MS: String(QUICK_ANSWER_MS),
+  // No ImageMagick in the tests: a program that does not exist, so an edit fails the way a missing install would
+  MAGICK_BIN: join(tmpdir(), 'no-such-magick') }
 const BRIDGE_INIT_ID = 1
 const BRIDGE_CALL_ID = 2
 const received: RpcMessage[] = []
@@ -141,7 +143,7 @@ describe('MCP side', () => {
     const tools = (await rpc('tools/list')).tools as { name: string }[]
     expect(tools.map(t => t.name).sort()).toEqual([
       'code_compact', 'code_post', 'code_project', 'code_thread_read', 'edit_message', 'forget', 'home_control', 'home_find', 'list_add', 'list_check', 'list_items', 'list_remove',
-      'note_read', 'note_save', 'notes_list', 'phone_action', 'remember', 'reply', 'request_photo',
+      'note_read', 'note_save', 'notes_list', 'phone_action', 'photo_edit', 'remember', 'reply', 'request_photo',
     ])
   })
 })
@@ -486,6 +488,26 @@ describe('Code mode', () => {
   })
 })
 
+describe('Photo editing', () => {
+  const call = (name: string, args: Record<string, unknown>) => rpc('tools/call', { name, arguments: args })
+  const text = (result: Record<string, unknown>): string => (result.content as { text: string }[])[0]?.text ?? ''
+
+  test('the main session has photo_edit; bad steps, other files and a missing ImageMagick get plain errors', async () => {
+    const tools = ((await rpc('tools/list')).tools as { name: string }[]).map(t => t.name)
+    expect(tools).toContain('photo_edit')
+    const unknown = await call('photo_edit', { steps: [{ op: 'delete_everything' }] })
+    expect(unknown.isError).toBe(true)
+    expect(text(unknown)).toContain('Unknown step')
+    const outside = await call('photo_edit', { photo: '/etc/passwd', steps: [{ op: 'grayscale' }] })
+    expect(text(outside)).toContain('Only photos Balaur took or edited')
+    // The earlier tests left photos in the inbox; the latest one is used, and the missing program is reported plainly
+    const missing = await call('photo_edit', { steps: [{ op: 'grayscale' }] })
+    expect(missing.isError).toBe(true)
+    expect(text(missing)).toContain('Could not read the photo')
+    expect(text(missing)).not.toContain('no-such-magick')
+  })
+})
+
 describe('Code conversations', () => {
   const threadFile = (): string => join(home, '.claude', 'channels', 'raybanclaude', 'code-threads', 'Talk', 'thread.jsonl')
   const call = (name: string, args: Record<string, unknown>) => rpc('tools/call', { name, arguments: args })
@@ -732,6 +754,7 @@ describe('Quick session (worker)', () => {
     expect(names).toContain('reply')
     expect(names).not.toContain('request_photo')
     expect(names).not.toContain('code_post')
+    expect(names).not.toContain('photo_edit')
     expect(names).not.toContain('home_control')
   })
 

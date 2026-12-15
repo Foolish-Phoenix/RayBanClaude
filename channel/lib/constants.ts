@@ -260,3 +260,6 @@ export const AREA_EPSILON = 1e-6
 export const MAGICK_TIMEOUT_MS = 60_000
 export const ENHANCE_TIMEOUT_MS = 10 * 60_000
 export const EDITS_DIR_NAME = 'edits'
+export const PERCENT = 100
+/** Characters of a failing program's error output kept for the server log */
+export const MAX_PROGRAM_ERROR_CHARS = 300
