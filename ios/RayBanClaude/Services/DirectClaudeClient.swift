@@ -109,6 +109,16 @@ final class DirectClaudeClient {
 
     private var pendingRecap = ""
 
+    /// A saved conversation was picked: the next question starts a fresh history that begins with its last turns
+    func resume(from turns: [ConversationTurn]) {
+        let recent = Array(turns.suffix(20))
+        recap = recent.enumerated().compactMap { index, turn in
+            guard turn.isUser, index + 1 < recent.count, !recent[index + 1].isUser else { return nil }
+            return (turn.text, recent[index + 1].text)
+        }
+        sessionSignature = "" // forces startFreshSession, which turns the recap into the summary
+    }
+
     /// Claude changed the memory itself (remember/forget) – it already knows this state.
     func acknowledgeMemory(_ texts: [String]) {
         knownMemory = texts.joined(separator: "\n")

@@ -75,6 +75,15 @@ final class SessionViewModel: ObservableObject {
     let code = CodeStore()
     /// Code conversations: the phone's copy of each project's conversation
     let conversations = CodeConversationStore()
+    /// Saved conversations: every exchange goes into one (the PC keeps them, this iPhone a copy for lists and offline)
+    let conversationStore = ConversationStore()
+    /// The conversation new messages go into; nil = the next message starts a new one
+    @Published private(set) var activeConversation: String?
+    private var conversationLastUse = Date.distantPast
+    /// After an hour without a message the next one starts a new conversation (the PC starts a fresh Claude context then too)
+    private let conversationIdleLimit: TimeInterval = 60 * 60
+    private static let activeConversationKey = "activeConversation"
+    private static let activeConversationUseKey = "activeConversationLastUse"
     /// A "Needs you" question that was read aloud: the next thing the user says answers it
     struct CodeQuestion {
         let project: String
@@ -438,12 +447,20 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func setupBridgeCallbacks() {
+        restoreConversation()
+        bridge.onConversations = { [weak self] list in self?.conversationStore.merge(metas: list) }
+        bridge.onConversationThread = { [weak self] id, turns in self?.conversationArrived(id: id, turns: turns) }
+        bridge.onConversationUpdate = { [weak self] meta in self?.conversationStore.update(meta: meta) }
         bridge.onConnected = { [weak self] in
             guard let self else { return }
             // Only with something to listen through: otherwise activating the session would pause the user's music
             if self.listenerPresent { try? AudioSessionManager.shared.configureForVoiceChat() }
             self.syncMemory() // Claude on the PC gets the memory list with the first message
             Task { try? await self.bridge.requestCodeProjects() } // catch up on code projects changed while away
+            Task {
+                try? await self.bridge.requestConversations()
+                await self.uploadPendingTurns()
+            }
             if !self.activeSource.isRunning { self.startActiveFrameSource() }
             self.goIdle()
         }
@@ -1260,7 +1277,15 @@ final class SessionViewModel: ObservableObject {
         let id = "ios-\(UUID().uuidString.prefix(8))"
         awaitingCodeAnswer = text.hasPrefix("[Code")
         let viaChannel = currentRoute == .pc && config.connectionMode == .channel
+        // Saved conversations: everything but Code messages, meeting transcripts and the translator
+        let excluded = text.hasPrefix("[Code") || text.hasPrefix("[Meeting recording") || translatorLanguage != nil
+        let conversation = !excluded && (viaChannel || currentRoute == .direct) ? conversationForMessage() : nil
+        let turnId = conversation.map { _ in ConversationStore.newTurnId() }
         transcript.append(TranscriptMessage(id: id, role: .user, text: shown, delivered: !viaChannel))
+        if let conversation, let turnId {
+            conversationStore.append(id: conversation, turn: ConversationTurn(id: turnId, at: ConversationStore.stamp(), author: "you", text: shown),
+                                     upload: currentRoute == .direct)
+        }
         currentTranscription = ""
         isProcessing = true
         processingRoute = currentRoute
@@ -1288,7 +1313,7 @@ final class SessionViewModel: ObservableObject {
                 armWatchdog(replyTimeout: false)
                 try await bridge.send(.init(id: id, text: text, source: activeFrameSource, mode: modeManager.activeMode,
                                             image: image, head: effectiveHead, referenceImage: reference, cropImage: crop,
-                                            codeReplyTo: codeReplyTo))
+                                            codeReplyTo: codeReplyTo, conversation: conversation, turnId: turnId))
             } catch {
                 errorMessage = error.localizedDescription
                 finishProcessing()
@@ -1401,6 +1426,7 @@ final class SessionViewModel: ObservableObject {
                     ?? DirectClaudeClient.ToolOutput(text: "App not available", isError: true)
             }
             transcript.append(TranscriptMessage(role: .assistant, text: answer.text, toolCalls: answer.toolsUsed, head: answer.head))
+            recordPhoneTurn(answer.text, head: answer.head)
             finishProcessing()
             speak(answer.text, audioPath: nil, head: answer.head)
         } catch {
@@ -1504,6 +1530,11 @@ final class SessionViewModel: ObservableObject {
         }
         transcript.append(TranscriptMessage(id: reply.id, role: .assistant, text: reply.text, attachments: reply.attachments,
                                             head: reply.head, actions: reply.actions))
+        if let conversation = reply.conversation {
+            // Shown at once; the PC already has it (with its own id – the next download replaces this copy)
+            conversationStore.append(id: conversation, turn: ConversationTurn(id: "r-\(reply.id)", at: ConversationStore.stamp(), author: "claude",
+                                                                         text: reply.text, head: reply.head.rawValue), upload: false)
+        }
         finishProcessing()
         if reply.attachments.contains(where: \.isImage) {
             Task { await addMadeImages(reply) }
@@ -1598,10 +1629,13 @@ final class SessionViewModel: ObservableObject {
         if photo == nil { notice = "Photo not possible – glasses ready?" }
         do {
             // Reply even without a photo – otherwise Claude waits in vain
+            // The photo belongs to the conversation Claude asked for it in, so its answer lands there too
+            let conversation = currentConversation()
             try await bridge.send(.init(id: "photo-\(UUID().uuidString.prefix(8))",
                                         text: photo == nil ? "(Photo not possible – camera not ready)" : "",
                                         source: activeFrameSource, mode: modeManager.activeMode, image: photo, inReplyTo: id,
-                                        head: effectiveHead))
+                                        head: effectiveHead, conversation: conversation,
+                                        turnId: conversation.map { _ in ConversationStore.newTurnId() }))
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1619,6 +1653,7 @@ final class SessionViewModel: ObservableObject {
             speak(pending.spokenQuestion, audioPath: nil, head: activeHead ?? .sage)
         } else {
             transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + result.message))
+            if currentConversation() != nil { recordPhoneTurn(result.message, head: nil) }
         }
         do {
             try await bridge.sendActionResult(id: action.id, result: result)
@@ -1741,12 +1776,143 @@ final class SessionViewModel: ObservableObject {
 
     func resetConversation() {
         endExchange()
+        newConversation()
         transcript.removeAll()
         bridge.resetConversation()
         directClient.reset()
         lastGatewayMode = nil
         gatewayMemorySent = false
         errorMessage = nil
+    }
+}
+
+// MARK: - Saved conversations
+
+extension SessionViewModel {
+    /// The active conversation, if it was used within the last hour
+    func currentConversation(now: Date = Date()) -> String? {
+        guard let active = activeConversation, now.timeIntervalSince(conversationLastUse) < conversationIdleLimit else { return nil }
+        return active
+    }
+
+    /// The conversation this message goes into: the active one, or a new one (the Live screen then starts empty)
+    fileprivate func conversationForMessage(now: Date = Date()) -> String {
+        if let active = currentConversation(now: now) {
+            touchConversation(now)
+            return active
+        }
+        let id = ConversationStore.newId(now: now)
+        activeConversation = id
+        transcript.removeAll()
+        directClient.reset()
+        touchConversation(now)
+        return id
+    }
+
+    /// Pick a conversation (Live list or the Conversations tab): what is said next continues it
+    func openConversation(_ id: String) {
+        guard ConversationStore.isSafe(id: id) else { return }
+        activeConversation = id
+        touchConversation(Date())
+        conversationStore.markOpened(id)
+        showConversationInLive(id)
+        directClient.resume(from: conversationStore.turns(id))
+        Task { try? await bridge.requestConversationThread(id: id) }
+    }
+
+    /// "+" – the next message starts a new conversation
+    func newConversation() {
+        activeConversation = nil
+        UserDefaults.standard.removeObject(forKey: Self.activeConversationKey)
+        transcript.removeAll()
+        directClient.reset()
+    }
+
+    /// Dictation in a conversation: one spoken message goes into it
+    func dictateInConversation(_ id: String) {
+        endConversation()
+        openConversation(id)
+        endExchange()
+        startListening()
+    }
+
+    /// The conversation button: a spoken back-and-forth in this conversation (the mic opens again after every answer)
+    func talkInConversation(_ id: String) {
+        if conversationMode {
+            endConversation()
+            return
+        }
+        openConversation(id)
+        endExchange()
+        conversationMode = true
+        conversationLastHeard = Date()
+        conversationQuickStops = 0
+        conversationListenStarted = Date()
+        startListening()
+    }
+
+    func deleteConversation(_ id: String) {
+        if id == activeConversation { newConversation() }
+        conversationStore.delete(id)
+        Task { try? await bridge.deleteConversation(id: id) }
+    }
+
+    /// Settings changed or the app started: old conversations leave the phone (their rows stay)
+    func sweepConversations() {
+        conversationStore.sweep(keep: config.conversationKeep, active: activeConversation)
+    }
+
+    /// A turn the iPhone made itself (a local answer, a phone action, a direct-mode answer) – it goes to the PC too
+    fileprivate func recordPhoneTurn(_ text: String, head: Head?) {
+        guard let conversation = currentConversation() else { return }
+        touchConversation(Date())
+        conversationStore.append(id: conversation, turn: ConversationTurn(id: ConversationStore.newTurnId(), at: ConversationStore.stamp(),
+                                                                          author: "claude", text: text, head: head?.rawValue), upload: true)
+        Task { await uploadPendingTurns() }
+    }
+
+    func uploadPendingTurns() async {
+        for (id, turns) in conversationStore.pending {
+            do {
+                try await bridge.appendConversation(id: id, turns: turns)
+                conversationStore.uploaded(id: id, turnIds: Set(turns.map(\.id)))
+            } catch {
+                return // offline – they stay pending and go with the next connection
+            }
+        }
+    }
+
+    fileprivate func conversationArrived(id: String, turns: [ConversationTurn]) {
+        let wasEmpty = conversationStore.turns(id).isEmpty
+        conversationStore.replace(id: id, turns: turns)
+        guard id == activeConversation, !isProcessing else { return }
+        showConversationInLive(id)
+        if wasEmpty { directClient.resume(from: conversationStore.turns(id)) }
+    }
+
+    /// The Live transcript shows the active conversation
+    private func showConversationInLive(_ id: String) {
+        transcript = conversationStore.turns(id).map { turn in
+            TranscriptMessage(id: turn.id, role: turn.isUser ? .user : .assistant, text: turn.text,
+                              head: turn.isUser ? nil : (turn.replyHead ?? .fallback), actions: turn.replyActions)
+        }
+    }
+
+    private func touchConversation(_ now: Date) {
+        conversationLastUse = now
+        UserDefaults.standard.set(activeConversation, forKey: Self.activeConversationKey)
+        UserDefaults.standard.set(now, forKey: Self.activeConversationUseKey)
+    }
+
+    /// After an app restart: the active conversation and when it was last used
+    fileprivate func restoreConversation() {
+        let defaults = UserDefaults.standard
+        if let id = defaults.string(forKey: Self.activeConversationKey), ConversationStore.isSafe(id: id) {
+            activeConversation = id
+            conversationLastUse = defaults.object(forKey: Self.activeConversationUseKey) as? Date ?? .distantPast
+            if currentConversation() != nil { showConversationInLive(id) }
+        }
+        sweepConversations()
     }
 }
 
@@ -1896,7 +2062,11 @@ extension SessionViewModel {
 
     /// An answer the iPhone gives itself (no PC needed)
     private func answerLocally(_ said: String, _ answer: String) {
+        let conversation = conversationForMessage()
+        conversationStore.append(id: conversation, turn: ConversationTurn(id: ConversationStore.newTurnId(), at: ConversationStore.stamp(),
+                                                                          author: "you", text: said), upload: true)
         transcript.append(TranscriptMessage(role: .user, text: said))
+        recordPhoneTurn(answer, head: .sage)
         transcript.append(TranscriptMessage(role: .assistant, text: answer, head: .sage))
         speak(answer, audioPath: nil, head: .sage)
     }
