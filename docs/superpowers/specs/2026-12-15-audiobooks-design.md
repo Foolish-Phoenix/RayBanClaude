@@ -66,6 +66,14 @@ The user left these choices to me ("yes" to the plan above).
 - Stream by default, with a per-book download.
 - The Windows PC is on when a check runs.
 
+## Decisions after the builder check (my calls)
+1. **Claude returns structure, not text.** For each section, Claude returns chapter starts (title + the first words), the lines to leave out, and the kinds of noise to strip (e.g. "running header 'THE HOBBIT'", "page numbers"). Code applies them to the extracted text. This uses a fraction of the subscription and makes it impossible for Claude to change the author's words. Sonnet, as for the main session. Books are processed one at a time, and while a book's run is going the quick and main sessions are untouched (same subscription, so a very large book still uses usage once).
+2. **What is read, like an Audible narration.** Read: title and author, dedication, epigraphs, every chapter, appendices (as their own chapters), and the acknowledgements and author's note. Left out: copyright page, table of contents, index, bibliography, footnote and endnote bodies (the markers too), table contents, figure captions. Footnote bodies are the one real loss; that's my call, as narrations usually skip them.
+3. **Adding from the phone without a share extension.** The app declares PDF as a document type, so the share sheet offers "Open in Balaur". A share extension would need an App Group, which sideloading with a free Apple ID may not sign. An upload made while the server can't be reached waits on the phone and goes when it can.
+4. **Voice commands without Claude.** "Play my book", "pause the book", "resume <title>", "back 15", "next chapter" and "check for new books" are handled on the iPhone (LocalIntent). Only "check for new books" goes to the server, and it does not use Claude.
+5. **Incremental and still playable on failure.** Cleanup and rendering go chapter by chapter, and chapter 1 plays as soon as it is ready. If a later step fails, the chapters done stay playable and the book shows "Stopped at chapter 6 – Retry"; Retry continues from there. A book shows in the library only once its first chapter plays.
+6. **Linux server only.** On a Windows channel install the Audiobooks tab says "Audiobooks need the Linux server".
+
 ## Left to the builder
 - How text is pulled from the PDF (e.g. `pdftotext -layout` from poppler) and how scanned PDFs are detected (little or no text per page). Text recognition (OCR, e.g. `ocrmypdf`/tesseract) is a fallback the setup documents.
 - How the Windows share is reached: a read-only mount, or an `smbclient` copy on each check, with the credentials in the server's `.env`. Document the one-time setup.
