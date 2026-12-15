@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { splitForSpeech } from '../lib/speech.ts'
+import { spokenForm, splitForSpeech } from '../lib/speech.ts'
 
 describe('splitting a reply for speech', () => {
   test('a short first sentence takes the next one along', () => {
@@ -42,5 +42,14 @@ describe('splitting a reply for speech', () => {
   test('a comma after fewer than five words does not split', () => {
     const text = 'Yes, the heating element in your oven is the coiled bar at the bottom of the oven behind the panel and it is burnt out.'
     expect(splitForSpeech(text)).toEqual({ first: text, rest: '' })
+  })
+})
+
+describe('how the name is said', () => {
+  test('Balaur is voiced as Bay-lore, in any case, only as a whole word', () => {
+    expect(spokenForm('Hi, I am Balaur.')).toBe('Hi, I am Bay-lore.')
+    expect(spokenForm("BALAUR's heads: Atlas, balaur")).toBe("Bay-lore's heads: Atlas, Bay-lore")
+    expect(spokenForm('Balaurs')).toBe('Balaurs')
+    expect(spokenForm('Nothing to change')).toBe('Nothing to change')
   })
 })

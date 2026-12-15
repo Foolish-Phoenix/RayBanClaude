@@ -740,7 +740,9 @@ final class SpeechManager: NSObject, ObservableObject {
     /// iPhone voice; each head sounds a little different (voice gender, pitch, rate)
     private func speakWithApple(_ text: String, head: Head? = nil) {
         try? AudioSessionManager.shared.configureForOutput()
-        let utterance = AVSpeechUtterance(string: text)
+        // The name is said "Bay-lore" (the user's pronunciation); the screen keeps "Balaur"
+        let spoken = text.replacingOccurrences(of: "\\bBalaur\\b", with: "Bay-lore", options: [.regularExpression, .caseInsensitive])
+        let utterance = AVSpeechUtterance(string: spoken)
         utterance.preUtteranceDelay = appleStartDelay
         appleStartDelay = 0
         AudioDataPlayer.shared.startDelay = 0

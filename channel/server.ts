@@ -31,7 +31,7 @@ import {
   addFact, cleanMemoryItems, forgetFact, loadMemoryFile, MEMORY_TOOLS, memoryBlock, memoryKey, saveMemoryFile, takeQueuedMemory,
 } from './lib/memory.ts'
 import { appendHistory, pruneHistory } from './lib/history.ts'
-import { splitForSpeech } from './lib/speech.ts'
+import { spokenForm, splitForSpeech } from './lib/speech.ts'
 import { idleFileText, isAfterQuietHour } from './lib/idle.ts'
 import type { IdleState } from './lib/idle.ts'
 import { chooseTarget, pushRecent, recentBlock } from './lib/worker-route.ts'
@@ -507,7 +507,7 @@ async function generateTTS(text: string, head: HeadId): Promise<string | undefin
   if (tts.backend === 'iphone' || !serverVoiceActive()) return undefined
   const label = TTS_BACKEND_LABELS[tts.backend]
   try {
-    const resp = await TTS_REQUESTS[tts.backend](text, head)
+    const resp = await TTS_REQUESTS[tts.backend](spokenForm(text), head)
     if (!resp.ok) {
       log(`TTS error (${label}): HTTP ${resp.status} – the app uses the iPhone voice instead`)
       logActivity({ direction: 'out', source: 'audio', text: `🔇 ${label} failed (HTTP ${resp.status}) – the app uses the iPhone voice` })
@@ -545,7 +545,7 @@ function stageAttachments(paths: unknown): readonly Attachment[] {
 
 // ── MCP channel server ─────────────────────────────────────────────────────
 const INSTRUCTIONS = [
-  'Balaur (the RayBan Claude channel) connects an iPhone app (camera, microphone) and Ray-Ban Meta (Gen 2) smart glasses to this session.',
+  'Balaur (the RayBan Claude channel, said "Bay-lore") connects an iPhone app (camera, microphone) and Ray-Ban Meta (Gen 2) smart glasses to this session.',
   '',
   'Messages arrive as <channel source="raybanclaude" ...>. Attributes: device (iphone|rayban), message_id, mode, and optionally file_path and request_id.',
   'If a file_path attribute is present, Read that file – it is the current camera image from the phone or the glasses.',

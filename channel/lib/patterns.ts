@@ -228,3 +228,7 @@ export const CODE_TAB_PREFIX = /^\[Code: ([^\]\n]{1,40})\] ?/u
 // rejects: "http://docs.google.com/document/d/1", "https://docs.google.com.evil.example/x", "https://evil.example.com/docs.google.com/".
 // https://regex101.com/?flavor=javascript&regex=%5Ehttps%3A%5C%2F%5C%2F%28%3F%3Adocs%7Cdrive%29%5C.google%5C.com%5C%2F%5B%5E%5Cs%3C%3E%5C%22%27%5C%5C%5D%7B1%2C500%7D%24&flags=&testString=https%3A%2F%2Fdocs.google.com%2Fdocument%2Fd%2F1AbC%2Fedit%0Ahttps%3A%2F%2Fdrive.google.com%2Ffile%2Fd%2F1AbC%2Fview%0Ahttp%3A%2F%2Fdocs.google.com%2Fdocument%2Fd%2F1%0Ahttps%3A%2F%2Fdocs.google.com.evil.example%2Fx%0Ahttps%3A%2F%2Fevil.example.com%2Fdocs.google.com%2F
 export const GOOGLE_LINK = /^https:\/\/(?:docs|drive)\.google\.com\/[^\s<>\"'\\]{1,500}$/
+
+// The assistant's name in a reply, to voice it the user's way ("Bay-lore"). Matches: "Balaur", "BALAUR's" (the name part); rejects: "Balaurs".
+// https://regex101.com/?flavor=javascript&regex=%5Cbbalaur%5Cb&flags=giu&testString=Hi%2C%20I%20am%20Balaur.%0ABALAUR%27s%20heads%0ABalaurs
+export const BALAUR_NAME = /\bbalaur\b/giu

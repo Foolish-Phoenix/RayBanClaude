@@ -25,7 +25,7 @@ enum WakeWord {
     /// "Balaur" into several words ("bay lore", "bal or"), so an entry may be a phrase; its words must follow the
     /// greeting in order. Longer phrases come first, so "bal or" wins over "bal".
     static let names: [(phrase: String, head: Head?)] = [
-        // Balaur, said "BAH-la-oor" or "BAY-lore"
+        // Balaur – the standard way to say it is "BAY-lore" (also heard as "BAH-la-oor")
         ("bay lore", nil), ("bay lor", nil), ("bae lore", nil), ("bey lore", nil), ("by lore", nil),
         ("bal or", nil), ("ball or", nil), ("bal our", nil), ("ball our", nil), ("bella or", nil),
         ("balaur", nil), ("balor", nil), ("ballor", nil), ("balore", nil), ("ballore", nil), ("balour", nil),
@@ -39,10 +39,10 @@ enum WakeWord {
     ]
 
     /// Helps the speech recognizer spell these words correctly
-    static let contextualStrings = ["Hey Balaur", "Balaur", "Hey Bal", "Hey Lore", "Hey Atlas", "Hey Sage", "Hey Bella", "Atlas", "Sage", "Bella"]
+    static let contextualStrings = ["Hey Balaur", "Balaur", "Hey Baylore", "Baylore", "Hey Bal", "Hey Lore", "Hey Atlas", "Hey Sage", "Hey Bella", "Atlas", "Sage", "Bella"]
 
     /// Display text in the app
-    static let displayName = "“Hey Balaur” (or “Bal”, “Lore”) – or a head: “Hey Atlas”, “Hey Sage”, “Hey Bella”"
+    static let displayName = "“Hey Balaur” – said “Bay-lore” (or “Bal”, “Lore”) – or a head: “Hey Atlas”, “Hey Sage”, “Hey Bella”"
 
     static func normalize(_ word: String) -> String {
         word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US")).lowercased()

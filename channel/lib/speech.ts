@@ -4,7 +4,15 @@
  */
 
 import { MAX_FIRST_SPEECH_CHARS, MIN_CLAUSE_WORDS, MIN_FIRST_SPEECH_CHARS } from './constants.ts'
-import { CLAUSE_GAP, SENTENCE_GAP, WHITESPACE_RUN } from './patterns.ts'
+import { BALAUR_NAME, CLAUSE_GAP, SENTENCE_GAP, WHITESPACE_RUN } from './patterns.ts'
+
+/** How the name is said: the user pronounces Balaur "Bay-lore" – the voices get that spelling, the screen keeps "Balaur" */
+export const SPOKEN_NAME = 'Bay-lore'
+
+/** Text for the voice. Example: "Hi, I am Balaur." → "Hi, I am Bay-lore." */
+export function spokenForm(text: string): string {
+  return text.replace(BALAUR_NAME, SPOKEN_NAME)
+}
 
 export interface SpeechParts {
   readonly first: string
