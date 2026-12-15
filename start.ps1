@@ -9,6 +9,8 @@ param([switch]$Neu)
 Set-Location -Path $PSScriptRoot
 # Find freshly installed tools even if Windows has not reloaded the PATH yet
 $env:Path = "$env:USERPROFILE\.bun\bin;$env:USERPROFILE\.local\bin;$env:Path"
+# Balaur's tools (reply …) loaded from the start – with tool search Claude has to look reply up before every answer
+$env:ENABLE_TOOL_SEARCH = 'false'
 $Port = if ($env:RAYBANCLAUDE_PORT) { $env:RAYBANCLAUDE_PORT } else { 18790 }
 
 if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {

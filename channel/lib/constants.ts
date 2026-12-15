@@ -190,7 +190,7 @@ export const WORKER_ALIVE_MS = 40_000
 export const WORKER_RETRY_MS = 3_000
 /** A message the quick session got but made no tool call for within this time goes to the main session
  *  (it sometimes answers in its transcript, which never reaches the phone); RAYBANCLAUDE_QUICK_ANSWER_MS overrides */
-export const QUICK_ANSWER_MS = 20_000
+export const QUICK_ANSWER_MS = 8_000  // Haiku calls reply within ~3 s when it answers at all
 /** Lines of recent conversation passed along when the answering session changes */
 export const MAX_RECENT_LINES = 6
 export const MAX_RECENT_LINE_CHARS = 200

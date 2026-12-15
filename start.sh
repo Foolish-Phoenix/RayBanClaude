@@ -7,6 +7,11 @@ PORT="${RAYBANCLAUDE_PORT:-18790}"
 command -v claude >/dev/null || { echo "Claude Code is missing – please run ./setup.sh first."; exit 1; }
 [[ -d channel/node_modules ]] || { echo "Dependencies are missing – please run ./setup.sh first."; exit 1; }
 
+# Balaur's tools (reply, escalate …) must be loaded from the start: with tool search, Claude Code only names
+# them, and the quick session (Haiku) never looked reply up – it wrote answers into its own window and every
+# Sage/Bella question waited for the fallback to the main session. The main session also lost 2–3 s per search.
+export ENABLE_TOOL_SEARCH=false
+
 # --worker: the quick session – Claude Code on Haiku for Sage/Bella small talk, next to the main session.
 # Its channel (channel/worker.ts) takes its messages from the main channel, so start this after ./start.sh.
 # It runs in its own folder (.quick) so its conversations never mix with the main session's.
