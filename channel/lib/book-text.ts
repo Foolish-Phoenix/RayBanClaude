@@ -5,7 +5,7 @@
 
 import * as C from './constants.ts'
 import {
-  CLAUSE_GAP, FOOTNOTE_MARKER, HYPHEN_BREAK, LOWERCASE_START, PAGE_NUMBER_LINE, RUNNING_DIGITS, SENTENCE_GAP,
+  CLAUSE_GAP, FOOTNOTE_MARKER, PARAGRAPH_GAP, HYPHEN_BREAK, LOWERCASE_START, PAGE_NUMBER_LINE, RUNNING_DIGITS, SENTENCE_GAP,
 } from './patterns.ts'
 
 const PAGE_BREAK = '\f'
@@ -41,7 +41,7 @@ const edgeLines = (page: string): string[] => {
 export function runningLines(pages: readonly string[]): ReadonlySet<string> {
   if (pages.length < C.MIN_PAGES_FOR_RUNNING) return new Set()
   const counts = pages
-    .map(page => new Set(edgeLines(page).map(runningKey)))
+    .map(page => new Set(edgeLines(page).map(runningKey).filter(Boolean)))
     .reduce((total, keys) => {
       keys.forEach(key => total.set(key, (total.get(key) ?? 0) + 1))
       return total
@@ -50,24 +50,55 @@ export function runningLines(pages: readonly string[]): ReadonlySet<string> {
   return new Set([...counts].filter(([, count]) => count >= needed).map(([key]) => key))
 }
 
-/** Join "exam-" + "ple text" into "example text"; a capital after the hyphen is a real hyphenated word */
+/** Join "exam-" + "ple text" into "example text"; a capital after the hyphen is a real hyphenated word (linear time) */
 function joinBrokenWords(lines: readonly string[]): string[] {
   return lines.reduce<string[]>((out, line) => {
     const last = out[out.length - 1]
     if (last !== undefined && HYPHEN_BREAK.test(last) && LOWERCASE_START.test(line)) {
-      return [...out.slice(0, -1), last.slice(0, -1) + line]
+      out[out.length - 1] = last.slice(0, -1) + line
+    } else {
+      out.push(line)
     }
-    return [...out, line]
+    return out
   }, [])
+}
+
+type Edge = 'top' | 'bottom'
+const EDGES: readonly Edge[] = ['top', 'bottom']
+/** Index of the first or last non-empty line (-1 when the page is empty) */
+const edgeIndex = (lines: readonly string[], edge: Edge): number =>
+  edge === 'top' ? lines.findIndex(Boolean) : lines.findLastIndex(Boolean)
+const edgeLine = (lines: readonly string[], edge: Edge): string | undefined => lines[edgeIndex(lines, edge)]
+
+/**
+ * Where the page numbers are: the page edge (top or bottom) and the offset between a page's number and its index that
+ * most pages agree on. A bare number that does not fit (a chapter heading "1") stays in the text for Claude.
+ */
+function pageNumbering(pages: readonly (readonly string[])[]): { edge: Edge; offset: number } | null {
+  const votes = pages.flatMap((lines, i) => EDGES.flatMap(edge => {
+    const line = edgeLine(lines, edge)
+    return line !== undefined && PAGE_NUMBER_LINE.test(line) ? [`${edge} ${Number(line) - i}`] : []
+  })).reduce((counts, key) => counts.set(key, (counts.get(key) ?? 0) + 1), new Map<string, number>())
+  const [best, count] = [...votes].sort((a, b) => b[1] - a[1])[0] ?? ['', 0]
+  if (count < Math.max(2, pages.length * C.RUNNING_LINE_SHARE)) return null
+  const [edge, offset] = best.split(' ')
+  return { edge: edge as Edge, offset: Number(offset) }
 }
 
 /** The book's lines without page numbers and running headers, broken words joined; empty lines stay as paragraph breaks */
 export function cleanLines(pages: readonly string[]): string[] {
   const running = runningLines(pages)
-  const kept = pages.flatMap(page => page.split(LINE_BREAK)
-    .map(line => line.trim())
-    .filter(line => !PAGE_NUMBER_LINE.test(line) || line === '')
-    .filter(line => line === '' || !(running.has(runningKey(line)) && edgeLines(page).includes(line))))
+  const split = pages.map(page => page.split(LINE_BREAK).map(line => line.trim()))
+  const numbering = pageNumbering(split)
+  const kept = split.flatMap((lines, i) => {
+    const edges = edgeLines(pages[i]!)
+    const at = numbering ? edgeIndex(lines, numbering.edge) : -1
+    const isPageNumber = (line: string, index: number): boolean =>
+      numbering !== null && index === at && PAGE_NUMBER_LINE.test(line) && Number(line) - i === numbering.offset
+    return lines
+      .filter((line, index) => !isPageNumber(line, index))
+      .filter(line => line === '' || !(running.has(runningKey(line)) && edges.includes(line)))
+  })
   return joinBrokenWords(kept)
 }
 
@@ -79,7 +110,7 @@ export function numbered(lines: readonly string[], from: number, to: number): st
 /** Lines into paragraphs: wrapped lines joined by a space, empty lines separate paragraphs */
 function paragraphs(lines: readonly string[]): string {
   return lines.join(LINE_BREAK)
-    .split(/\n\s*\n/u)
+    .split(PARAGRAPH_GAP)
     .map(block => block.split(LINE_BREAK).map(l => l.trim()).filter(Boolean).join(' '))
     .filter(Boolean)
     .join(PARAGRAPH_BREAK)

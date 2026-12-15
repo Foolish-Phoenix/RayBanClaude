@@ -325,3 +325,13 @@ export const BOOK_NAME_JUNK = /[\u0000-\u001f\u007f/\\]/gu
 // A Claude model name or alias for the book pass (RAYBANCLAUDE_BOOK_MODEL). Matches: "sonnet", "opus", "claude-sonnet-5-5"; rejects: "", "--dangerous", "a b".
 // https://regex101.com/?flavor=javascript&regex=%5E%5Ba-z%5D%5Ba-z0-9.-%5D%7B1%2C63%7D%24&flags=gm&testString=sonnet%0Aopus%0Aclaude-sonnet-5-5%0A--dangerous%0Aa%20b
 export const MODEL_NAME = /^[a-z][a-z0-9.-]{1,63}$/
+
+// A blank line between paragraphs (spaces allowed on it). Matches: "\n\n", "\n  \n"; rejects: "\n" (a wrapped line).
+// https://regex101.com/?flavor=javascript&regex=%5Cn%5Cs*%5Cn&flags=gu&testString=one%0A%0Atwo%0Athree%0A%20%20%0Afour
+export const PARAGRAPH_GAP = /\n\s*\n/u
+
+// A PDF name the books-folder check may fetch: no quote, semicolon, backslash, slash or control character (smbclient's
+// -c splits commands on ";" and does not honour quotes there). Matches: "Dune (1965).pdf", "Müller – Roman.pdf";
+// rejects: "a;get x.pdf server.ts;.pdf", "b\".pdf".
+// https://regex101.com/?flavor=javascript&regex=%5E%5B%5E%22%3B%5C%5C%2F%5Cu0000-%5Cu001f%5Cu007f%5D%2B%5C.pdf%24&flags=gmiu&testString=Dune%20%281965%29.pdf%0Aa%3Bget%20x.pdf%20server.ts%3B.pdf%0Ab%22.pdf
+export const SHARE_PDF_NAME = /^[^";\\/\u0000-\u001f\u007f]+\.pdf$/iu

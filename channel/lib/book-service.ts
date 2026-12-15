@@ -47,6 +47,7 @@ export interface UploadQuery {
 const NOT_LINUX = 'Audiobooks need the Linux server'
 const NOT_SET_UP = 'The books folder is not set up – see docs/AUDIOBOOKS.md'
 const UNKNOWN_BOOK = 'Unknown book'
+const UNREADABLE_FOLDER = 'The books folder could not be read'
 const BUSY = 'Already checking the books folder'
 const INVALID_UPLOAD = 'Invalid upload'
 const OUT_OF_ORDER = 'Upload out of order – start again'
@@ -197,6 +198,8 @@ export function createBookService(deps: BookServiceDeps) {
       const fresh = listing.files.filter(f => !known.has(f.name))
       const added = await fetchAll(fresh, cfg, auth, [])
       return answer(added, listing.files.length - fresh.length)
+    } catch {
+      return answer([], 0, UNREADABLE_FOLDER)
     } finally {
       rmSync(auth, { force: true })
       checking = false
@@ -226,6 +229,7 @@ export function createBookService(deps: BookServiceDeps) {
   function start(): void {
     if (!deps.available) return
     rmSync(uploads, { recursive: true, force: true })
+    rmSync(join(root, AUTH_FILE), { force: true }) // a sign-in file left by a crash
     pipeline.resume()
   }
 

@@ -6,9 +6,9 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import * as C from './constants.ts'
-import { BOOK_ID, ISO_TIME, SMB_PDF_LINE, SMB_UNREACHABLE } from './patterns.ts'
+import { BOOK_ID, ISO_TIME, SHARE_PDF_NAME, SMB_PDF_LINE, SMB_UNREACHABLE } from './patterns.ts'
 import type { Runner } from './photo-edit-run.ts'
 
 export type BookStatus = 'queued' | 'cleaning' | 'rendering' | 'ready' | 'failed'
@@ -87,15 +87,20 @@ export function allBooks(root: string): Book[] {
   return readdirSync(root).filter(isBookId).flatMap(id => readBook(root, id) ?? [])
 }
 
-/** Books the app shows, newest first */
+/** Books the app shows, newest first: playable ones, and failed ones (so they can be retried or deleted) */
 export function listBooks(root: string): Book[] {
-  return allBooks(root).filter(isListed).sort((a, b) => b.added.localeCompare(a.added))
+  return allBooks(root).filter(b => isListed(b) || b.status === 'failed').sort((a, b) => b.added.localeCompare(a.added))
 }
 
-/** Removes the book and its audio; its fingerprint stays so the folder check does not take it again */
+/**
+ * Removes the book and its audio. A book that played keeps its fingerprint, so the folder check does not take it again;
+ * one that never played forgets it, so the same PDF (e.g. after OCR or with Kokoro set up) can be added again.
+ */
 export function deleteBook(root: string, id: string): boolean {
   if (!isBookId(id) || !existsSync(bookDir(root, id))) return false
+  const book = readBook(root, id)
   rmSync(bookDir(root, id), { recursive: true, force: true })
+  if (book && !isListed(book)) forgetFingerprint(root, book.sha256)
   return true
 }
 
@@ -108,6 +113,11 @@ export const knownFingerprints = (root: string): ReadonlySet<string> => new Set(
 
 /** File names of every PDF taken so far (the folder check skips these before downloading) */
 export const knownNames = (root: string): ReadonlySet<string> => new Set(Object.values(fingerprints(root)))
+
+function forgetFingerprint(root: string, sha256: string): void {
+  const { [sha256]: _gone, ...rest } = fingerprints(root)
+  writeJson(join(root, FINGERPRINTS), rest)
+}
 
 export function rememberFingerprint(root: string, sha256: string, name: string): void {
   mkdirSync(root, { recursive: true })
@@ -161,7 +171,7 @@ export async function listShare(cfg: ShareConfig, run: Runner, authFile: string)
 
 /** Copies one PDF from the share; names with a quote are refused (they would break the smbclient command) */
 export async function fetchFromShare(cfg: ShareConfig, run: Runner, authFile: string, name: string, dest: string): Promise<boolean> {
-  if (name.includes(QUOTE) || dest.includes(QUOTE)) return false
-  const r = await run(smb(cfg, authFile, `get "${name}" "${dest}"`), C.SHARE_TIMEOUT_MS)
+  if (!SHARE_PDF_NAME.test(name) || dest.includes(QUOTE)) return false
+  const r = await run(smb(cfg, authFile, `get "${name}" "${dest}"`), C.SHARE_TIMEOUT_MS, undefined, dirname(dest))
   return r.ok
 }

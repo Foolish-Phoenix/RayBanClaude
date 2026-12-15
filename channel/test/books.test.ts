@@ -38,6 +38,20 @@ describe('book records', () => {
     expect(readBook(dir, '../etc')).toBeNull()
   })
 
+  test('a failed book is listed so it can be retried or deleted', () => {
+    const dir = root()
+    writeBook(dir, book({ status: 'failed', chapters: [], error: 'No text in this PDF' }))
+    expect(listBooks(dir).map(b => b.status)).toEqual(['failed'])
+  })
+
+  test('deleting a book that never played lets the same PDF be added again', () => {
+    const dir = root()
+    writeBook(dir, book({ status: 'failed', chapters: [] }))
+    rememberFingerprint(dir, SHA, 'hobbit.pdf')
+    deleteBook(dir, bookIdFor(SHA))
+    expect(knownFingerprints(dir).has(SHA)).toBe(false)
+  })
+
   test('positions: newer wins, garbage ignored', () => {
     const b = book({ position: { chapter: 1, seconds: 30, updated: '2026-12-15T12:00:00.000Z' } })
     expect(mergePosition(b, { chapter: 0, seconds: 5, updated: '2026-12-15T11:00:00.000Z' }).position?.seconds).toBe(30)
@@ -50,7 +64,7 @@ describe('book records', () => {
 
   test('a known fingerprint is skipped', () => {
     const dir = root()
-    writeBook(dir, book())
+    writeBook(dir, book({ chapters: [{ title: 'One', chars: 1, audio: '000.mp3' }] }))
     rememberFingerprint(dir, SHA, 'hobbit.pdf')
     expect(knownFingerprints(dir).has(SHA)).toBe(true)
     expect(deleteBook(dir, bookIdFor(SHA))).toBe(true)
@@ -97,6 +111,7 @@ describe('the Windows books folder', () => {
     expect(await listShare(CFG, run, '/auth')).toEqual({ files: [{ name: 'a.pdf', size: 10 }] })
     expect(await fetchFromShare(CFG, run, '/auth', 'a.pdf', '/tmp/a.pdf')).toBe(true)
     expect(await fetchFromShare(CFG, run, '/auth', 'b".pdf', '/tmp/b.pdf')).toBe(false)
+    expect(await fetchFromShare(CFG, run, '/auth', 'a;get x.pdf server.ts;.pdf', '/tmp/c.pdf')).toBe(false)
     expect(seen.length).toBe(2)
     expect(seen.flat().join(' ')).not.toContain('pw')
     expect(seen[0]).toEqual(['smbclient', CFG.share, '-A', '/auth', '-c', 'ls'])

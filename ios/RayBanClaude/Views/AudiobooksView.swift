@@ -10,6 +10,7 @@ struct AudiobooksTab: View {
     @ObservedObject var player: AudiobookPlayer
     @State private var picking = false
     @State private var playerShown = false
+    @State private var deleting: Audiobook?
 
     init(viewModel: SessionViewModel) {
         self.viewModel = viewModel
@@ -35,6 +36,7 @@ struct AudiobooksTab: View {
                             }
                             ForEach(store.books) { book in
                                 Button {
+                                    guard book.playableChapters > 0 else { return }
                                     viewModel.playBook(book)
                                     playerShown = true
                                 } label: {
@@ -43,6 +45,7 @@ struct AudiobooksTab: View {
                                 }
                                 .buttonStyle(.plain)
                                 .swipeActions {
+                                    Button(role: .destructive) { deleting = book } label: { Label("Delete", systemImage: "trash") }
                                     if book.isFailed {
                                         Button { Task { try? await viewModel.bridge.retryBook(id: book.id) } } label: {
                                             Label("Retry", systemImage: "arrow.clockwise")
@@ -91,7 +94,22 @@ struct AudiobooksTab: View {
             .sheet(isPresented: $playerShown) {
                 BookPlayerView(viewModel: viewModel, store: store, player: player)
             }
+            .confirmationDialog("Delete this book?", isPresented: deletingBinding, titleVisibility: .visible, presenting: deleting) { book in
+                Button("Delete", role: .destructive) {
+                    if player.book?.id == book.id { player.stop() }
+                    store.forget(book.id)
+                    Task { try? await viewModel.bridge.deleteBook(id: book.id) }
+                }
+            } message: { book in
+                Text(book.playableChapters > 0
+                     ? "“\(book.title)” is removed from this iPhone and the server. Its PDF stays in the books folder and is not added again."
+                     : "“\(book.title)” is removed. You can add the same PDF again.")
+            }
         }
+    }
+
+    private var deletingBinding: Binding<Bool> {
+        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
     }
 
     @ViewBuilder

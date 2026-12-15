@@ -131,6 +131,20 @@ describe('the books folder and positions', () => {
     expect(existsSync(join(root, '.smb-auth'))).toBe(false)
   })
 
+  test('a folder check that hits an error answers instead of throwing', async () => {
+    const env = () => ({ BOOKS_SHARE: '//pc/Balaur Books', BOOKS_SMB_USER: 'me', BOOKS_SMB_PASSWORD: 'secret' })
+    const run: Runner = async () => { throw new Error('disk full') }
+    const { svc } = setup({ run, env })
+    expect((await svc.check()).error).toBe('The books folder could not be read')
+  })
+
+  test('a leftover sign-in file is removed at start', () => {
+    const { svc, root } = setup()
+    writeFileSync(join(root, '.smb-auth'), 'password=x')
+    svc.start()
+    expect(existsSync(join(root, '.smb-auth'))).toBe(false)
+  })
+
   test('positions are saved', () => {
     const { svc, root } = setup()
     writeBook(root, listed())

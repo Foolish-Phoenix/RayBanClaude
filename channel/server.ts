@@ -614,7 +614,7 @@ async function bookTts(text: string): Promise<Buffer | null> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
       body: openAiSpeechBody(text, { url: tts.openaiUrl, voice, model: tts.openaiModel, speed: head.speed }),
-      signal: AbortSignal.timeout(C.TTS_TIMEOUT_MS),
+      signal: AbortSignal.timeout(C.BOOK_TTS_TIMEOUT_MS),
     })
     return resp.ok ? Buffer.from(await resp.arrayBuffer()) : null
   } catch (e) {
@@ -633,6 +633,7 @@ const bookPipeline = createPipeline({
   run: spawnRunner,
   tts: bookTts,
   voiceBusy: () => voiceInFlight > 0,
+  ttsReady: () => !!tts.openaiUrl,
   onUpdate: (book, firstPlayable) => {
     if (firstPlayable) log(`📚 "${book.title}" can be played`)
     if (book.status === 'failed') log(`📚 "${book.title}" stopped: ${book.error ?? ''}`)
@@ -1656,10 +1657,12 @@ const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
   code_archive: (ws, m) => ws.send(JSON.stringify(codeReply(() => CODE_TALK.archive(m.project, m.archive), 'Archive not found') satisfies WireOut)),
   books_list: ws => ws.send(JSON.stringify(BOOKS.list() satisfies WireOut)),
   books_check: ws => {
-    void BOOKS.check().then(result => {
-      ws.send(JSON.stringify(result satisfies WireOut))
-      ws.send(JSON.stringify(BOOKS.list() satisfies WireOut))
-    })
+    void BOOKS.check()
+      .then(result => {
+        ws.send(JSON.stringify(result satisfies WireOut))
+        ws.send(JSON.stringify(BOOKS.list() satisfies WireOut))
+      })
+      .catch((e: unknown) => log(`Books folder check: ${errorText(e)}`))
   },
   book_position: (_ws, m) => BOOKS.position(m),
   book_retry: (_ws, m) => bookAnswer(BOOKS.retry(m.id)),

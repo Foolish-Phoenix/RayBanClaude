@@ -671,8 +671,9 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// An answer starts: listen for "stop" and the glasses tap while it plays
     private func beginSpeaking(_ text: String) {
-        onWillSpeak?()
+        // isSpeaking first: pausing the book brings the view model back to rest, which must not open the mic now
         isSpeaking = true
+        onWillSpeak?()
         spokenText = text
         if !enterClearVoiceIfWanted() { startBargeIn() }
         RemoteStopControl.shared.activate()

@@ -478,7 +478,8 @@ final class SessionViewModel: ObservableObject {
         bridge.onConnected = { [weak self] in
             guard let self else { return }
             // Only with something to listen through: otherwise activating the session would pause the user's music
-            if self.listenerPresent { try? AudioSessionManager.shared.configureForVoiceChat() }
+            // …and never under a playing book (it would drop to the call link mid-listen)
+            if self.listenerPresent && !self.audiobookPlayer.isPlaying { try? AudioSessionManager.shared.configureForVoiceChat() }
             self.syncMemory() // Claude on the PC gets the memory list with the first message
             Task { try? await self.bridge.requestCodeProjects() } // catch up on code projects changed while away
             Task {
@@ -1130,6 +1131,8 @@ final class SessionViewModel: ObservableObject {
             return
         }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        // A glasses gesture takes the call link (photo, listening) – the book pauses first
+        if audiobookPlayer.isPlaying { audiobookPlayer.pause() }
         endExchange() // like "Hey Balaur": Claude picks the head
         switch gesture {
         case .listen:
@@ -2174,8 +2177,11 @@ extension SessionViewModel {
                 answerLocally(said, "No book is playing.")
                 return true
             }
+            guard audiobookPlayer.next() else {
+                answerLocally(said, "The next chapter is still being read.")
+                return true
+            }
             transcript.append(TranscriptMessage(role: .user, text: said))
-            audiobookPlayer.next()
             audiobookPlayer.resume()
         case .checkForBooks:
             guard bridge.isConnected else {

@@ -12,8 +12,8 @@ import { magickCommand, orientedSize, planEdit, realesrganCommand, type Step } f
 
 export interface RunResult { readonly ok: boolean; readonly stdout: string; readonly detail?: string }
 /** Runs one program with its arguments; never throws (a missing program is ok: false) */
-/** Runs a program; `stdin` (optional) is written to its standard input */
-export type Runner = (cmd: readonly string[], timeoutMs: number, stdin?: string) => Promise<RunResult>
+/** Runs a program; `stdin` (optional) is written to its standard input, `cwd` (optional) is its working folder */
+export type Runner = (cmd: readonly string[], timeoutMs: number, stdin?: string, cwd?: string) => Promise<RunResult>
 
 /** ImageMagick 7 has one `magick` program; ImageMagick 6 (Ubuntu's apt package) has `convert` and `identify` */
 export interface MagickCommands {
@@ -45,10 +45,10 @@ const EDIT_FAILED = 'Editing the photo failed'
 /** Without Real-ESRGAN: enlarge the same 4× and sharpen a little */
 const FALLBACK_OPS: readonly string[] = ['-resize', `${C.ENHANCE_SCALE * C.PERCENT}%`, '-unsharp', '0x1']
 
-export const spawnRunner: Runner = async (cmd, timeoutMs, stdin) => {
+export const spawnRunner: Runner = async (cmd, timeoutMs, stdin, cwd) => {
   try {
     const input = stdin === undefined ? 'ignore' : Buffer.from(stdin)
-    const proc = Bun.spawn([...cmd], { stdin: input, stdout: 'pipe', stderr: 'pipe' })
+    const proc = Bun.spawn([...cmd], { stdin: input, stdout: 'pipe', stderr: 'pipe', ...(cwd ? { cwd } : {}) })
     const timer = setTimeout(() => proc.kill(), timeoutMs)
     const [code, stdout, stderr] = await Promise.all([
       proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text(),

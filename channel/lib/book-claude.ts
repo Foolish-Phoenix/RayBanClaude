@@ -8,6 +8,7 @@
 import * as C from './constants.ts'
 import { numbered, type Structure } from './book-text.ts'
 import type { Runner } from './photo-edit-run.ts'
+import { tmpdir } from 'os'
 
 const PASS_FAILED = "Claude's chapter pass failed"
 const RETRIES = 1
@@ -84,7 +85,8 @@ export function claudeCommand(model: string): string[] {
 }
 
 async function askSection(lines: readonly string[], r: Range, last: boolean, run: Runner, model: string, triesLeft: number): Promise<Structure> {
-  const result = await run(claudeCommand(model), C.CLAUDE_PASS_TIMEOUT_MS, structurePrompt(numbered(lines, r.from, r.to), r.from === 0, last))
+  // Run outside the repo: no project CLAUDE.md, hooks or MCP config are loaded for a pure text task
+  const result = await run(claudeCommand(model), C.CLAUDE_PASS_TIMEOUT_MS, structurePrompt(numbered(lines, r.from, r.to), r.from === 0, last), tmpdir())
   const parsed = result.ok ? parseStructure(result.stdout, r.from, r.to) : null
   if (parsed) return parsed
   if (triesLeft > 0) return askSection(lines, r, last, run, model, triesLeft - 1)

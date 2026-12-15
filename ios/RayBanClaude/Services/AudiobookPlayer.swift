@@ -52,6 +52,8 @@ final class AudiobookPlayer: ObservableObject {
     private var player: AVPlayer?
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
+    private var failObserver: NSObjectProtocol?
+    private var statusObservation: NSKeyValueObservation?
     private var sessionObservers: [NSObjectProtocol] = []
     private var sleepTask: Task<Void, Never>?
     private var lastSaved = Date.distantPast
@@ -124,6 +126,14 @@ final class AudiobookPlayer: ObservableObject {
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.chapterEnded() }
         }
+        // The server can't be reached (no Tailscale, channel restarting …): stop as paused, so the wake word comes back
+        failObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.streamFailed() }
+        }
+        statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            DispatchQueue.main.async { self?.streamFailed() }
+        }
         updateNowPlaying()
         return true
     }
@@ -186,11 +196,13 @@ final class AudiobookPlayer: ObservableObject {
         updateNowPlaying()
     }
 
-    func next() {
-        guard let book else { return }
+    /// False when there is no next chapter or it is not read yet
+    @discardableResult
+    func next() -> Bool {
+        guard let book else { return false }
         let target = chapter + 1
-        guard book.chapters.indices.contains(target) else { return }
-        go(to: target)
+        guard book.chapters.indices.contains(target), book.chapters[target].isPlayable else { return false }
+        return go(to: target)
     }
 
     /// More than 5 s in: back to the chapter's start, otherwise the chapter before
@@ -202,14 +214,16 @@ final class AudiobookPlayer: ObservableObject {
         }
     }
 
-    func go(to index: Int) {
+    @discardableResult
+    func go(to index: Int) -> Bool {
         let wasPlaying = isPlaying
         guard load(index, at: 0) else {
             note = Self.waitingNote
-            return
+            return false
         }
         savePosition()
         if wasPlaying { player?.playImmediately(atRate: rate) }
+        return true
     }
 
     func setSleepTimer(_ timer: SleepTimer?) {
@@ -297,6 +311,15 @@ final class AudiobookPlayer: ObservableObject {
         timeObserver = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        failObserver = nil
+        statusObservation?.invalidate()
+        statusObservation = nil
+    }
+
+    private func streamFailed() {
+        pause()
+        note = "Can't reach the server – download the book to listen offline"
     }
 
     /// A call or Siri interrupts, or the headphones come out: AVPlayer pauses itself – mark it paused and save
@@ -332,7 +355,7 @@ final class AudiobookPlayer: ObservableObject {
             (center.togglePlayPauseCommand, { [weak self] _ in self?.toggle() }),
             (center.skipForwardCommand, { [weak self] _ in self?.skip(by: Self.skipSeconds) }),
             (center.skipBackwardCommand, { [weak self] _ in self?.skip(by: -Self.skipSeconds) }),
-            (center.nextTrackCommand, { [weak self] _ in self?.next() }),
+            (center.nextTrackCommand, { [weak self] _ in _ = self?.next() }),
             (center.previousTrackCommand, { [weak self] _ in self?.previous() }),
             (center.changePlaybackPositionCommand, { [weak self] event in
                 if let position = event as? MPChangePlaybackPositionCommandEvent { self?.seek(to: position.positionTime) }

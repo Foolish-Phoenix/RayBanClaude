@@ -43,6 +43,7 @@ function fake(over: Partial<PipelineDeps> = {}, pdftotext = PAGE_TEXT): Fake {
     root: mkdtempSync(join(tmpdir(), 'pipeline-')), run, model: 'sonnet',
     tts: async text => { ttsCalls.push(text); return Buffer.from('mp3') },
     voiceBusy: () => false,
+    ttsReady: () => true,
     onUpdate: (book, first) => { updates.push([book, first]) },
     sleep: async ms => { sleeps.push(ms) },
     ...over,
@@ -82,6 +83,17 @@ describe('book pipeline', () => {
     const book = readBook(f.deps.root, (added as { id: string }).id)!
     expect(book.status).toBe('failed')
     expect(book.error?.startsWith('No text in this PDF')).toBe(true)
+    expect(f.ran).not.toContain('claude')
+  })
+
+  test('without a server voice the book fails before Claude is asked', async () => {
+    const f = fake({ ttsReady: () => false })
+    const p = createPipeline(f.deps)
+    const added = await p.add(pdf(), 'hobbit.pdf')
+    await p.idle()
+    const book = readBook(f.deps.root, (added as { id: string }).id)!
+    expect(book.status).toBe('failed')
+    expect(book.error).toContain('Kokoro')
     expect(f.ran).not.toContain('claude')
   })
 

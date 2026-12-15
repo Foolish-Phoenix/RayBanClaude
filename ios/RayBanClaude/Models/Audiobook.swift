@@ -40,7 +40,11 @@ struct Audiobook: Codable, Identifiable, Equatable {
 
     /// "Reading chapter 7…", "Stopped at chapter 6 – Retry", or nil when finished
     var progressNote: String? {
-        if isFailed { return "Stopped at chapter \((failedAt ?? 0) + 1) – Retry" }
+        if isFailed {
+            // Failed before any chapter could play: the reason ("No text in this PDF …") says what to do
+            if playableChapters == 0 { return error ?? "Could not be prepared – Retry" }
+            return "Stopped at chapter \((failedAt ?? 0) + 1) – Retry"
+        }
         if isReady { return nil }
         let next = chapters.firstIndex { !$0.isPlayable }.map { $0 + 1 } ?? chapters.count
         return "Reading chapter \(next)…"

@@ -24,6 +24,24 @@ describe('cleaning the pages', () => {
     expect(lines).toContain('Story line 3 goes on.')
   })
 
+  test('bare-number chapter headings stay, page numbers go', () => {
+    const raw = Array.from({ length: PAGES }, (_, i) => {
+      const heading = i === 0 ? '1\n' : i === 4 ? '2\n' : ''
+      return `${heading}Story line ${i + 1} goes on.\nAnd more text ${i + 1}.\n${i + 1}`
+    }).join('\f')
+    const lines = cleanLines(splitPages(raw))
+    expect(lines.filter(l => l === '1' || l === '2')).toEqual(['1', '2'])
+    expect(lines.filter(l => /^\d+$/.test(l)).length).toBe(2)
+  })
+
+  test('a long book is cleaned quickly', () => {
+    const body = (i: number): string => Array.from({ length: 30 }, (_, l) => `Page ${i} line ${l} of the story.`).join('\n')
+    const raw = Array.from({ length: 1000 }, (_, i) => `${body(i)}\nexam-\nple ${i}.\n${i + 1}`).join('\f')
+    const started = performance.now()
+    cleanLines(splitPages(raw))
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
   test('hyphenated line breaks are joined, real hyphens kept', () => {
     const lines = cleanLines([['exam-', 'ple text', 'well-', 'Known'].join('\n')])
     expect(lines).toContain('example text')

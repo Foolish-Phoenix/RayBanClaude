@@ -306,3 +306,5 @@ export const BOOK_UPLOAD_PART_BYTES = BOOK_UPLOAD_PART_MB * BYTES_PER_MB
 export const MAX_BOOK_NAME_CHARS = 120
 export const HTTP_PARTIAL_CONTENT = 206
 export const HTTP_RANGE_NOT_SATISFIABLE = 416
+export const BOOK_TTS_TIMEOUT_MS = 120_000    // one 600-character book chunk on a slow CPU Kokoro
+export const BOOK_TTS_RETRY_PAUSE_MS = 5_000  // breathing room before the one retry of a chunk

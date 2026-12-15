@@ -51,6 +51,8 @@ final class AudiobookStore: ObservableObject {
     func apply(list: [Audiobook], available: Bool, reason: String?) {
         self.available = available
         unavailableReason = available ? nil : (reason ?? "Audiobooks need the Linux server")
+        // A server that can't make books (or an older one) says nothing about the books on this iPhone
+        guard available else { return }
         books = list.filter { Audiobook.isSafe(id: $0.id) }.map(withNewestPosition)
         // A book deleted on the server keeps its download only until the list says it is gone
         let ids = Set(books.map(\.id))
@@ -64,7 +66,8 @@ final class AudiobookStore: ObservableObject {
 
     /// One book changed (a chapter was read, it failed or finished)
     func update(_ book: Audiobook) {
-        guard Audiobook.isSafe(id: book.id), book.chapters.first?.isPlayable == true else { return }
+        // Shown once chapter 1 plays – or when it failed, so it can be retried or deleted
+        guard Audiobook.isSafe(id: book.id), book.chapters.first?.isPlayable == true || book.isFailed else { return }
         let merged = withNewestPosition(book)
         if let index = books.firstIndex(where: { $0.id == book.id }) {
             books[index] = merged

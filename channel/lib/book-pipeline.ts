@@ -22,6 +22,8 @@ export interface PipelineDeps {
   readonly run: Runner
   readonly tts: (text: string) => Promise<Buffer | null>
   readonly voiceBusy: () => boolean
+  /** A server voice (Kokoro) is set up – without it a book would fail after Claude's pass */
+  readonly ttsReady: () => boolean
   readonly onUpdate: (book: Book, firstPlayable: boolean) => void
   readonly model: string
   readonly sleep: (ms: number) => Promise<void>
@@ -44,6 +46,7 @@ const PDF_EXT = '.pdf'
 const PAGE_BREAK = '\f'
 const SENTENCE_ENDS: readonly string[] = ['.', '!', '?', ':']
 const OPENING_TITLE = 'Opening'
+const NO_VOICE = 'The server voice (Kokoro) is not set up – see docs/AUDIOBOOKS.md'
 const NO_TEXT = 'No text in this PDF – it needs OCR (see docs/AUDIOBOOKS.md)'
 const UNREADABLE = 'This PDF could not be read'
 const COPY_FAILED = 'The book could not be saved'
@@ -97,7 +100,9 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   const ttsWithRetry = async (text: string, triesLeft: number): Promise<Buffer | null> => {
     await waitForQuiet()
     const audio = await deps.tts(text)
-    return audio ?? (triesLeft > 0 ? ttsWithRetry(text, triesLeft - 1) : null)
+    if (audio || triesLeft <= 0) return audio
+    await deps.sleep(C.BOOK_TTS_RETRY_PAUSE_MS)
+    return ttsWithRetry(text, triesLeft - 1)
   }
 
   /** Chunks of one chapter into work files; null if Kokoro failed */
@@ -153,6 +158,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   /** pdftotext → cleanup → Claude → chapter files. The book in `rendering`, or null if it failed */
   const clean = async (book: Book): Promise<Book | null> => {
     const dir = bookDir(root, book.id)
+    if (!deps.ttsReady()) return failed(book, NO_VOICE)
     save({ ...book, status: 'cleaning' })
     const text = await run(['pdftotext', '-layout', join(dir, SOURCE), '-'], C.PDF_TOOL_TIMEOUT_MS)
     if (!text.ok) return failed(book, UNREADABLE)
