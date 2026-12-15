@@ -26,6 +26,19 @@ describe('one-tap actions', () => {
     ])).toEqual([])
   })
 
+  test('open: only https Google Docs and Drive links', () => {
+    const doc = 'https://docs.google.com/document/d/1AbC_dEf-2/edit'
+    expect(cleanActions([{ type: 'open', label: 'Open the doc', url: doc }])).toEqual([{ type: 'open', label: 'Open the doc', url: doc }])
+    expect(cleanActions([{ type: 'open', label: 'Open', url: 'https://drive.google.com/file/d/1AbC/view' }])).toHaveLength(1)
+    expect(cleanActions([
+      { type: 'open', label: 'Open', url: 'http://docs.google.com/document/d/1' },
+      { type: 'open', label: 'Open', url: 'https://evil.example.com/docs.google.com/' },
+      { type: 'open', label: 'Open', url: 'https://docs.google.com.evil.example/x' },
+      { type: 'open', label: 'Open', url: 'javascript:alert(1)' },
+      { type: 'open', label: 'Open' },
+    ])).toEqual([])
+  })
+
   test('at most three actions, and nothing for non-arrays', () => {
     const many = Array.from({ length: 6 }, (_, i) => ({ type: 'copy', label: `C${i}`, value: 'v' }))
     expect(cleanActions(many)).toHaveLength(3)

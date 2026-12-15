@@ -8,7 +8,7 @@ import {
   MAX_ACTION_LABEL_CHARS, MAX_ACTION_VALUE_CHARS, MAX_CAPTION_CHARS, MAX_GUIDE_STEPS, MAX_GUIDE_TEXT_CHARS,
   MAX_GUIDE_TITLE_CHARS, MAX_REPLY_ACTIONS,
 } from './constants.ts'
-import { CLOCK_TIME, CONTACT_EMAIL, CONTACT_PHONE, ISO_DATE } from './patterns.ts'
+import { CLOCK_TIME, CONTACT_EMAIL, CONTACT_PHONE, GOOGLE_LINK, ISO_DATE } from './patterns.ts'
 import { cleanText } from './validate.ts'
 
 type Raw = Readonly<Record<string, unknown>>
@@ -18,6 +18,7 @@ export type ReplyAction =
   | { readonly type: 'remind'; readonly label: string; readonly text: string; readonly date?: string; readonly time?: string }
   | { readonly type: 'calendar'; readonly label: string; readonly title: string; readonly date: string; readonly time?: string }
   | { readonly type: 'contact'; readonly label: string; readonly name: string; readonly phone?: string; readonly email?: string }
+  | { readonly type: 'open'; readonly label: string; readonly url: string }
 
 const value = (raw: unknown): string => cleanText(raw, MAX_ACTION_VALUE_CHARS)
 const optional = (raw: unknown, pattern: RegExp): string | undefined => {
@@ -42,6 +43,10 @@ const ACTION_CLEANERS: Readonly<Record<string, (r: Raw, label: string) => ReplyA
     const email = optional(r.email, CONTACT_EMAIL)
     if (!value(r.name) || (!phone && !email)) return undefined
     return { type: 'contact', label, name: value(r.name), phone, email }
+  },
+  open: (r, label) => {
+    const url = optional(r.url, GOOGLE_LINK)
+    return url ? { type: 'open', label, url } : undefined
   },
 }
 
@@ -114,12 +119,13 @@ export const REPLY_EXTRA_PROPERTIES = {
   actions: {
     type: 'array',
     description: 'Up to 3 one-tap buttons under the answer, only when useful: copy a serial/model number or code; remind (text, optional date YYYY-MM-DD, time HH:MM); '
-      + 'calendar (title, date, optional time) for an event poster; contact (name, phone and/or email) for a business card. Each needs a short label.',
+      + 'calendar (title, date, optional time) for an event poster; contact (name, phone and/or email) for a business card; '
+      + 'open (url: a https Google Docs or Drive link) for a doc you made. Each needs a short label.',
     items: {
       type: 'object',
       properties: {
-        type: { type: 'string', enum: ['copy', 'remind', 'calendar', 'contact'] },
-        label: { type: 'string' }, value: { type: 'string' }, text: { type: 'string' }, title: { type: 'string' },
+        type: { type: 'string', enum: ['copy', 'remind', 'calendar', 'contact', 'open'] },
+        label: { type: 'string' }, value: { type: 'string' }, url: { type: 'string' }, text: { type: 'string' }, title: { type: 'string' },
         date: { type: 'string' }, time: { type: 'string' }, name: { type: 'string' }, phone: { type: 'string' }, email: { type: 'string' },
       },
       required: ['type', 'label'],

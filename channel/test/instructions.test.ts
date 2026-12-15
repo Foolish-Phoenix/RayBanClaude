@@ -18,6 +18,16 @@ describe('feature instructions', () => {
     expect(FEATURE_INSTRUCTIONS.join('\n')).toContain('code projects')
   })
 
+  test('google docs: handbook section makes the doc in one call and sends an open button', () => {
+    const book = handbookMarkdown()
+    expect(book).toContain('GOOGLE DOCS')
+    expect(book).toContain('create_file')
+    expect(book).toContain('text/html')
+    expect(book).toContain('type: "open"')
+    expect(book).toContain('never pretend')
+    expect(FEATURE_INSTRUCTIONS.join('\n')).toContain('Google Docs')
+  })
+
   test('"what can you do?" is answered with an overview, app-only features included', () => {
     const text = allText()
     expect(text).toContain('WHAT BALAUR CAN DO')

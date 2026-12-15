@@ -68,6 +68,8 @@ $allowed = @(
     'mcp__raybanclaude__note_save', 'mcp__raybanclaude__notes_list', 'mcp__raybanclaude__note_read',
     'mcp__raybanclaude__list_items', 'mcp__raybanclaude__list_add', 'mcp__raybanclaude__list_check', 'mcp__raybanclaude__list_remove',
     'mcp__raybanclaude__home_find',
+    # Google Docs from a photo: creating a file in the claude.ai Google Drive connector needs no approval
+    'mcp__claude_ai_Google_Drive__create_file',
     'Read(~/.claude/channels/raybanclaude/inbox/**)', 'Read(~/.claude/channels/raybanclaude/handbook.md)'
 )
 claude @resume @speed --dangerously-load-development-channels server:raybanclaude --allowedTools @allowed

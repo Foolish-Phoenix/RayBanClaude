@@ -23,6 +23,10 @@ enum ReplyActionRunner {
             return await addEvent(title: title, date: date, time: time)
         case .contact(let name, let phone, let email):
             return await saveContact(name: name, phone: phone, email: email)
+        case .open(let url):
+            // The Google Docs app if installed (it handles these links), otherwise Safari
+            let opened = await UIApplication.shared.open(url)
+            return ActionResult(ok: opened, message: opened ? "Opened" : "Could not open the link")
         }
     }
 

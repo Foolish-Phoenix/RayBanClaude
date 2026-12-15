@@ -8,6 +8,8 @@ struct ReplyAction: Identifiable, Equatable {
         case remind(text: String, date: String?, time: String?)
         case calendar(title: String, date: String, time: String?)
         case contact(name: String, phone: String?, email: String?)
+        /// A Google Docs / Drive link (the PC only sends those) – "Open the doc"
+        case open(url: URL)
     }
 
     let id = UUID()
@@ -20,6 +22,7 @@ struct ReplyAction: Identifiable, Equatable {
         case .remind: return "bell"
         case .calendar: return "calendar.badge.plus"
         case .contact: return "person.crop.circle.badge.plus"
+        case .open: return "arrow.up.right.square"
         }
     }
 
@@ -40,6 +43,11 @@ struct ReplyAction: Identifiable, Equatable {
         case "contact":
             guard let name = text("name"), text("phone") != nil || text("email") != nil else { return nil }
             kind = .contact(name: name, phone: text("phone"), email: text("email"))
+        case "open":
+            // Checked here too, not only on the PC: an https Google Docs / Drive address only
+            guard let link = text("url"), let url = URL(string: link), url.scheme == "https",
+                  ["docs.google.com", "drive.google.com"].contains(url.host ?? "") else { return nil }
+            kind = .open(url: url)
         default:
             return nil
         }

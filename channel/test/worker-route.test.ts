@@ -27,6 +27,13 @@ describe('choosing the session', () => {
     expect(chooseTarget({ ...plain, text: 'word '.repeat(100) }, true)).toBe('main')
   })
 
+  test('Google Docs and Drive requests go to the main session (the connectors are only there)', () => {
+    expect(chooseTarget({ ...plain, text: 'Make me a Google Doc with my shopping ideas' }, true)).toBe('main')
+    expect(chooseTarget({ ...plain, text: 'Save that in my Google Drive' }, true)).toBe('main')
+    expect(chooseTarget({ ...plain, text: 'Put this in a document for me' }, true)).toBe('main')
+    expect(chooseTarget({ ...plain, text: 'Who was the first doctor on the moon?' }, true)).toBe('quick')
+  })
+
   test('code mode always goes to the main session', () => {
     expect(chooseTarget({ ...plain, text: 'new code project' }, true)).toBe('main')
     expect(chooseTarget({ ...plain, text: '[Code: Tip Calc] make it blue' }, true)).toBe('main')

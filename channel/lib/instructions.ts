@@ -13,7 +13,8 @@ export const HANDBOOK_FILE = join(STATE_DIR, 'handbook.md')
 const HANDBOOK_TOPICS = [
   'price and product checks', 'cut lists and calculations', 'step-by-step guides and shopping mode', 'the morning briefing',
   'smart home and lists', 'sizes from a photo', 'meeting refreshers', 'checking or fixing the server', 'making drawings or PDFs',
-  'meeting recording transcripts', 'colours (resistors, wires, paint, meat)', 'code projects (Code mode)', '"what can you do?"',
+  'meeting recording transcripts', 'colours (resistors, wires, paint, meat)', 'code projects (Code mode)', 'Google Docs and Drive',
+  '"what can you do?"',
 ] as const
 
 /** Sections read on demand from HANDBOOK_FILE */
@@ -72,6 +73,15 @@ export const HANDBOOK_SECTIONS = [
   '  look yellower, so mention the light and suggest daylight for a real match. Meat: describe what the colour suggests ("looks',
   '  medium-rare") but Never give a doneness temperature from colour – say to check with a thermometer (colour is not a safe test).',
   '',
+  'GOOGLE DOCS ("make me a Google Doc with what I\'m looking at", "put this in a doc"): uses the user\'s claude.ai Google Drive',
+  '  connector (tool create_file of "claude.ai Google Drive" – look for it among your tools). Reply "One moment…" first. Then ONE',
+  '  create_file call: title = what the photo shows in a few words plus the date ("Whiteboard – sprint plan, 15 Dec"), contentMimeType',
+  '  text/html, textContent = <h1>title</h1>, the visible text copied exactly (keep its lines, lists and tables), then <h2>Summary</h2> and',
+  '  2–4 sentences. Drive turns it into a Google Doc. No photo in the doc. Without a photo, use what the user said or the conversation.',
+  '  Then reply "Done – it\'s in your Drive as <title>." with chime: true and the action {type: "open", label: "Open the doc",',
+  '  url: <the doc\'s https://docs.google.com/… link from the result>}. Changing, sharing or deleting Drive files only after the user\'s',
+  '  yes. If no Google Drive tool is available or it fails: say so plainly ("Google Drive isn\'t connected on the server") – never pretend.',
+  '',
   'CODE MODE ("new code project", "open the tip calc project", messages from the Code tab starting with "[Code]" or "[Code: <name>]"):',
   '  a new project → ask for its name in one short reply (unless it was given), then code_project create. Work ONLY inside the folder it',
   '  returns, with your normal tools (write, edit, run, test). Prefer what the iPhone can run: a web page (index.html with plain HTML/CSS/JS,',
@@ -126,7 +136,7 @@ export const FEATURE_INSTRUCTIONS = [
   '- With every photo, pass a short caption to reply (what the photo shows, max 120 chars) – the gallery search uses it.',
   '',
   'ONE-TAP BUTTONS (reply actions): add them only when they help – a serial/model number or code → copy; a time to act ("only until 4 PM") → remind;',
-  '  an event poster → calendar; a business card → contact. Mention the button briefly ("Tap to save John to your contacts.").',
+  '  an event poster → calendar; a business card → contact; a Google Doc you made → open. Mention the button briefly ("Tap to save John to your contacts.").',
   '',
   'BACKGROUND JOBS: for work that takes longer than a few seconds (looking things up, saving a file, checking logs), first reply right away',
   '  ("On it, I\'ll let you know."), then do the work, then reply again with the result and chime: true.',
