@@ -142,7 +142,7 @@ describe('MCP side', () => {
     expect(caps.experimental?.['claude/channel/permission']).toEqual({})
     const tools = (await rpc('tools/list')).tools as { name: string }[]
     expect(tools.map(t => t.name).sort()).toEqual([
-      'code_compact', 'code_post', 'code_project', 'code_thread_read', 'edit_message', 'forget', 'home_control', 'home_find', 'list_add', 'list_check', 'list_items', 'list_remove',
+      'code_compact', 'code_post', 'code_project', 'code_thread_read', 'conversation_summary', 'edit_message', 'forget', 'home_control', 'home_find', 'list_add', 'list_check', 'list_items', 'list_remove',
       'note_read', 'note_save', 'notes_list', 'phone_action', 'photo_edit', 'remember', 'reply', 'request_photo',
     ])
   })
@@ -505,6 +505,83 @@ describe('Photo editing', () => {
     expect(missing.isError).toBe(true)
     expect(text(missing)).toContain('Could not read the photo')
     expect(text(missing)).not.toContain('no-such-magick')
+  })
+})
+
+describe('Conversations', () => {
+  const call = (name: string, args: Record<string, unknown>) => rpc('tools/call', { name, arguments: args })
+  const A = 'c-20261215-0a1b2c3d'
+  const B = 'c-20261215-0b0b0b0b'
+  const content = async (messageId: string): Promise<string> =>
+    String((await notification('notifications/claude/channel', p => (p.meta as Record<string, string>).message_id === messageId)).content)
+  const ask = (ws: WebSocket, id: string, conversation: string, text: string, turn: string): void =>
+    ws.send(JSON.stringify({ type: 'message', id, text, conversation, turn_id: turn }))
+
+  test('a message is saved in its conversation; the first one asks for a title', async () => {
+    const { ws, inbox } = await openSocket()
+    ask(ws, 'ios-cv1', A, 'How long do I bake sourdough?', 'p-cv0001')
+    expect(await content('ios-cv1')).toContain('[New conversation')
+    ws.send(JSON.stringify({ type: 'conversation_list' }))
+    const list = await waitFor(() => inbox.find(m => m.type === 'conversations'), 'conversations')
+    const metas = list.conversations as { id: string; turns: number }[]
+    expect(metas.find(m => m.id === A)?.turns).toBe(1)
+    ws.close()
+  })
+
+  test('the reply lands in the conversation of the message it answers, with its title', async () => {
+    const { ws, inbox } = await openSocket()
+    await call('reply', { reply_to: 'ios-cv1', text: 'About 45 minutes at 230 degrees.', title: 'Sourdough Bake Time', head: 'bella' })
+    const reply = await waitFor(() => inbox.find(m => m.type === 'reply' && m.reply_to === 'ios-cv1'), 'reply')
+    expect(reply.conversation).toBe(A)
+    const update = await waitFor(() => inbox.find(m => m.type === 'conversation_update'), 'conversation_update')
+    expect((update.meta as { title: string }).title).toBe('Sourdough Bake Time')
+    ws.send(JSON.stringify({ type: 'conversation_thread', id: A }))
+    const thread = await waitFor(() => inbox.find(m => m.type === 'conversation_thread'), 'conversation_thread')
+    expect((thread.entries as { author: string; head?: string }[]).map(e => e.author)).toEqual(['you', 'claude'])
+    ws.close()
+  })
+
+  test('the same conversation carries no block; switching back hydrates it', async () => {
+    const { ws } = await openSocket()
+    ask(ws, 'ios-cv2', A, 'And at what temperature?', 'p-cv0002')
+    expect(await content('ios-cv2')).toBe('And at what temperature?')
+    ask(ws, 'ios-cv3', B, 'Check my truck fuse box', 'p-cv0003')
+    expect(await content('ios-cv3')).toContain('[New conversation')
+    ask(ws, 'ios-cv4', A, 'Double the flour on that', 'p-cv0004')
+    const hydrated = await content('ios-cv4')
+    expect(hydrated).toContain('Conversation "Sourdough Bake Time" so far')
+    expect(hydrated).toContain('About 45 minutes')
+    expect(hydrated).not.toContain('truck')
+    ws.close()
+  })
+
+  test('bad conversation ids are refused; phone turns are imported once; delete removes it', async () => {
+    const { ws, inbox } = await openSocket()
+    ws.send(JSON.stringify({ type: 'conversation_thread', id: '../x' }))
+    const error = await waitFor(() => inbox.find(m => m.type === 'error'), 'error')
+    expect(error.message).toBe('Unknown conversation')
+    const turns = [{ id: 'p-cv0100', at: '2026-12-15T09:00:00.000Z', author: 'you', text: 'What time is it?' },
+      { id: 'p-cv0101', at: '2026-12-15T09:00:01.000Z', author: 'claude', text: 'It is 9 o\'clock.', head: 'sage' }]
+    const conv = 'c-20261215-0c0c0c0c'
+    ws.send(JSON.stringify({ type: 'conversation_append', id: conv, turns }))
+    ws.send(JSON.stringify({ type: 'conversation_append', id: conv, turns }))
+    ws.send(JSON.stringify({ type: 'conversation_thread', id: conv }))
+    const thread = await waitFor(() => inbox.find(m => m.type === 'conversation_thread' && m.id === conv), 'thread')
+    expect(thread.entries as unknown[]).toHaveLength(2)
+    expect((await authed(`/conversation-photo/${conv}/p-cv0100`)).status).toBe(HTTP_NOT_FOUND)
+    expect((await authed(`/conversation-photo/../etc/passwd`)).status).toBe(HTTP_NOT_FOUND)
+    ws.send(JSON.stringify({ type: 'conversation_delete', id: conv }))
+    ws.send(JSON.stringify({ type: 'conversation_list' }))
+    const list = await waitFor(() => inbox.find(m => m.type === 'conversations'), 'conversations')
+    expect((list.conversations as { id: string }[]).map(m => m.id)).not.toContain(conv)
+    ws.close()
+  })
+
+  test('conversation_summary is stored; an unknown conversation is refused', async () => {
+    const ok = await call('conversation_summary', { conversation_id: A, summary: 'Baking a sourdough loaf.' })
+    expect(ok.isError).toBeFalsy()
+    const bad = await call('conversation_summary', { conversation_id: '../x', summary: 'x' })
+    expect(bad.isError).toBe(true)
   })
 })
 

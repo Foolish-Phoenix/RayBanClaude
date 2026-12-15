@@ -277,3 +277,5 @@ export const HYDRATE_TURNS = 20              // earlier turns a session gets whe
 export const HYDRATE_TURN_CHARS = 500
 export const SUMMARY_AFTER_TURNS = 60        // longer threads also carry a summary
 export const MAX_CONVERSATION_SUMMARY_CHARS = 1_500
+export const MAX_PHONE_PHOTO_CHARS = 120     // a Gallery file name sent with a conversation turn
+export const MAX_IMPORT_TURNS = 500          // turns the phone may send in one conversation_append

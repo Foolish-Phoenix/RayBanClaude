@@ -72,6 +72,8 @@ $allowed = @(
     'mcp__claude_ai_Google_Drive__create_file',
     # Photo edits: only Balaur's own photos, ImageMagick / Real-ESRGAN run by the tool itself
     'mcp__raybanclaude__photo_edit',
+    # Saved conversations: storing a summary Balaur wrote of a long conversation
+    'mcp__raybanclaude__conversation_summary',
     'Read(~/.claude/channels/raybanclaude/inbox/**)', 'Read(~/.claude/channels/raybanclaude/handbook.md)'
 )
 claude @resume @speed --dangerously-load-development-channels server:raybanclaude --allowedTools @allowed

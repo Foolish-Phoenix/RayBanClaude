@@ -58,6 +58,10 @@ import { cleanActions, cleanCaption, cleanGuide, cleanReplyFlags, REPLY_EXTRA_PR
 import type { Guide, ReplyAction, ReplyFlags } from './lib/reply-extras.ts'
 import { photoFileName, photosRoot } from './lib/photos.ts'
 import { parseSteps, PHOTO_EDIT_TOOL, type Step } from './lib/photo-edit.ts'
+import {
+  appendTurns, CONVERSATION_SUMMARY_TOOL, deleteConversation, hydrationBlock, isConversationId, isTurnId, listMetas, newTurnId,
+  readMeta, readTurns, setSummary, setTitle, type ConversationMeta, type Turn,
+} from './lib/conversations.ts'
 import { findMagick, latestPhoto, pruneEdits, resolvePhoto, runEdit, spawnRunner, type EditResult } from './lib/photo-edit-run.ts'
 import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/instructions.ts'
 import type { HeadId, HeadVoice } from './lib/heads.ts'
@@ -295,7 +299,7 @@ type WireOut =
   | CodeWireOut
   | { readonly type: 'photo_saved'; readonly id: string; readonly ok: boolean; readonly message: string }
   | { readonly type: 'ack'; readonly id: string }
-  | ({ readonly type: 'reply'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string; readonly audio_b64?: string; readonly audio_more?: true; readonly reply_to?: string; readonly files?: readonly Attachment[]; readonly caption?: string; readonly actions?: readonly ReplyAction[]; readonly guide?: Guide } & ReplyFlags)
+  | ({ readonly type: 'reply'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string; readonly audio_b64?: string; readonly audio_more?: true; readonly reply_to?: string; readonly files?: readonly Attachment[]; readonly caption?: string; readonly actions?: readonly ReplyAction[]; readonly guide?: Guide; readonly conversation?: string } & ReplyFlags)
   | { readonly type: 'audio'; readonly id: string; readonly text: string; readonly audio_b64?: string }
   | { readonly type: 'edit'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string }
   | { readonly type: 'capture_request'; readonly id: string; readonly reason?: string }
@@ -305,6 +309,9 @@ type WireOut =
   | { readonly type: 'memory'; readonly op: 'add' | 'remove'; readonly items: readonly string[] }
   | { readonly type: 'error'; readonly message: string }
   | { readonly type: 'fillers'; readonly clips: Partial<Record<HeadId, readonly string[]>> }
+  | { readonly type: 'conversations'; readonly conversations: readonly ConversationMeta[] }
+  | { readonly type: 'conversation_thread'; readonly id: string; readonly entries: readonly Turn[] }
+  | { readonly type: 'conversation_update'; readonly meta: ConversationMeta }
 
 interface WsData { readonly ip: string }
 type Socket = ServerWebSocket<WsData>
@@ -331,6 +338,10 @@ interface Inbound {
   readonly reference?: { readonly path: string; readonly bytes: number }
   /** Sharp crop of small text in the photo (made on the iPhone) */
   readonly crop?: { readonly path: string; readonly bytes: number }
+  /** Saved conversation this message belongs to, the user turn's id in it, and the photo's name in the phone's Gallery */
+  readonly conversation?: string
+  readonly turnId?: string
+  readonly phonePhoto?: string
 }
 
 const clients = new Set<Socket>()
@@ -350,6 +361,50 @@ const pendingActions = new Map<string, (result: string) => void>()
 const session: { seq: number; lastMode: Record<Target, string>; lastTarget: Target; recent: string[] } = {
   seq: 0, lastMode: { main: '', quick: '' }, lastTarget: 'main', recent: [],
 }
+// ── Saved conversations (lib/conversations.ts) ───────────────────────────────
+const CONVERSATIONS_ROOT = join(STATE_DIR, C.CONVERSATIONS_DIR_NAME)
+/** Code-tab messages ("[Code: …]", "[Code] …") keep their own threads */
+const CODE_MESSAGE_PREFIX = '[Code'
+/** A turn that is only a photo */
+const PHOTO_ONLY_TEXT = '(photo)'
+/** Which conversation each message belongs to, so its reply lands there even after the user switched */
+const conversationOf = new Map<string, string>()
+/** The conversation each Claude session is in and the last turn it has seen – it gets only what it missed */
+const seen: Record<Target, { readonly conversation: string; readonly turn: string } | null> = { main: null, quick: null }
+
+function rememberConversation(messageId: string, conversation: string): void {
+  conversationOf.set(messageId, conversation)
+  if (conversationOf.size > C.MAX_ROUTED_MESSAGES) conversationOf.delete(conversationOf.keys().next().value as string)
+}
+
+/** Add turns and tell the app; a failure is logged, never breaks the answer */
+function saveTurns(conversation: string, turns: readonly Turn[]): void {
+  try {
+    const meta = appendTurns(CONVERSATIONS_ROOT, conversation, turns, new Date())
+    if (meta) broadcast({ type: 'conversation_update', meta })
+  } catch (e) {
+    log(`Conversation not saved: ${errorText(e)}`)
+  }
+}
+
+/** The block that brings a session up to date with the message's conversation (before the message's own turn) */
+function conversationBlock(msg: Inbound, target: Target): string {
+  if (!msg.conversation || !msg.turnId) return ''
+  try {
+    const turns = readTurns(CONVERSATIONS_ROOT, msg.conversation)
+    const own = turns.findIndex(t => t.id === msg.turnId)
+    const earlier = own >= 0 ? turns.slice(0, own) : turns
+    const last = seen[target]
+    const block = hydrationBlock(readMeta(CONVERSATIONS_ROOT, msg.conversation), earlier,
+      last?.conversation === msg.conversation ? last.turn : undefined)
+    seen[target] = { conversation: msg.conversation, turn: msg.turnId }
+    return block
+  } catch (e) {
+    log(`Conversation not read: ${errorText(e)}`)
+    return ''
+  }
+}
+
 /** Quiet-hour state for update.sh's fresh conversation (lib/idle.ts) */
 const idle: IdleState = { last: Date.now(), recordingSince: null }
 const IDLE_FILE = join(STATE_DIR, C.IDLE_FILE_NAME)
@@ -614,6 +669,7 @@ const TOOLS = [
         reply_to: { type: 'string', description: 'message_id this answers' },
         head: { type: 'string', enum: [...HEAD_IDS], description: 'Which of Balaur\'s heads answers (its voice speaks the reply). A head the user requested always wins.' },
         files: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of files to attach (images, PDF, text, audio; max 5)' },
+        title: { type: 'string', description: 'Only when the message said "[New conversation …]": a 3–5 word title for it (max 40 chars)' },
         ...REPLY_EXTRA_PROPERTIES,
       },
       required: ['text'],
@@ -649,6 +705,7 @@ const TOOLS = [
   CODE_PROJECT_TOOL,
   ...CODE_CONVERSATION_TOOLS,
   PHOTO_EDIT_TOOL,
+  CONVERSATION_SUMMARY_TOOL,
 ] as const
 
 type ToolResult = CallToolResult
@@ -749,12 +806,36 @@ async function photoEdit(args: ToolArgs): Promise<ToolResult> {
     + '("On it – I\'ll let you know."). The photo goes to the phone with a chime by itself: do not wait, do not attach it, do not reply again.')
 }
 
+/** Claude's reply as a turn of its conversation (titled when Claude named it); the sending session is now up to date */
+function saveReplyTurn(conversation: string, reply: {
+  readonly id: string; readonly text: string; readonly head: HeadId; readonly files: unknown; readonly actions: readonly ReplyAction[]; readonly title: unknown
+}): void {
+  const turn = newTurnId('s')
+  try {
+    const saved = appendTurns(CONVERSATIONS_ROOT, conversation, [{
+      id: turn, at: new Date().toISOString(), author: 'claude', text: reply.text, head: reply.head,
+      ...(Array.isArray(reply.files) ? { files: reply.files.filter((f): f is string => typeof f === 'string') } : {}),
+      ...(reply.actions.length ? { actions: reply.actions } : {}),
+    }], new Date())
+    const meta = (reply.title === undefined ? null : setTitle(CONVERSATIONS_ROOT, conversation, reply.title)) ?? saved
+    if (meta) broadcast({ type: 'conversation_update', meta })
+  } catch (e) {
+    log(`Conversation not saved: ${errorText(e)}`)
+  }
+  if (seen[toolCaller]?.conversation === conversation) seen[toolCaller] = { conversation, turn }
+}
+
 const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolResult>>> = {
   ...TEXT_TOOL_HANDLERS,
   code_project: async args => textResult(CODE_HANDLER(args)),
   ...Object.fromEntries(Object.entries(CODE_TALK.handlers).map(([name, handler]) => [name, async (args: ToolArgs) => textResult(await handler(args))])),
   escalate: async args => escalate(args),
   photo_edit: photoEdit,
+  conversation_summary: async args => {
+    const meta = isConversationId(args.conversation_id) ? setSummary(CONVERSATIONS_ROOT, args.conversation_id, args.summary) : null
+    if (!meta) throw new Error('Unknown conversation or empty summary')
+    return textResult('Summary saved.')
+  },
   async reply(args) {
     const text = cleanText(args.text, C.MAX_REPLY_CHARS)
     if (!text) throw new Error('text must not be empty')
@@ -777,14 +858,17 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
     const audioB64 = audioUrl ? outboxBase64(audioUrl) : undefined
     const more = split && audioUrl ? true : undefined
     const actions = cleanActions(args.actions)
+    const conversation = replyTo ? conversationOf.get(replyTo) : undefined
     const sent = broadcast({
       type: 'reply', id, text, head, audio_url: audioUrl, audio_b64: audioB64, audio_more: more, reply_to: replyTo,
       files: files.length ? files : undefined,
       caption: cleanCaption(args.caption),
       actions: actions.length ? actions : undefined,
       guide: cleanGuide(args.guide),
+      conversation,
       ...cleanReplyFlags(args),
     })
+    if (conversation) saveReplyTurn(conversation, { id, text, head, files: files.length ? args.files : undefined, actions, title: args.title })
     if (more) void sendRestAudio(id, rest, head)
     logActivity({ direction: 'out', source: 'claude', text })
     session.recent = pushRecent(session.recent, `Balaur: ${text}`)
@@ -964,16 +1048,31 @@ function deliver(msg: Inbound, codeReplyTo?: unknown): void {
   if (isAfterQuietHour(idle, Date.now())) {
     memory.delivered = { main: '', quick: '' }
     session.lastMode = { main: '', quick: '' }
+    seen.main = null
+    seen.quick = null
   }
   markActivity()
   const target = chooseTarget({ ...msg, hasImage: !!(msg.image || msg.reference || msg.crop) }, quickAlive())
-  dispatch(msg, target)
+  dispatch(withConversationTurn(msg), target)
   if (msg.text) session.recent = pushRecent(session.recent, `User: ${msg.text}`)
   broadcast({ type: 'ack', id: msg.id })
   logActivity({ direction: 'in', source: msg.source, text: msg.text || fallbackContent(msg), hasImage: !!msg.image })
   if (msg.text) saveHistory('du', msg.text, msg.image ? ' 📷' : '')
   const imageInfo = msg.image ? ` [+image ${(msg.image.bytes / C.BYTES_PER_KB).toFixed(0)} KB]` : ''
   log(`← ${msg.source}${target === 'quick' ? ' (quick)' : ''}: ${preview(msg.text)}${imageInfo}`)
+}
+
+/** A message of a saved conversation: its user turn is stored (Code messages keep their own threads) */
+function withConversationTurn(msg: Inbound): Inbound {
+  if (!msg.conversation || msg.text.startsWith(CODE_MESSAGE_PREFIX)) return { ...msg, conversation: undefined }
+  const tagged = { ...msg, turnId: msg.turnId ?? newTurnId('s') }
+  rememberConversation(msg.id, msg.conversation)
+  saveTurns(msg.conversation, [{
+    id: tagged.turnId, at: new Date().toISOString(), author: 'you', text: msg.text || PHOTO_ONLY_TEXT,
+    ...(msg.image ? { photo: msg.image.path } : {}),
+    ...(msg.phonePhoto ? { phonePhoto: msg.phonePhoto } : {}),
+  }])
+  return tagged
 }
 
 /** Hand a message to one session, with what that session does not know yet (memory, mode, recent lines) */
@@ -984,8 +1083,9 @@ function dispatch(msg: Inbound, target: Target, note = ''): void {
   const modeBlock = modeChanged && msg.modePrompt ? `[Mode “${msg.mode}”: ${msg.modePrompt}]\n\n` : ''
   const headBlock = msg.head ? `${requestedHeadLine(msg.head, heads)}\n` : ''
   if (msg.head) rememberHead(requestedHeads, msg.id, msg.head)
-  // The other session answered lately – pass its last lines along so the thread is not lost
-  const recent = target === session.lastTarget ? '' : recentBlock(session.recent)
+  // A saved conversation brings its own turns; otherwise the other session's last lines travel along
+  const conversation = conversationBlock(msg, target)
+  const recent = msg.conversation ? conversation : target === session.lastTarget ? '' : recentBlock(session.recent)
   session.lastTarget = target
   const content = `${note}${headBlock}${pendingMemoryBlock(target)}${recent}${modeBlock}${msg.text || fallbackContent(msg)}`
 
@@ -1034,6 +1134,9 @@ function buildInbound(get: (key: string) => unknown, image: Inbound['image']): I
     inReplyTo: resolveCapture(get('in_reply_to')),
     head: cleanHead(get('head')),
     image,
+    ...(isConversationId(get('conversation')) ? { conversation: get('conversation') as string } : {}),
+    ...(isTurnId(get('turn_id')) ? { turnId: get('turn_id') as string } : {}),
+    ...(typeof get('phone_photo') === 'string' ? { phonePhoto: cleanText(get('phone_photo'), C.MAX_PHONE_PHOTO_CHARS) } : {}),
   }
 }
 
@@ -1293,6 +1396,27 @@ function phoneCopyAllowed(project: string): boolean {
 
 const CODE_ROUTE: Route = { access: 'token', handle: handleCodeFile }
 
+const CONVERSATION_PHOTO_PREFIX = '/conversation-photo/'
+const NO_PHOTO = 'Photo no longer on the PC'
+const PHOTO_FILE_EXT: ReadonlySet<string> = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic'])
+
+/** GET /conversation-photo/<conversation>/<turn>: the photo of one turn, only from Balaur's own photo folders */
+function handleConversationPhoto({ url }: Ctx): Response {
+  const [id, turnId, extra] = url.pathname.slice(CONVERSATION_PHOTO_PREFIX.length).split(URL_PATH_SEPARATOR)
+  if (!isConversationId(id) || !isTurnId(turnId) || extra !== undefined) return fail(C.HTTP_NOT_FOUND, NO_PHOTO)
+  const turn = readTurns(CONVERSATIONS_ROOT, id).find(t => t.id === turnId)
+  const candidate = turn?.photo ?? turn?.files?.find(f => PHOTO_FILE_EXT.has(extname(f).toLowerCase()))
+  try {
+    const path = candidate ? resolvePhoto(candidate, [INBOX_DIR, EDITS_DIR]) : null
+    if (!path) return fail(C.HTTP_NOT_FOUND, NO_PHOTO)
+    return new Response(readFileSync(path), { headers: secHeaders({ 'Content-Type': MIME[extname(path).toLowerCase()] ?? DEFAULT_MIME }) })
+  } catch {
+    return fail(C.HTTP_NOT_FOUND, NO_PHOTO)
+  }
+}
+
+const CONVERSATION_PHOTO_ROUTE: Route = { access: 'token', handle: handleConversationPhoto }
+
 const ROUTES: Readonly<Record<string, Route>> = {
   // Public ping – deliberately reveals nothing except "running"
   'GET /health': { access: 'public', handle: () => json({ status: 'ok', mode: 'channel', auth: 'required' }) },
@@ -1347,7 +1471,10 @@ async function handle(req: Request, server: BunServer<WsData>): Promise<Response
   }
 
   const isGet = req.method === 'GET'
-  const prefixed = isGet && url.pathname.startsWith(FILES_PREFIX) ? FILE_ROUTE : isGet && url.pathname.startsWith(CODE_PREFIX) ? CODE_ROUTE : undefined
+  const prefixes: readonly (readonly [string, Route])[] = [
+    [FILES_PREFIX, FILE_ROUTE], [CODE_PREFIX, CODE_ROUTE], [CONVERSATION_PHOTO_PREFIX, CONVERSATION_PHOTO_ROUTE],
+  ]
+  const prefixed = isGet ? prefixes.find(([prefix]) => url.pathname.startsWith(prefix))?.[1] : undefined
   const route = prefixed ?? ROUTES[`${req.method} ${url.pathname}`]
   if (!route) return fail(C.HTTP_NOT_FOUND, 'Not found')
   return ACCESS_CHECKS[route.access](ctx) ?? route.handle(ctx)
@@ -1405,6 +1532,11 @@ function codeReply(load: () => CodeWireOut, failure: string): CodeWireOut {
   }
 }
 
+function conversationIdField(raw: unknown): string {
+  if (!isConversationId(raw)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Unknown conversation')
+  return raw
+}
+
 const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
   message: wsChatMessage,
   permission: (_ws, m) => resolvePermission(m.request_id, m.behavior),
@@ -1422,6 +1554,19 @@ const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
   } satisfies WireOut)),
   code_thread: (ws, m) => ws.send(JSON.stringify(codeReply(() => CODE_TALK.thread(m.project), 'Project not found') satisfies WireOut)),
   code_archive: (ws, m) => ws.send(JSON.stringify(codeReply(() => CODE_TALK.archive(m.project, m.archive), 'Archive not found') satisfies WireOut)),
+  conversation_list: ws => ws.send(JSON.stringify({ type: 'conversations', conversations: listMetas(CONVERSATIONS_ROOT) } satisfies WireOut)),
+  conversation_thread: (ws, m) => {
+    const id = conversationIdField(m.id)
+    ws.send(JSON.stringify({ type: 'conversation_thread', id, entries: readTurns(CONVERSATIONS_ROOT, id) } satisfies WireOut))
+  },
+  conversation_delete: (_ws, m) => {
+    deleteConversation(CONVERSATIONS_ROOT, conversationIdField(m.id))
+  },
+  // Turns the phone made itself (local answers, phone actions, direct mode) – appended once by id
+  conversation_append: (_ws, m) => {
+    const id = conversationIdField(m.id)
+    saveTurns(id, Array.isArray(m.turns) ? m.turns.slice(0, C.MAX_IMPORT_TURNS) : [])
+  },
   ping: (_ws, m) => {
     setRecording(m.recording)
     CODE_TALK.setSpoken(m.code_speak)
@@ -1494,7 +1639,7 @@ function quickAnswered(args: ToolArgs): void {
 }
 const QUICK_TOOL_NAMES: readonly string[] = [
   'reply', 'edit_message', 'phone_action', 'remember', 'forget',
-  'note_save', 'notes_list', 'note_read', 'list_items', 'list_add', 'list_check', 'list_remove', 'escalate',
+  'note_save', 'notes_list', 'note_read', 'list_items', 'list_add', 'list_check', 'list_remove', 'escalate', 'conversation_summary',
 ]
 const ESCALATE_TOOL = {
   name: 'escalate',

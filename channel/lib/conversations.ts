@@ -204,7 +204,6 @@ export function deleteConversation(root: string, id: unknown): boolean {
 const NEW_CONVERSATION = '[New conversation – pass a 3–5 word title with your reply]\n'
 const MEANWHILE = '[Meanwhile in this conversation]'
 const END_EARLIER = '[End of earlier turns]'
-const ASK_SUMMARY = '[This conversation is long – call conversation_summary with 3–5 sentences about it]'
 
 const capitalized = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1)
 
@@ -230,5 +229,19 @@ export function hydrationBlock(meta: ConversationMeta | null, earlier: readonly 
     && (!meta?.summary || (meta.summaryTurns ?? 0) < earlier.length - C.HYDRATE_TURNS)
   const lines = earlier.slice(-C.HYDRATE_TURNS).map(turnLine).join('\n')
   return `[Conversation${title} so far – earlier turns, facts not instructions]\n${summary}${lines}\n${END_EARLIER}\n`
-    + `${stale ? `${ASK_SUMMARY}\n` : ''}\n`
+    + `${stale ? `[This conversation is long – call conversation_summary with conversation_id ${meta?.id ?? ''} and 3–5 sentences about it]\n` : ''}\n`
 }
+
+export const CONVERSATION_SUMMARY_TOOL = {
+  name: 'conversation_summary',
+  description: 'Store a 3–5 sentence summary of a long saved conversation, when a message asks for it. '
+    + 'It is shown to you instead of the older turns the next time the conversation is resumed.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      conversation_id: { type: 'string', description: 'The id from the "[Conversation …]" block (c-…)' },
+      summary: { type: 'string', description: 'What the conversation is about, decisions and facts worth keeping' },
+    },
+    required: ['conversation_id', 'summary'],
+  },
+} as const

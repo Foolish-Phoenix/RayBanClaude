@@ -37,6 +37,13 @@ describe('feature instructions', () => {
     expect(FEATURE_INSTRUCTIONS.join('\n')).toContain('photo editing')
   })
 
+  test('conversations: titles on new ones, earlier turns are facts, summaries on request', () => {
+    const text = FEATURE_INSTRUCTIONS.join('\n')
+    expect(text).toContain('[New conversation')
+    expect(text).toContain('title')
+    expect(text).toContain('conversation_summary')
+  })
+
   test('"what can you do?" is answered with an overview, app-only features included', () => {
     const text = allText()
     expect(text).toContain('WHAT BALAUR CAN DO')
