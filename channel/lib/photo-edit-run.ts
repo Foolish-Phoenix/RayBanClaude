@@ -14,8 +14,15 @@ export interface RunResult { readonly ok: boolean; readonly stdout: string; read
 /** Runs one program with its arguments; never throws (a missing program is ok: false) */
 export type Runner = (cmd: readonly string[], timeoutMs: number) => Promise<RunResult>
 
-export interface EditDeps {
+/** ImageMagick 7 has one `magick` program; ImageMagick 6 (Ubuntu's apt package) has `convert` and `identify` */
+export interface MagickCommands {
+  /** Program for edits: input, operators, output */
   readonly magick: string
+  /** Program (and first argument) that reads the size */
+  readonly identify: readonly string[]
+}
+
+export interface EditDeps extends MagickCommands {
   readonly realesrgan: string
   readonly editsDir: string
   readonly hasRealesrgan: () => boolean
@@ -51,6 +58,18 @@ export const spawnRunner: Runner = async (cmd, timeoutMs) => {
   }
 }
 
+const IM7 = 'magick'
+const IM6_CONVERT = 'convert'
+const IM6_IDENTIFY = 'identify'
+
+/** MAGICK_BIN (ImageMagick 7) if set, else `magick` if installed, else ImageMagick 6's `convert`/`identify` */
+export function findMagick(magickBin: string | undefined, which: (cmd: string) => string | null): MagickCommands {
+  const bin = magickBin?.trim()
+  if (bin) return { magick: bin, identify: [bin, IM6_IDENTIFY] }
+  const im6 = !which(IM7) && which(IM6_CONVERT) && which(IM6_IDENTIFY)
+  return im6 ? { magick: IM6_CONVERT, identify: [IM6_IDENTIFY] } : { magick: IM7, identify: [IM7, IM6_IDENTIFY] }
+}
+
 async function must(deps: EditDeps, cmd: readonly string[], timeoutMs: number, failure: string): Promise<string> {
   const result = await deps.run(cmd, timeoutMs)
   if (!result.ok) throw new Error(failure)
@@ -59,7 +78,7 @@ async function must(deps: EditDeps, cmd: readonly string[], timeoutMs: number, f
 
 /** Edits the photo; the result is a JPEG in the edits folder */
 export async function runEdit(input: string, steps: readonly Step[], deps: EditDeps): Promise<EditResult> {
-  const info = await must(deps, [deps.magick, 'identify', '-format', '%w %h %[orientation]', `${input}[0]`], C.MAGICK_TIMEOUT_MS, READ_FAILED)
+  const info = await must(deps, [...deps.identify, '-format', '%w %h %[orientation]', `${input}[0]`], C.MAGICK_TIMEOUT_MS, READ_FAILED)
   const size = IDENTIFY_SIZE.exec(info.trim())
   if (!size) throw new Error(READ_FAILED)
   const plan = planEdit(steps, orientedSize(Number(size[1]), Number(size[2]), size[3] ?? ''))

@@ -58,7 +58,7 @@ import { cleanActions, cleanCaption, cleanGuide, cleanReplyFlags, REPLY_EXTRA_PR
 import type { Guide, ReplyAction, ReplyFlags } from './lib/reply-extras.ts'
 import { photoFileName, photosRoot } from './lib/photos.ts'
 import { parseSteps, PHOTO_EDIT_TOOL, type Step } from './lib/photo-edit.ts'
-import { latestPhoto, pruneEdits, resolvePhoto, runEdit, spawnRunner, type EditResult } from './lib/photo-edit-run.ts'
+import { findMagick, latestPhoto, pruneEdits, resolvePhoto, runEdit, spawnRunner, type EditResult } from './lib/photo-edit-run.ts'
 import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/instructions.ts'
 import type { HeadId, HeadVoice } from './lib/heads.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
@@ -703,7 +703,7 @@ const CODE_TALK = codeConversation({
 const EDITS_DIR = join(STATE_DIR, C.EDITS_DIR_NAME)
 const REALESRGAN_BIN = process.env.REALESRGAN_BIN?.trim() || join(homedir(), 'realesrgan', 'realesrgan-ncnn-vulkan')
 const EDIT_DEPS = {
-  magick: process.env.MAGICK_BIN?.trim() || 'magick',
+  ...findMagick(process.env.MAGICK_BIN, cmd => Bun.which(cmd)),
   realesrgan: REALESRGAN_BIN,
   editsDir: EDITS_DIR,
   hasRealesrgan: () => existsSync(REALESRGAN_BIN),

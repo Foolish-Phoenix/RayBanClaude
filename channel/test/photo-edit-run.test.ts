@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, wr
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { parseSteps } from '../lib/photo-edit.ts'
-import { latestPhoto, pruneEdits, resolvePhoto, runEdit, type EditDeps } from '../lib/photo-edit-run.ts'
+import { latestPhoto, pruneEdits, resolvePhoto, runEdit, findMagick, type EditDeps } from '../lib/photo-edit-run.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'photo-edit-'))
 const inbox = join(root, 'inbox')
@@ -24,6 +24,7 @@ function fakeDeps(options: { realesrgan?: boolean; failing?: string } = {}): Edi
   return {
     calls,
     magick: 'magick',
+    identify: ['magick', 'identify'],
     realesrgan: '/opt/re/realesrgan-ncnn-vulkan',
     editsDir: edits,
     hasRealesrgan: () => options.realesrgan ?? true,
@@ -109,5 +110,25 @@ describe('which photo', () => {
     pruneEdits(edits, now)
     expect(latestPhoto(edits)).toBe(fresh)
     expect(existsSync(stale)).toBe(false)
+  })
+})
+
+describe('findMagick', () => {
+  const on = (...found: string[]) => (cmd: string) => (found.includes(cmd) ? `/usr/bin/${cmd}` : null)
+
+  test('ImageMagick 7: magick for edits, magick identify for the size', () => {
+    expect(findMagick(undefined, on('magick', 'convert', 'identify'))).toEqual({ magick: 'magick', identify: ['magick', 'identify'] })
+  })
+
+  test('ImageMagick 6 (Ubuntu apt): convert and identify', () => {
+    expect(findMagick(undefined, on('convert', 'identify'))).toEqual({ magick: 'convert', identify: ['identify'] })
+  })
+
+  test('MAGICK_BIN wins and is used as ImageMagick 7', () => {
+    expect(findMagick(' /opt/im/magick ', on())).toEqual({ magick: '/opt/im/magick', identify: ['/opt/im/magick', 'identify'] })
+  })
+
+  test('nothing installed: magick, so the run fails with "Could not read the photo"', () => {
+    expect(findMagick(undefined, on())).toEqual({ magick: 'magick', identify: ['magick', 'identify'] })
   })
 })

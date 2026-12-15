@@ -28,6 +28,15 @@ describe('feature instructions', () => {
     expect(FEATURE_INSTRUCTIONS.join('\n')).toContain('Google Docs')
   })
 
+  test('photo editing: quick edits attach the file, enhance replies at once and never waits', () => {
+    const book = handbookMarkdown()
+    expect(book).toContain('PHOTO EDITING')
+    expect(book).toContain('photo_edit')
+    expect(book).toContain('crop before enhance')
+    expect(book).toContain('do not reply again')
+    expect(FEATURE_INSTRUCTIONS.join('\n')).toContain('photo editing')
+  })
+
   test('"what can you do?" is answered with an overview, app-only features included', () => {
     const text = allText()
     expect(text).toContain('WHAT BALAUR CAN DO')

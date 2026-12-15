@@ -25,12 +25,16 @@ lands in the Gallery as "Made by Balaur".
    so the app saves it to the Gallery ("Made by Balaur", existing behaviour).
    - `photo`: must be inside the inbox (glasses/phone photos) or the edits folder (to edit an edit); default = latest photo.
    - Steps, in order, all values range-checked:
-     `enhance {scale: 2|4}` (Real-ESRGAN), `crop {x, y, w, h}` (fractions 0–1 of the image), `rotate {degrees −180…180}`,
+     `enhance` (Real-ESRGAN ×4), `crop {x, y, w, h}` (fractions 0–1 of the image), `rotate {90|180|270}`,
      `brightness {−50…50}`, `contrast {−50…50}`, `sharpen {0…5}`, `grayscale`, `blur_area {x, y, w, h}`,
      `box {x, y, w, h, color}`, `label {text ≤ 60 chars, position: top|bottom}`, `resize {max_px 256…4096}`.
      Colours from a small named list (red, yellow, green, blue, white, black). At most 10 steps.
-   - "In tandem": `enhance` runs first whatever its position (Real-ESRGAN on the original pixels), then the ImageMagick
-     steps in one `magick` call; output capped to stay under the attachment size limit.
+   - "In tandem" (decided 15 Dec with the user): crops run first, then Real-ESRGAN on the cropped pixels (no shrinking
+     before enhancing), then the other ImageMagick steps. Without `enhance` every step runs in one `magick` call (< 1 s)
+     and the tool returns the path at once.
+   - **Enhance runs in the background:** the tool returns right away; Claude replies "On it – I'll let you know"; when
+     the job ends the channel sends the photo itself as a reply with a chime (caption "Edited photo"), or "Sorry – editing
+     the photo did not work.".
    - Output: `STATE_DIR/edits/<timestamp>-<random>.jpg`; old edits removed after the history period (30 days).
    - Real-ESRGAN binary from `REALESRGAN_BIN` in `.env` (default `~/realesrgan/realesrgan-ncnn-vulkan`, model
      `realesrgan-x4plus`). Missing or failing → `enhance` falls back to ImageMagick (resize + unsharp) and the tool result
@@ -43,8 +47,12 @@ lands in the Gallery as "Made by Balaur".
    `vulkaninfo --summary` shows the Intel GPU, download the realesrgan-ncnn-vulkan Ubuntu zip from the Real-ESRGAN
    GitHub releases into `~/realesrgan`, test once on a sample photo.
 
-## Left to the builder
-- Exact ImageMagick operators per step; the timeout values; whether the Vulkan device needs the user in the `render` group.
+## Left to the builder (settled)
+- Operators: `-crop`, `-rotate`, `-brightness-contrast`, `-sharpen 0xA`, `-colorspace Gray`, `-region … -blur`,
+  `-draw rectangle`, `-annotate`, `-resize NxN>`; pixel positions computed in TypeScript from `identify`.
+- Timeouts: 60 s per ImageMagick run, 10 min per Real-ESRGAN run.
+- The Vulkan device needs the user in the `render` and `video` groups (then a reboot).
 
-## Open
-- Real-ESRGAN speed on the UHD 630 is unmeasured (the first test after setup tells).
+## Measured
+- Real-ESRGAN on the UHD 630: a 220×220 sample took 12 s, so a full glasses photo takes minutes – hence the background
+  job and crop-first.
