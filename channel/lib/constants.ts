@@ -285,3 +285,7 @@ export const RUNNING_LINE_SHARE = 0.3        // a line on this share of pages is
 export const RUNNING_EDGE_LINES = 2          // only a page's first/last lines can be headers or footers
 export const MIN_PAGES_FOR_RUNNING = 6       // fewer pages: no header detection (too little to tell)
 export const BOOK_CHUNK_CHARS = 600          // text per Kokoro request – short, so a reply never waits long
+export const BOOK_SECTION_LINES = 1500       // lines Claude sees per call in the chapter pass
+export const MAX_CHAPTER_TITLE_CHARS = 80
+export const CLAUDE_PASS_TIMEOUT_MS = 600_000 // one section of the chapter pass may take up to 10 min
+export const BOOK_CLAUDE_MODEL = 'sonnet'     // RAYBANCLAUDE_BOOK_MODEL overrides
