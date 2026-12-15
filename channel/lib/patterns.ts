@@ -242,3 +242,17 @@ export const LABEL_TEXT = /^[\p{L}\p{N} .,!?'’:;()&#+\/–-]{1,60}$/u
 // Matches: "1000 800 TopLeft", "4032 3024 RightTop", "640 480 " (no orientation); rejects: "abc def".
 // https://regex101.com/?flavor=javascript&regex=%5E%28%5Cd%7B1%2C6%7D%29%20%28%5Cd%7B1%2C6%7D%29%20%3F%28%5BA-Za-z%5D%2A%29%24&flags=&testString=1000%20800%20TopLeft%0A4032%203024%20RightTop%0A640%20480%20%0Aabc%20def
 export const IDENTIFY_SIZE = /^(\d{1,6}) (\d{1,6}) ?([A-Za-z]*)$/
+
+// A saved conversation's id: "c-", the day, 8 hex digits. Matches: "c-20261215-0a1b2c3d"; rejects: "../etc", "c-2026-x", "C-20261215-0A1B2C3D".
+// https://regex101.com/?flavor=javascript&regex=%5Ec-%5Cd%7B8%7D-%5B0-9a-f%5D%7B8%7D%24&flags=&testString=c-20261215-0a1b2c3d%0A..%2Fetc%0Ac-2026-x%0AC-20261215-0A1B2C3D
+export const CONVERSATION_ID = /^c-\d{8}-[0-9a-f]{8}$/
+
+// A turn's id inside a conversation: "p-" (written by the phone) or "s-" (by the PC), then 6–24 lowercase letters/digits.
+// Matches: "p-aaa111", "s-mj8k2x-3f9a"; rejects: "../x", "x-abc123", "p-ab".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Bps%5D-%5B0-9a-z-%5D%7B6%2C24%7D%24&flags=&testString=p-aaa111%0As-mj8k2x-3f9a%0A..%2Fx%0Ax-abc123%0Ap-ab
+export const TURN_ID = /^[ps]-[0-9a-z-]{6,24}$/
+
+// A conversation's title: 1–40 letters (any language), digits, spaces and plain punctuation.
+// Matches: "Sourdough Starter Ratios", "Brötchen backen", "Truck Fuse Box – Check"; rejects: "<script>", "a/b".
+// https://regex101.com/?flavor=javascript&regex=%5E%5B%5Cp%7BL%7D%5Cp%7BN%7D%20%27%E2%80%99%26%2B%5C-%E2%80%93%2C.%3A%21%3F%5D%7B1%2C40%7D%24&flags=u&testString=Sourdough%20Starter%20Ratios%0ABr%C3%B6tchen%20backen%0ATruck%20Fuse%20Box%20%E2%80%93%20Check%0A%3Cscript%3E%0Aa%2Fb
+export const CONVERSATION_TITLE = /^[\p{L}\p{N} '’&+\-–,.:!?]{1,40}$/u

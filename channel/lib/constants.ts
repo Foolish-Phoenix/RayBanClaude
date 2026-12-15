@@ -263,3 +263,17 @@ export const EDITS_DIR_NAME = 'edits'
 export const PERCENT = 100
 /** Characters of a failing program's error output kept for the server log */
 export const MAX_PROGRAM_ERROR_CHARS = 300
+
+// ── Saved conversations (lib/conversations.ts) ─────────────────────────────
+export const CONVERSATIONS_DIR_NAME = 'conversations'
+export const CONVERSATION_META_FILE = 'meta.json'
+export const MAX_TURN_CHARS = 4_000          // one turn's text as stored
+export const PREVIEW_CHARS = 120             // the list row's last-message line
+export const TITLE_FALLBACK_WORDS = 5        // title until Claude names the conversation
+export const MAX_TITLE_CHARS = 40
+export const MAX_TURN_FILES = 10             // attachments kept with one turn
+export const MAX_TURN_ACTIONS = 4            // buttons kept with one reply
+export const HYDRATE_TURNS = 20              // earlier turns a session gets when it is not up to date
+export const HYDRATE_TURN_CHARS = 500
+export const SUMMARY_AFTER_TURNS = 60        // longer threads also carry a summary
+export const MAX_CONVERSATION_SUMMARY_CHARS = 1_500
