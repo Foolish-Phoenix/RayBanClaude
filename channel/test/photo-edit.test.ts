@@ -3,6 +3,7 @@
  * Real-ESRGAN arguments they become. Runs with `bun test` – no ImageMagick needed.
  */
 
+import { join } from 'path'
 import { describe, expect, test } from 'bun:test'
 import { magickCommand, orientedSize, parseSteps, planEdit, realesrganCommand } from '../lib/photo-edit.ts'
 
@@ -94,7 +95,7 @@ describe('turning steps into commands', () => {
       .toEqual(['magick', '/in/a.jpg', '-auto-orient', '-colorspace', 'Gray', '-quality', '88', '/out/b.jpg'])
     expect(realesrganCommand('/home/u/realesrgan/realesrgan-ncnn-vulkan', '/t/in.png', '/t/out.png')).toEqual([
       '/home/u/realesrgan/realesrgan-ncnn-vulkan', '-i', '/t/in.png', '-o', '/t/out.png',
-      '-n', 'realesrgan-x4plus', '-s', '4', '-g', '0', '-m', '/home/u/realesrgan/models',
+      '-n', 'realesrgan-x4plus', '-s', '4', '-g', '0', '-m', join('/home/u/realesrgan', 'models'), // the OS's own separator
     ])
   })
 })
