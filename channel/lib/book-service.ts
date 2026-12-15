@@ -75,9 +75,18 @@ export function byteRange(header: string | null, size: number): { start: number;
   return start < size && start <= end ? { start, end } : 'bad'
 }
 
+/** The app percent-encodes names that are not plain ASCII (HTTP headers can't carry them) */
+function decodedName(raw: string): string {
+  try {
+    return raw.includes('%') ? decodeURIComponent(raw) : raw
+  } catch {
+    return raw
+  }
+}
+
 /** A book's file name for display: no paths or control characters, at most 120 characters, must end in .pdf */
 function cleanName(raw: string | null): string | null {
-  const name = (raw ?? '').replace(BOOK_NAME_JUNK, '').trim().slice(-C.MAX_BOOK_NAME_CHARS)
+  const name = decodedName(raw ?? '').replace(BOOK_NAME_JUNK, '').trim().slice(-C.MAX_BOOK_NAME_CHARS)
   return name.toLowerCase().endsWith(PDF_EXT) && name.length > PDF_EXT.length ? name : null
 }
 

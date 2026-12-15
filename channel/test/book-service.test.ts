@@ -45,6 +45,13 @@ describe('uploads', () => {
     expect(readdirSync(join(root, '.uploads'))).toEqual([])
   })
 
+  test('a percent-encoded name (non-ASCII from the app) is decoded', async () => {
+    const { svc, added } = setup()
+    await svc.upload({ upload: UPLOAD, part: '0', last: null, name: null }, pdfPart('%PDF-1.7'))
+    await svc.upload({ upload: UPLOAD, part: '1', last: '1', name: 'D%C3%BCne.pdf' }, pdfPart('!'))
+    expect(added).toEqual(['Düne.pdf'])
+  })
+
   test('bad uploads are refused', async () => {
     const { svc } = setup()
     await expect(svc.upload({ upload: '../x', part: '0', last: null, name: null }, pdfPart('%PDF'))).rejects.toThrow('Invalid upload')

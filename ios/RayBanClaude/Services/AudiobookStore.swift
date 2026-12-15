@@ -31,6 +31,8 @@ final class AudiobookStore: ObservableObject {
     private var uploadsDir: URL { stateRoot.appendingPathComponent("uploads", isDirectory: true) }
     private var namesFile: URL { uploadsDir.appendingPathComponent("names.json") }
     private var positionsFile: URL { stateRoot.appendingPathComponent("positions.json") }
+    /// The last list from the server – downloaded books play offline from it
+    private var booksFile: URL { stateRoot.appendingPathComponent("books.json") }
     private var uploading = false
 
     init() {
@@ -53,6 +55,11 @@ final class AudiobookStore: ObservableObject {
         // A book deleted on the server keeps its download only until the list says it is gone
         let ids = Set(books.map(\.id))
         downloads.subtracting(ids).forEach(removeDownload)
+        saveBooks()
+    }
+
+    private func saveBooks() {
+        if let data = try? JSONEncoder().encode(books) { try? data.write(to: booksFile, options: .atomic) }
     }
 
     /// One book changed (a chapter was read, it failed or finished)
@@ -64,6 +71,7 @@ final class AudiobookStore: ObservableObject {
         } else {
             books.insert(merged, at: 0)
         }
+        saveBooks()
     }
 
     func book(_ id: String) -> Audiobook? { books.first { $0.id == id } }
@@ -169,6 +177,7 @@ final class AudiobookStore: ObservableObject {
         removeDownload(id)
         positions[id] = nil
         books.removeAll { $0.id == id }
+        saveBooks()
         if let data = try? JSONEncoder().encode(positions) { try? data.write(to: positionsFile, options: .atomic) }
     }
 
@@ -253,6 +262,9 @@ final class AudiobookStore: ObservableObject {
             positions = saved
         }
         lastPlayed = UserDefaults.standard.string(forKey: Self.lastPlayedKey)
+        if let data = try? Data(contentsOf: booksFile), let saved = try? JSONDecoder().decode([Audiobook].self, from: data) {
+            books = saved.filter { Audiobook.isSafe(id: $0.id) }
+        }
         let names = uploadNames()
         pendingUploads = names.keys.filter { fileManager.fileExists(atPath: uploadsDir.appendingPathComponent($0).path) }.sorted()
         let ids = (try? fileManager.contentsOfDirectory(atPath: downloadRoot.path)) ?? []

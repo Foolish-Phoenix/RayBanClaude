@@ -688,8 +688,9 @@ final class ClaudeBridge: NSObject, ObservableObject {
             request.timeoutInterval = 120
             request.setValue("application/pdf", forHTTPHeaderField: "Content-Type")
             // Header values must be ASCII-safe: the name is percent-encoded if it is not
-            let safeName = name.unicodeScalars.allSatisfy { $0.isASCII && $0.value >= 32 } ? name
-                : (name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "Book") + ".pdf"
+            let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-_()")
+            let safeName = name.unicodeScalars.allSatisfy { $0.isASCII && $0.value >= 32 && $0 != "%" } ? name
+                : name.addingPercentEncoding(withAllowedCharacters: plain) ?? "Book.pdf"
             request.setValue(safeName, forHTTPHeaderField: "X-Book-Name")
             let (data, response) = try await URLSession.shared.upload(for: request, from: chunk)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0

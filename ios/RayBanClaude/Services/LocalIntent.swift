@@ -36,13 +36,21 @@ enum LocalIntent: Equatable {
     case readText
     /// "Note: buy screws" – only without the PC and Claude; kept on the iPhone until sent to the server
     case offlineNote(text: String)
+    /// "Play my book" (nil: the last one) / "play the book Dune" / "resume Dune"
+    case playBook(title: String?)
+    /// "Next chapter"
+    case nextChapter
+    /// "Check for new books" – the books folder on the PC
+    case checkForBooks
 
     /// Complete as soon as it is said – the app need not wait the full speech pause for more words
     var isClosed: Bool {
         switch self {
         case .time, .date, .phoneBattery, .glassesBattery, .timer, .stopRecording, .stopWatch, .stopTranslator, .briefing,
-             .convert, .pinPhoto, .snapPhoto:
+             .convert, .pinPhoto, .snapPhoto, .nextChapter, .checkForBooks:
             return true
+        case .playBook(let title):
+            return title == nil
         default:
             return false
         }
@@ -69,6 +77,27 @@ enum LocalIntent: Equatable {
     }
 
     private static let maxConversionWords = 14
+    private static let lastBookPhrases: Set<String> = [
+        "play my book", "resume my book", "continue my book", "play the book", "resume the book", "continue the book",
+        "play my audiobook", "resume my audiobook", "continue my audiobook", "play my audio book", "resume my audio book",
+    ]
+    private static let bookTitleOpeners = ["play the book ", "play the audiobook ", "play audiobook ", "play the audio book ", "resume "]
+
+    /// The audiobook commands – "resume <title>" only names a book; the view model hands it to Claude if no book matches
+    private static func bookIntent(_ text: String, words: [String]) -> LocalIntent? {
+        if lastBookPhrases.contains(text) { return .playBook(title: nil) }
+        if words.count <= 5, ["next chapter", "skip to the next chapter", "skip this chapter", "skip the chapter"].contains(where: { text.hasPrefix($0) }) {
+            return .nextChapter
+        }
+        if words.count <= 6, ["check for new books", "check for books", "any new books", "check the books folder", "look for new books"]
+            .contains(where: { text.hasPrefix($0) }) {
+            return .checkForBooks
+        }
+        guard words.count <= 10, let opener = bookTitleOpeners.first(where: { text.hasPrefix($0) }) else { return nil }
+        let title = String(text.dropFirst(opener.count)).trimmingCharacters(in: .whitespaces)
+        return title.isEmpty ? nil : .playBook(title: title)
+    }
+
     private static let noteOpeners = ["note:", "note ", "take a note", "make a note", "write down", "write this down", "jot down"]
 
     /// "Note: buy screws" → "buy screws"; nil when it is not a note or nothing follows
@@ -134,6 +163,7 @@ enum LocalIntent: Equatable {
             return .stopTranslator
         }
         if let language = translatorLanguage(text, ownLanguage: ownLanguage) { return .startTranslator(language: language) }
+        if let book = bookIntent(text, words: words) { return book }
         if words.count <= 4, startsWithAny(["good morning", "morning briefing", "brief me", "my briefing", "daily briefing"]) {
             return .briefing
         }

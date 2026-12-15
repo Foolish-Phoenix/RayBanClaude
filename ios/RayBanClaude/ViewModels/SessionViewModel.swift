@@ -466,7 +466,9 @@ final class SessionViewModel: ObservableObject {
             if ready { self.announceBookReady(book) }
         }
         bridge.onBooksCheckResult = { [weak self] added, skipped, error in
-            self?.audiobookStore.checkMessage = Self.booksCheckMessage(added: added.count, skipped: skipped, error: error)
+            let message = Self.booksCheckMessage(added: added.count, skipped: skipped, error: error)
+            self?.audiobookStore.checkMessage = message
+            self?.notice = message
         }
         audiobookPlayer.onPlayingChanged = { [weak self] playing in self?.bookPlayingChanged(playing) }
         speechManager.onWillSpeak = { [weak self] in self?.audiobookPlayer.pauseForAnswer() }
@@ -697,6 +699,7 @@ final class SessionViewModel: ObservableObject {
     /// A book started or stopped playing. Playing: the wake word lets go of the mic before the book takes the music
     /// link. Paused or stopped: "Hey Balaur" comes back right away.
     private func bookPlayingChanged(_ playing: Bool) {
+        objectWillChange.send() // the Live screen shows "Book playing"
         if playing {
             conversationMode = false
             if speechManager.listenMode == .command {
@@ -728,6 +731,22 @@ final class SessionViewModel: ObservableObject {
         }
         AudioServicesPlaySystemSound(chimeSoundId)
         speak(line, audioPath: nil)
+    }
+
+    /// "Play my book" → the last one; "resume Dune" → that book, or false so Claude takes "resume …" if no book matches
+    private func playBookByVoice(title: String?, said: String) -> Bool {
+        let store = audiobookStore
+        let book = title.map { store.book(matching: $0) } ?? (store.lastPlayed.flatMap(store.book) ?? store.books.first)
+        guard let book else {
+            if title != nil { return false }
+            answerLocally(said, store.available ? "You have no audiobooks yet." : (store.unavailableReason ?? "Audiobooks need the Linux server."))
+            return true
+        }
+        // No spoken answer: it would pause the book it starts
+        transcript.append(TranscriptMessage(role: .user, text: said))
+        transcript.append(TranscriptMessage(role: .system, text: "📚 Playing \(book.title)"))
+        playBook(book)
+        return true
     }
 
     nonisolated static func booksCheckMessage(added: Int, skipped: Int, error: String?) -> String {
@@ -2148,6 +2167,23 @@ extension SessionViewModel {
                 return true
             }
             answerLocally(said, text.isEmpty ? "I can't see any text – try holding it closer." : "It says: \(text)")
+        case .playBook(let title):
+            return playBookByVoice(title: title, said: said)
+        case .nextChapter:
+            guard audiobookPlayer.isLoaded else {
+                answerLocally(said, "No book is playing.")
+                return true
+            }
+            transcript.append(TranscriptMessage(role: .user, text: said))
+            audiobookPlayer.next()
+            audiobookPlayer.resume()
+        case .checkForBooks:
+            guard bridge.isConnected else {
+                answerLocally(said, "I can't reach the server right now.")
+                return true
+            }
+            try? await bridge.checkForNewBooks()
+            answerLocally(said, "Checking the books folder on your PC.")
         case .offlineNote(let text):
             offlineNotes.add(text)
             answerLocally(said, "Noted on the phone. You can send it to the server from the Memory tab later.")
