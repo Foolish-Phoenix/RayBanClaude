@@ -65,6 +65,7 @@ New in 2.1.0 (from the branches of 20.10., merged into `main` on 24.10.):
 - 2026-10-18: Import as RayBan Claude, security holes fixed, Windows support, Meta DAT 1.0.1, German.
 
 ## Open / next steps
+- **Audiobooks tab (on hold, user's call 2026-12-15):** a separate tab that does not use Claude. Book PDFs are kept on the server and Kokoro reads them chapter by chapter. The app remembers where you are in each book and has −15 s / +15 s and play/pause. Scanned PDFs need OCR first. Reminder set for 2026-12-18.
 - **Hecate on the device:** check that the on-device recognizer hears "Hey Atlas/Sage/Bella/Hecate" (add mishearing variants in `WakeWord.swift` if not), tune the Kokoro voices and speeds per head in the dashboard, and check that Claude picks sensible heads.
 - **None of this has been tested on real hardware (glasses + iPhone)** – the most important open point; background listening is also untested.
 - Test gestures on real glasses (Settings → Ray-Ban Meta → Gestures): Does the Capture button arrive while the camera is running? Do the glasses additionally take a photo of their own? Does the open session block Meta AI? Then decide whether they should be on by default.
