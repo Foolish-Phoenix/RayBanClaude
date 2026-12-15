@@ -52,6 +52,8 @@ final class ClaudeBridge: NSObject, ObservableObject {
         var council = false
         /// Answer to a whispered question – played quietly
         var whisper = false
+        /// The saved conversation this reply belongs to
+        var conversation: String?
     }
 
     var onReply: ((Reply) -> Void)?
@@ -78,6 +80,10 @@ final class ClaudeBridge: NSObject, ObservableObject {
     var onCodePost: ((_ project: String, _ entry: CodeEntry, _ audio: Data?) -> Void)?
     /// A project's whole conversation (asked for, or after condensing)
     var onCodeThread: ((_ project: String, _ entries: [CodeEntry]) -> Void)?
+    /// Saved conversations: the whole list, one conversation's messages, one row changed
+    var onConversations: (([ConversationMeta]) -> Void)?
+    var onConversationThread: ((_ id: String, _ turns: [ConversationTurn]) -> Void)?
+    var onConversationUpdate: ((ConversationMeta) -> Void)?
     /// An opened archive of a condensed conversation
     var onCodeArchive: ((_ project: String, _ archive: String, _ entries: [CodeEntry]) -> Void)?
     /// Kinds of Code messages the PC voices (Settings → Code); sent with every ping
@@ -335,8 +341,17 @@ final class ClaudeBridge: NSObject, ObservableObject {
                 silent: json["silent"] as? Bool ?? false,
                 watchDone: json["watch_done"] as? Bool ?? false,
                 council: json["council"] as? Bool ?? false,
-                whisper: json["whisper"] as? Bool ?? false
+                whisper: json["whisper"] as? Bool ?? false,
+                conversation: json["conversation"] as? String
             ))
+        case "conversations":
+            if let list = Self.decode([ConversationMeta].self, json["conversations"]) { onConversations?(list) }
+        case "conversation_thread":
+            if let id = json["id"] as? String, let turns = Self.decode([ConversationTurn].self, json["entries"]) {
+                onConversationThread?(id, turns)
+            }
+        case "conversation_update":
+            if let meta = Self.decode(ConversationMeta.self, json["meta"]) { onConversationUpdate?(meta) }
         case "notes":
             onNotes?((json["notes"] as? [[String: Any]] ?? []).compactMap(NoteInfo.init(json:)))
         case "code_sync":
@@ -495,6 +510,16 @@ final class ClaudeBridge: NSObject, ObservableObject {
         var cropImage: Data?
         /// Code conversations: the "Needs you" question this message answers
         var codeReplyTo: String?
+        /// Saved conversation this message belongs to, the user turn's id in it, the photo's Gallery file name
+        var conversation: String?
+        var turnId: String?
+        var phonePhoto: String?
+    }
+
+    /// Wire fields of a message's saved conversation
+    private func conversationFields(_ message: Outgoing) -> [(String, String)] {
+        [("conversation", message.conversation), ("turn_id", message.turnId), ("phone_photo", message.phonePhoto)]
+            .compactMap { key, value in value.map { (key, $0) } }
     }
 
     /// Extra photos of a message, with their wire names
@@ -533,6 +558,7 @@ final class ClaudeBridge: NSObject, ObservableObject {
         if let reply = message.inReplyTo { payload["in_reply_to"] = reply }
         if let head = message.head { payload["head"] = head.rawValue }
         if let question = message.codeReplyTo { payload["code_reply_to"] = question }
+        for (key, value) in conversationFields(message) { payload[key] = value }
         for (name, data) in extraImages(message) { payload[name] = data.base64EncodedString() }
         try await sendJSON(payload)
     }
@@ -561,6 +587,42 @@ final class ClaudeBridge: NSObject, ObservableObject {
     func requestCodeThread(project: String) async throws {
         guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
         try await sendJSON(["type": "code_thread", "project": project])
+    }
+
+    // MARK: Saved conversations
+
+    /// Every conversation's row; the answer arrives as `onConversations`
+    func requestConversations() async throws {
+        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
+        try await sendJSON(["type": "conversation_list"])
+    }
+
+    /// One conversation's messages; the answer arrives as `onConversationThread`
+    func requestConversationThread(id: String) async throws {
+        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
+        try await sendJSON(["type": "conversation_thread", "id": id])
+    }
+
+    func deleteConversation(id: String) async throws {
+        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
+        try await sendJSON(["type": "conversation_delete", "id": id])
+    }
+
+    /// Turns made on this iPhone; the PC adds the ones it does not have yet
+    func appendConversation(id: String, turns: [ConversationTurn]) async throws {
+        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
+        let data = try JSONEncoder().encode(turns)
+        let list = try JSONSerialization.jsonObject(with: data)
+        try await sendJSON(["type": "conversation_append", "id": id, "turns": list])
+    }
+
+    /// The photo of one conversation turn from the PC (404 when the PC no longer has it)
+    func downloadConversationPhoto(id: String, turnId: String) async throws -> Data {
+        guard let url = activeConfig.conversationPhotoURL(id: id, turnId: turnId) else { throw BridgeError.notConfigured }
+        let (data, response) = try await URLSession.shared.data(for: authorizedRequest(url))
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw BridgeError.http(status) }
+        return data
     }
 
     /// An archive of a condensed conversation; the answer arrives as `onCodeArchive`
@@ -620,6 +682,7 @@ final class ClaudeBridge: NSObject, ObservableObject {
         ]
         if let reply = message.inReplyTo { fields.append(("in_reply_to", reply)) }
         if let head = message.head { fields.append(("head", head.rawValue)) }
+        fields += conversationFields(message)
 
         var body = Data()
         for (key, value) in fields {

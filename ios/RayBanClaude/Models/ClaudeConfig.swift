@@ -84,6 +84,8 @@ struct ClaudeConfig: Codable, Equatable {
     /// "Read this" is read by the iPhone itself (about half a second) even with Claude reachable – Claude reads fancy
     /// fonts and handwriting better
     var fastReadAloud: Bool = false
+    /// Conversations: how long the phone keeps a conversation's messages after it was last used (then only its row stays)
+    var conversationKeep: ConversationKeep = .week
 
     // Secrets are stored in the Keychain, not in UserDefaults
     var channelToken: String = ""
@@ -113,7 +115,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, stopByVoice, stopByGlassesTap, clearVoice, callsViaShortcuts, wakeWordDevices
         case doubleTapAction, captureButtonAction, translationLanguage, showPhotoDiagnostics, whisperReplies, soundCues, fastReadAloud
-        case codeSpeak
+        case codeSpeak, conversationKeep
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
@@ -155,6 +157,13 @@ struct ClaudeConfig: Codable, Equatable {
         guard var comps = url(scheme: "http", path: "").flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else { return nil }
         comps.percentEncodedPath = "/code/" + segments.joined(separator: "/")
         return comps.url
+    }
+
+    /// The photo of a saved conversation's turn: /conversation-photo/<id>/<turn> (both ids are plain letters, digits and "-")
+    func conversationPhotoURL(id: String, turnId: String) -> URL? {
+        let safe = { (part: String) in part.range(of: #"^[a-z0-9-]{1,40}$"#, options: .regularExpression) != nil }
+        guard safe(id), safe(turnId) else { return nil }
+        return url(scheme: "http", path: "/conversation-photo/\(id)/\(turnId)")
     }
 
     /// The same settings, but with a different PC address (Wi-Fi or Tailscale)
@@ -235,7 +244,28 @@ extension ClaudeConfig {
         soundCues = try c.decodeIfPresent(Bool.self, forKey: .soundCues) ?? defaults.soundCues
         fastReadAloud = try c.decodeIfPresent(Bool.self, forKey: .fastReadAloud) ?? defaults.fastReadAloud
         codeSpeak = (try? c.decodeIfPresent(Set<String>.self, forKey: .codeSpeak)) ?? defaults.codeSpeak
+        conversationKeep = (try? c.decodeIfPresent(ConversationKeep.self, forKey: .conversationKeep)) ?? defaults.conversationKeep
     }
+}
+
+/// How long a conversation's messages stay on this iPhone after it was last used; older ones go into stasis
+/// (the row stays, opening it downloads the messages from the PC again)
+enum ConversationKeep: Int, Codable, CaseIterable, Identifiable {
+    case day = 1, week = 7, month = 30, always = 0
+
+    var id: Int { rawValue }
+
+    var label: String {
+        switch self {
+        case .day: return "1 day"
+        case .week: return "7 days"
+        case .month: return "30 days"
+        case .always: return "Always"
+        }
+    }
+
+    /// nil = never put into stasis
+    var interval: TimeInterval? { rawValue == 0 ? nil : TimeInterval(rawValue) * 24 * 60 * 60 }
 }
 
 /// Which microphones "Hey Balaur" listens through
