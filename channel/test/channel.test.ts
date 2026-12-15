@@ -508,6 +508,24 @@ describe('Photo editing', () => {
   })
 })
 
+describe('Audiobooks', () => {
+  test('book files need the token and a real book id; the list answers; a bad retry is refused', async () => {
+    expect((await fetch(`${BASE}/books/b-000000000000/cover.jpg`)).status).toBe(401)
+    expect((await authed('/books/b-000000000000/cover.jpg')).status).toBe(404)
+    expect((await authed('/books/b-000000000000/source.pdf')).status).toBe(404)
+    const bad = await authed('/books/upload?upload=../x&part=0', { method: 'POST', body: '%PDF' })
+    expect([400, 501]).toContain(bad.status)
+    const { ws, inbox } = await openSocket()
+    ws.send(JSON.stringify({ type: 'books_list' }))
+    const books = await waitFor(() => inbox.find(m => m.type === 'books'), 'books')
+    expect(Array.isArray(books.books)).toBe(true)
+    ws.send(JSON.stringify({ type: 'book_retry', id: '../x' }))
+    const error = await waitFor(() => inbox.find(m => m.type === 'error'), 'error')
+    expect(String(error.message)).toMatch(/Unknown book|Linux server/)
+    ws.close()
+  })
+})
+
 describe('Conversations', () => {
   const call = (name: string, args: Record<string, unknown>) => rpc('tools/call', { name, arguments: args })
   const A = 'c-20261215-0a1b2c3d'

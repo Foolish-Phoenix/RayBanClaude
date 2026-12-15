@@ -65,6 +65,8 @@ import {
 import { findMagick, latestPhoto, pruneEdits, resolvePhoto, runEdit, spawnRunner, type EditResult } from './lib/photo-edit-run.ts'
 import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/instructions.ts'
 import type { HeadId, HeadVoice } from './lib/heads.ts'
+import { createPipeline } from './lib/book-pipeline.ts'
+import { createBookService, type BooksWire } from './lib/book-service.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
 
 // ── Paths & platform ───────────────────────────────────────────────────────
@@ -297,6 +299,7 @@ type WireOut =
   | { readonly type: 'code_sync'; readonly manifest: Manifest }
   | { readonly type: 'code_projects'; readonly projects: readonly Manifest[] }
   | CodeWireOut
+  | BooksWire
   | { readonly type: 'photo_saved'; readonly id: string; readonly ok: boolean; readonly message: string }
   | { readonly type: 'ack'; readonly id: string }
   | ({ readonly type: 'reply'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string; readonly audio_b64?: string; readonly audio_more?: true; readonly reply_to?: string; readonly files?: readonly Attachment[]; readonly caption?: string; readonly actions?: readonly ReplyAction[]; readonly guide?: Guide; readonly conversation?: string } & ReplyFlags)
@@ -563,8 +566,21 @@ async function sendRestAudio(id: string, text: string, head: HeadId): Promise<vo
   broadcast({ type: 'audio', id, text, audio_b64: url ? outboxBase64(url) : undefined })
 }
 
+/** Replies being voiced right now – book rendering waits while this is above 0, so answers never queue behind a book */
+let voiceInFlight = 0
+
 async function generateTTS(text: string, head: HeadId): Promise<string | undefined> {
   if (tts.backend === 'iphone' || !serverVoiceActive()) return undefined
+  voiceInFlight += 1
+  try {
+    return await voiceReply(text, head)
+  } finally {
+    voiceInFlight -= 1
+  }
+}
+
+async function voiceReply(text: string, head: HeadId): Promise<string | undefined> {
+  if (tts.backend === 'iphone') return undefined
   const label = TTS_BACKEND_LABELS[tts.backend]
   try {
     const resp = await TTS_REQUESTS[tts.backend](spokenForm(text), head)
@@ -582,6 +598,78 @@ async function generateTTS(text: string, head: HeadId): Promise<string | undefin
     logActivity({ direction: 'out', source: 'audio', text: `🔇 ${label} failed (${errorText(e)}) – the app uses the iPhone voice` })
     return undefined
   }
+}
+
+// ── Audiobooks (Linux server only) ─────────────────────────────────────────
+const BOOKS_ROOT = join(STATE_DIR, C.BOOKS_DIR_NAME)
+const BOOKS_PREFIX = '/books/'
+
+/** Book audio always comes from the local voice server (Kokoro – free); BOOK_VOICE picks its voice, else the default head's */
+async function bookTts(text: string): Promise<Buffer | null> {
+  if (!tts.openaiUrl) return null
+  const head = tts.heads[DEFAULT_HEAD]
+  const voice = cleanTtsVoice(process.env.BOOK_VOICE) ?? head.voice
+  try {
+    const resp = await fetch(tts.openaiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+      body: openAiSpeechBody(text, { url: tts.openaiUrl, voice, model: tts.openaiModel, speed: head.speed }),
+      signal: AbortSignal.timeout(C.TTS_TIMEOUT_MS),
+    })
+    return resp.ok ? Buffer.from(await resp.arrayBuffer()) : null
+  } catch (e) {
+    log(`Book voice: ${errorText(e)}`)
+    return null
+  }
+}
+
+const bookModel = (): string => {
+  const raw = process.env.RAYBANCLAUDE_BOOK_MODEL?.trim() ?? ''
+  return RX.MODEL_NAME.test(raw) ? raw : C.BOOK_CLAUDE_MODEL
+}
+
+const bookPipeline = createPipeline({
+  root: BOOKS_ROOT,
+  run: spawnRunner,
+  tts: bookTts,
+  voiceBusy: () => voiceInFlight > 0,
+  onUpdate: (book, firstPlayable) => {
+    if (firstPlayable) log(`📚 "${book.title}" can be played`)
+    if (book.status === 'failed') log(`📚 "${book.title}" stopped: ${book.error ?? ''}`)
+    broadcast({ type: 'book_update', book, ...(firstPlayable ? { ready: true as const } : {}) })
+  },
+  model: bookModel(),
+  sleep: ms => Bun.sleep(ms),
+})
+
+const BOOKS = createBookService({
+  root: BOOKS_ROOT,
+  available: PLATFORM === 'linux',
+  pipeline: bookPipeline,
+  env: () => process.env,
+  run: spawnRunner,
+  broadcast: m => { broadcast(m) },
+})
+
+/** POST /books/upload?upload=<id>&part=<n>[&last=1] – one part of a PDF from the phone */
+async function handleBookUpload({ req, url }: Ctx): Promise<Response> {
+  const q = url.searchParams
+  const body = new Uint8Array(await req.arrayBuffer())
+  const result = await BOOKS.upload({ upload: q.get('upload'), part: q.get('part'), last: q.get('last'), name: req.headers.get('x-book-name') }, body)
+  return json(result)
+}
+
+/** GET /books/<id>/cover.jpg and /books/<id>/audio/NNN.mp3 (byte ranges for streaming) */
+function handleBookFile({ req, url }: Ctx): Response {
+  const answer = BOOKS.file(url.pathname.slice(BOOKS_PREFIX.length), req.headers.get('range'))
+  if (!answer) return fail(C.HTTP_NOT_FOUND, 'Not found')
+  return new Response(answer.body, { status: answer.status, headers: secHeaders(answer.headers) })
+}
+
+const BOOK_FILE_ROUTE: Route = { access: 'token', handle: handleBookFile }
+
+function bookAnswer(error: string | null): void {
+  if (error) throw new HttpError(C.HTTP_BAD_REQUEST, error)
 }
 
 /** Copies files attached by Claude into the outbox and returns URLs for the app. */
@@ -1453,6 +1541,7 @@ const ROUTES: Readonly<Record<string, Route>> = {
   'GET /api/activity': { access: 'token', handle: () => json({ activity: activityLog }) },
   'POST /upload': { access: 'token', handle: handleUpload },
   'POST /message': { access: 'token', handle: handleMessage },
+  'POST /books/upload': { access: 'token', handle: handleBookUpload },
 
   // Settings (token + this PC)
   'POST /api/tts': { access: 'admin', handle: handleTtsConfig },
@@ -1483,6 +1572,7 @@ async function handle(req: Request, server: BunServer<WsData>): Promise<Response
   const isGet = req.method === 'GET'
   const prefixes: readonly (readonly [string, Route])[] = [
     [FILES_PREFIX, FILE_ROUTE], [CODE_PREFIX, CODE_ROUTE], [CONVERSATION_PHOTO_PREFIX, CONVERSATION_PHOTO_ROUTE],
+    [BOOKS_PREFIX, BOOK_FILE_ROUTE],
   ]
   const prefixed = isGet ? prefixes.find(([prefix]) => url.pathname.startsWith(prefix))?.[1] : undefined
   const route = prefixed ?? ROUTES[`${req.method} ${url.pathname}`]
@@ -1564,6 +1654,16 @@ const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
   } satisfies WireOut)),
   code_thread: (ws, m) => ws.send(JSON.stringify(codeReply(() => CODE_TALK.thread(m.project), 'Project not found') satisfies WireOut)),
   code_archive: (ws, m) => ws.send(JSON.stringify(codeReply(() => CODE_TALK.archive(m.project, m.archive), 'Archive not found') satisfies WireOut)),
+  books_list: ws => ws.send(JSON.stringify(BOOKS.list() satisfies WireOut)),
+  books_check: ws => {
+    void BOOKS.check().then(result => {
+      ws.send(JSON.stringify(result satisfies WireOut))
+      ws.send(JSON.stringify(BOOKS.list() satisfies WireOut))
+    })
+  },
+  book_position: (_ws, m) => BOOKS.position(m),
+  book_retry: (_ws, m) => bookAnswer(BOOKS.retry(m.id)),
+  book_delete: (_ws, m) => bookAnswer(BOOKS.remove(m.id)),
   conversation_list: ws => ws.send(JSON.stringify({ type: 'conversations', conversations: listMetas(CONVERSATIONS_ROOT) } satisfies WireOut)),
   conversation_thread: (ws, m) => {
     const id = conversationIdField(m.id)
@@ -1840,6 +1940,7 @@ if (httpServer) {
   log(`   Voice:      ${serverVoiceActive() ? TTS_BACKEND_LABELS[tts.backend] : 'iPhone voice (free)'}`)
   openDashboard()
   void warmUpVoice()
+  BOOKS.start()
 }
 
 /** One filler phrase in one head's voice; undefined if the voice server can't say it */

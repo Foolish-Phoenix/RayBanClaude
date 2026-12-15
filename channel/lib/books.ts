@@ -106,6 +106,9 @@ function fingerprints(root: string): Record<string, string> {
 
 export const knownFingerprints = (root: string): ReadonlySet<string> => new Set(Object.keys(fingerprints(root)))
 
+/** File names of every PDF taken so far (the folder check skips these before downloading) */
+export const knownNames = (root: string): ReadonlySet<string> => new Set(Object.values(fingerprints(root)))
+
 export function rememberFingerprint(root: string, sha256: string, name: string): void {
   mkdirSync(root, { recursive: true })
   writeJson(join(root, FINGERPRINTS), { ...fingerprints(root), [sha256]: name })

@@ -300,3 +300,28 @@ export const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/
 // A "Key: value" line of `pdfinfo` output. Matches: "Title:          The Hobbit" (Title, The Hobbit); rejects: "Title:", "no colon here".
 // https://regex101.com/?flavor=javascript&regex=%5E%28%5Cw%2B%29%3A%5Cs%2B%28%5CS.*%29%24&flags=gm&testString=Title%3A%20%20%20%20%20%20%20%20%20%20The%20Hobbit%0ATitle%3A%0Ano%20colon%20here
 export const PDFINFO_FIELD = /^(\w+):\s+(\S.*)$/
+
+// A book upload's id, chosen by the app: 16 lowercase hex digits. Matches: "0123456789abcdef"; rejects: "../x", "0123456789ABCDEF".
+// https://regex101.com/?flavor=javascript&regex=%5E%5B0-9a-f%5D%7B16%7D%24&flags=gm&testString=0123456789abcdef%0A..%2Fx%0A0123456789ABCDEF
+export const UPLOAD_ID = /^[0-9a-f]{16}$/
+
+// A part number of an upload. Matches: "0", "12"; rejects: "-1", "1.5", "01x".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Cd%7B1%2C4%7D%24&flags=gm&testString=0%0A12%0A-1%0A1.5%0A01x
+export const UPLOAD_PART = /^\d{1,4}$/
+
+// An HTTP byte range (one range only). Matches: "bytes=0-1" (0, 1), "bytes=4-" (4, ""); rejects: "items=0-1", "bytes=-5", "bytes=0-1,4-5".
+// https://regex101.com/?flavor=javascript&regex=%5Ebytes%3D%28%5Cd%2B%29-%28%5Cd*%29%24&flags=gm&testString=bytes%3D0-1%0Abytes%3D4-%0Aitems%3D0-1%0Abytes%3D-5%0Abytes%3D0-1%2C4-5
+export const BYTE_RANGE = /^bytes=(\d+)-(\d*)$/
+
+// A chapter's audio file name. Matches: "000.mp3", "042.mp3"; rejects: "../book.json", "1.mp3", "000.mp3.bak".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Cd%7B3%7D%5C.mp3%24&flags=gm&testString=000.mp3%0A042.mp3%0A..%2Fbook.json%0A1.mp3%0A000.mp3.bak
+export const BOOK_AUDIO_FILE = /^\d{3}\.mp3$/
+
+// Characters not allowed in a book's file name (control characters, path separators). Matches: "/" in "a/b.pdf", "\u0000";
+// rejects: "My Book (2nd ed.).pdf" (nothing to remove).
+// https://regex101.com/?flavor=javascript&regex=%5B%5Cu0000-%5Cu001f%5Cu007f%2F%5C%5C%5D&flags=gu&testString=a%2Fb.pdf%0AMy%20Book%20%282nd%20ed.%29.pdf
+export const BOOK_NAME_JUNK = /[\u0000-\u001f\u007f/\\]/gu
+
+// A Claude model name or alias for the book pass (RAYBANCLAUDE_BOOK_MODEL). Matches: "sonnet", "opus", "claude-sonnet-5-5"; rejects: "", "--dangerous", "a b".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Ba-z%5D%5Ba-z0-9.-%5D%7B1%2C63%7D%24&flags=gm&testString=sonnet%0Aopus%0Aclaude-sonnet-5-5%0A--dangerous%0Aa%20b
+export const MODEL_NAME = /^[a-z][a-z0-9.-]{1,63}$/
