@@ -228,3 +228,35 @@ export const CHANGELOG_FILE = 'CHANGELOG.md'
 export const CODE_THREADS_DIR_NAME = 'code-threads'
 export const ENTRY_ID_RANDOM_BYTES = 2
 export const MAX_ARCHIVE_SUFFIX = 999
+
+// ── Photo editing (lib/photo-edit.ts: ImageMagick + Real-ESRGAN on the server) ──
+export const PHOTO_EDIT_MAX_STEPS = 10
+/** Real-ESRGAN's photo model makes the image 4× as wide and high */
+export const ENHANCE_SCALE = 4
+export const REALESRGAN_MODEL = 'realesrgan-x4plus'
+/** The first Vulkan device – the server's graphics chip, not the CPU fallback */
+export const REALESRGAN_GPU = '0'
+export const REALESRGAN_MODELS_DIR = 'models'
+export const ADJUST_LIMIT = 50                 // brightness / contrast −50…50 (%)
+export const SHARPEN_MAX = 5                   // sigma
+export const RESIZE_MIN_PX = 256
+export const RESIZE_MAX_PX = 4096
+export const LABEL_MAX_CHARS = 60
+export const EDIT_JPEG_QUALITY = 88
+/** Blur strength grows with the area: sigma = its shorter side / this, at least MIN_BLUR_SIGMA */
+export const BLUR_DIVISOR = 6
+export const MIN_BLUR_SIGMA = 4
+/** Box line width = the image's shorter side / this, at least MIN_BOX_STROKE */
+export const BOX_STROKE_DIVISOR = 150
+export const MIN_BOX_STROKE = 2
+/** Label text size = the image width / this, at least MIN_LABEL_POINTS; margin = the height / LABEL_MARGIN_DIVISOR */
+export const LABEL_SIZE_DIVISOR = 22
+export const MIN_LABEL_POINTS = 14
+export const LABEL_MARGIN_DIVISOR = 40
+export const LABEL_UNDERCOLOR = '#000000A0'
+/** Fractions may add up to a hair over 1 from rounding */
+export const AREA_EPSILON = 1e-6
+/** Time limits per program run: a quick edit, and Real-ESRGAN on a whole photo with the graphics chip */
+export const MAGICK_TIMEOUT_MS = 60_000
+export const ENHANCE_TIMEOUT_MS = 10 * 60_000
+export const EDITS_DIR_NAME = 'edits'

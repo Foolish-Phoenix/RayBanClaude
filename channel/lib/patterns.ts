@@ -232,3 +232,8 @@ export const GOOGLE_LINK = /^https:\/\/(?:docs|drive)\.google\.com\/[^\s<>\"'\\]
 // The assistant's name in a reply, to voice it the user's way ("Bay-lore"). Matches: "Balaur", "BALAUR's" (the name part); rejects: "Balaurs".
 // https://regex101.com/?flavor=javascript&regex=%5Cbbalaur%5Cb&flags=giu&testString=Hi%2C%20I%20am%20Balaur.%0ABALAUR%27s%20heads%0ABalaurs
 export const BALAUR_NAME = /\bbalaur\b/giu
+
+// Text a photo label may carry: letters, digits, spaces and plain punctuation – no "@" (ImageMagick reads "@file"),
+// no "%" (its escapes) and no backslash. Matches: "Exit sign – 2nd floor", "Sprint plan (Dec 15)"; rejects: "@/etc/passwd", "%[pixel:p{0,0}]", "C:\temp".
+// https://regex101.com/?flavor=javascript&regex=%5E%5B%5Cp%7BL%7D%5Cp%7BN%7D%20.%2C%21%3F%27%E2%80%99%3A%3B%28%29%26%23%2B%5C%2F%E2%80%93-%5D%7B1%2C60%7D%24&flags=u&testString=Exit%20sign%20%E2%80%93%202nd%20floor%0ASprint%20plan%20%28Dec%2015%29%0A%40%2Fetc%2Fpasswd%0A%25%5Bpixel%3Ap%7B0%2C0%7D%5D%0AC%3A%5Ctemp
+export const LABEL_TEXT = /^[\p{L}\p{N} .,!?'’:;()&#+\/–-]{1,60}$/u
