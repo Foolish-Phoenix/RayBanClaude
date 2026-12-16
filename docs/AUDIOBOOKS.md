@@ -69,7 +69,19 @@ Keep everything on E: – in Docker Desktop set Settings > Resources > Advanced 
    ```
    New-NetFirewallRule -DisplayName "Chatterbox for Balaur" -Direction Inbound -Protocol TCP -LocalPort 4123 -RemoteAddress 192.168.1.190 -Action Allow
    ```
-3. Give Lyra her voice – a 10–30 s sample. To keep her sounding like the Kokoro Lyra, make it on the server from Kokoro:
+3. Give Lyra her voice – a 10–30 s sample of a real human reader works best. A clone of a Kokoro voice keeps
+   Kokoro's robotic edge, and a heavily compressed source (64 kbps MP3) makes the inhales sound metallic. Lyra uses
+   25 s of Alison Balsom's audio description of Shakespeare's Globe (VocalEyes, CC BY-SA 4.0, Wikimedia Commons),
+   from 2:38, made on the PC inside the container (PowerShell):
+   ```
+   Invoke-WebRequest -UserAgent "BalaurVoiceSetup/1.0" -Uri "https://commons.wikimedia.org/wiki/Special:FilePath/Alison_Balsom,_audio_description_of_Shakespeare%27s_Globe_Theatre_Auditorium.ogg" -OutFile E:\Balaur\balsom.ogg
+   docker cp E:\Balaur\balsom.ogg chatterbox-tts-api-uv-gpu:/tmp/balsom.ogg
+   docker exec chatterbox-tts-api-uv-gpu /app/.venv/bin/python -c "import soundfile as sf; d,sr=sf.read('/tmp/balsom.ogg'); sf.write('/tmp/lyra.wav', d[int(158*sr):int(183*sr)], sr)"
+   docker cp chatterbox-tts-api-uv-gpu:/tmp/lyra.wav E:\Balaur\lyra-alison.wav
+   curl.exe -F "voice_file=@E:\Balaur\lyra-alison.wav" -F voice_name=lyra http://localhost:4123/voices
+   ```
+   To replace her later, `curl.exe -X DELETE http://localhost:4123/voices/lyra` first. A cloned real voice is for
+   your own listening only. The older way – a sample made on the server from Kokoro:
    ```
    set -a; . ~/.claude/channels/raybanclaude/.env; set +a
    curl -s "$OPENAI_TTS_URL" -H 'Content-Type: application/json' -o /tmp/lyra.mp3 -d '{"model":"kokoro","voice":"af_nicole","speed":0.95,"response_format":"mp3","input":"Settle in, and get comfortable. Tonight we are going somewhere far away, to a little town at the edge of the woods, where the lights stay on late and nobody is quite who they seem. Whoa, you might say, that sounds like trouble. And you would be right. Let us begin."}'
