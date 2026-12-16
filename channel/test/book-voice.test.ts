@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chatterboxBody, chatterboxConfig, cleanTake, hasTail, isWav, levelStyle, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
+import { chatterboxBody, chatterboxConfig, cleanTake, hasTail, hissFrames, isWav, levelStyle, longestHiss, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
 
 const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 
@@ -119,5 +119,56 @@ describe('Chatterbox takes that run on past the text', () => {
     expect(calls.n).toBe(3)
     expect(wavSeconds(got!)).toBeCloseTo(7, 3)
     expect(await cleanTake(async () => null, LINE, 3)).toBeNull()
+  })
+})
+
+describe('hiss in a take', () => {
+  const RATE = 24000
+  /** 16-bit mono WAV from parts: "voice" = a 200 Hz tone, "hiss" = noise flipping sign almost every sample, "quiet" = silence */
+  const take = (...parts: Array<[ 'voice' | 'hiss' | 'quiet', number ]>): Buffer => {
+    const samples = parts.flatMap(([kind, seconds]) => Array.from({ length: Math.round(seconds * RATE) }, (_, i) =>
+      kind === 'voice' ? Math.round(8000 * Math.sin(2 * Math.PI * 200 * i / RATE))
+        : kind === 'hiss' ? (i % 3 === 0 ? 1500 : -1500) * (i % 7 === 0 ? 0.5 : 1) : 0))
+    const data = Buffer.alloc(samples.length * 2)
+    samples.forEach((v, i) => data.writeInt16LE(Math.round(v), i * 2))
+    const head = Buffer.alloc(44)
+    head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8, 'latin1')
+    head.write('fmt ', 12, 'latin1'); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22)
+    head.writeUInt32LE(RATE, 24); head.writeUInt32LE(RATE * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34)
+    head.write('data', 36, 'latin1'); head.writeUInt32LE(data.length, 40)
+    return Buffer.concat([head, data])
+  }
+  const LINE = '“What, trying to rob a bunch of troll gangsters?”'
+
+  test('a voice and silence are not hiss; a second of noise is', () => {
+    expect(longestHiss(hissFrames(take(['voice', 2], ['quiet', 0.5])))).toBe(0)
+    expect(longestHiss(hissFrames(take(['voice', 1], ['hiss', 1], ['voice', 1])))).toBeCloseTo(1, 1)
+  })
+
+  test('an "s"-long hiss is no fault; a long hiss before the line is', () => {
+    expect(takeFault(LINE, take(['voice', 3], ['hiss', 0.2], ['voice', 0.5]))).toBe(0)
+    expect(takeFault(LINE, take(['hiss', 1.5], ['voice', 3.5]))).toBeCloseTo(1.5, 1)
+  })
+
+  test('a hissing take is voiced again', async () => {
+    const takes = [take(['hiss', 1.5], ['voice', 3.5]), take(['voice', 3.5])]
+    const calls = { n: 0 }
+    const got = await cleanTake(async () => takes[calls.n++] ?? null, LINE, 3)
+    expect(calls.n).toBe(2)
+    expect(takeFault(LINE, got!)).toBe(0)
+  })
+
+  test('when every take hisses, the hiss is cut off the edges of the best one', async () => {
+    const hissing = take(['hiss', 1.5], ['voice', 3], ['hiss', 0.6])
+    const got = await cleanTake(async () => hissing, LINE, 3)
+    expect(wavSeconds(got!)).toBeCloseTo(3, 1)
+    expect(longestHiss(hissFrames(got!))).toBe(0)
+    expect(got!.readUInt32LE(40)).toBe(got!.length - 44)
+    expect(got!.readUInt32LE(4)).toBe(got!.length - 8)
+  })
+
+  test('a take that is all voice is left as it is', () => {
+    const clean = take(['voice', 2])
+    expect(trimEdgeHiss(clean)).toBe(clean)
   })
 })
