@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chatterboxBody, chatterboxConfig, cleanTake, hasTail, hissFrames, isWav, levelStyle, longestHiss, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
+import { chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
 
 const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 
@@ -124,11 +124,17 @@ describe('Chatterbox takes that run on past the text', () => {
 
 describe('hiss in a take', () => {
   const RATE = 24000
-  /** 16-bit mono WAV from parts: "voice" = a 200 Hz tone, "hiss" = noise flipping sign almost every sample, "quiet" = silence */
-  const take = (...parts: Array<[ 'voice' | 'hiss' | 'quiet', number ]>): Buffer => {
-    const samples = parts.flatMap(([kind, seconds]) => Array.from({ length: Math.round(seconds * RATE) }, (_, i) =>
-      kind === 'voice' ? Math.round(8000 * Math.sin(2 * Math.PI * 200 * i / RATE))
-        : kind === 'hiss' ? (i % 3 === 0 ? 1500 : -1500) * (i % 7 === 0 ? 0.5 : 1) : 0))
+  /**
+   * 16-bit mono WAV from parts: "voice" = syllables of a 200 Hz tone (0.15 s on, 0.1 s off, as words rise and fall),
+   * "hum" = the tone swelling and fading smoothly, "hiss" = noise flipping sign almost every sample, "quiet" = silence
+   */
+  const take = (...parts: Array<[ 'voice' | 'hum' | 'hiss' | 'quiet', number ]>): Buffer => {
+    const samples = parts.flatMap(([kind, seconds]) => Array.from({ length: Math.round(seconds * RATE) }, (_, i) => {
+      const tone = Math.sin(2 * Math.PI * 200 * i / RATE)
+      if (kind === 'voice') return (i / RATE) % 0.25 < 0.15 ? Math.round(8000 * tone) : 0
+      if (kind === 'hum') return Math.round(3000 * Math.sin(Math.PI * i / (seconds * RATE)) * tone + 300 * tone)
+      return kind === 'hiss' ? (i % 3 === 0 ? 1500 : -1500) * (i % 7 === 0 ? 0.5 : 1) : 0
+    }))
     const data = Buffer.alloc(samples.length * 2)
     samples.forEach((v, i) => data.writeInt16LE(Math.round(v), i * 2))
     const head = Buffer.alloc(44)
@@ -139,6 +145,18 @@ describe('hiss in a take', () => {
     return Buffer.concat([head, data])
   }
   const LINE = '“What, trying to rob a bunch of troll gangsters?”'
+
+  test('words are no hum; a moan swelling and fading after the line is', () => {
+    expect(longestRun(humFrames(take(['voice', 3])))).toBeLessThan(0.8)
+    expect(longestRun(humFrames(take(['voice', 1.25], ['hum', 2])))).toBeGreaterThan(1.5)
+    expect(takeFault('“He likes me better.”', take(['voice', 1.25], ['hum', 2]))).toBeGreaterThan(1.5)
+  })
+
+  test('only hiss at the edges counts: faint noise in a pause inside a sentence is room tone', () => {
+    expect(edgeHiss(hissFrames(take(['voice', 2], ['hiss', 1], ['voice', 2])))).toBe(0)
+    expect(edgeHiss(hissFrames(take(['voice', 2], ['hiss', 1])))).toBeCloseTo(1, 1)
+    expect(edgeHiss(hissFrames(take(['hiss', 1], ['voice', 2])))).toBeCloseTo(1, 1)
+  })
 
   test('a voice and silence are not hiss; a second of noise is', () => {
     expect(longestHiss(hissFrames(take(['voice', 2], ['quiet', 0.5])))).toBe(0)
@@ -170,5 +188,20 @@ describe('hiss in a take', () => {
   test('a take that is all voice is left as it is', () => {
     const clean = take(['voice', 2])
     expect(trimEdgeHiss(clean)).toBe(clean)
+  })
+})
+
+describe('Lyra\'s pace', () => {
+  test('until 20 clean takes are in, a slow 10 characters a second plus 1.2 s is allowed', () => {
+    expect(new Pace().limit('x'.repeat(20))).toBeCloseTo(3.2, 5)
+  })
+
+  test('then a take may be half again her usual pace plus 0.6 s', () => {
+    const pace = new Pace()
+    Array.from({ length: 20 }, () => pace.record('x'.repeat(60), 4)) // 15 characters a second
+    // "He likes me better" (20 chars): 1.33 s usual → 2.6 s allowed; the take with the moan was 3.3 s
+    expect(pace.limit('x'.repeat(20))).toBeCloseTo(20 / 15 * 1.5 + 0.6, 5)
+    expect(hasTail('x'.repeat(20), 3.3, pace)).toBe(true)
+    expect(hasTail('x'.repeat(20), 2.0, pace)).toBe(false)
   })
 })

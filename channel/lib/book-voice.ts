@@ -89,49 +89,104 @@ export function wavSeconds(audio: Uint8Array): number | null {
 const is16BitMono = (buf: Buffer): boolean =>
   buf.readUInt16LE(C.WAV_CHANNELS_OFFSET) === 1 && buf.readUInt16LE(C.WAV_BITS_OFFSET) === C.PCM16_BITS
 
-/**
- * One flag per 20 ms frame: is it hiss? Hiss is sound (above a quiet floor) that crosses zero far more often than a voice
- * does – a voice crosses at 5–15 % of its samples, hiss at 35 % or more. An "s" in a word is hissy too, but short.
- */
-export function hissFrames(audio: Uint8Array): boolean[] {
+/** Loudness (RMS, full scale 1) and share of samples crossing zero, per 40 ms frame; [] if not 16-bit mono WAV */
+export function takeFrames(audio: Uint8Array): { level: number, crossings: number }[] {
   const pcm = pcmOf(audio)
   if (!pcm || !is16BitMono(pcm.buf)) return []
-  const size = Math.max(1, Math.round(pcm.rate * C.HISS_FRAME_S))
+  const size = Math.max(1, Math.round(pcm.rate * C.TAKE_FRAME_S))
   const count = Math.floor((pcm.buf.length - pcm.data) / C.PCM16_BYTES / size)
   const sample = (i: number): number => pcm.buf.readInt16LE(pcm.data + i * C.PCM16_BYTES) / C.PCM16_FULL_SCALE
   return Array.from({ length: count }, (_, f) => {
     const values = Array.from({ length: size }, (_, k) => sample(f * size + k))
-    const rms = Math.sqrt(values.reduce((sum, v) => sum + v * v, 0) / size)
+    const level = Math.sqrt(values.reduce((sum, v) => sum + v * v, 0) / size)
     const crossings = values.reduce((n, v, k) => n + (k > 0 && (v >= 0) !== (values[k - 1] >= 0) ? 1 : 0), 0)
-    return rms > C.HISS_FLOOR && crossings / size >= C.HISS_CROSSINGS
+    return { level, crossings: crossings / size }
   })
 }
 
-/** Seconds of the longest run of hiss frames */
-export function longestHiss(frames: boolean[]): number {
-  const runs = frames.reduce((acc, hiss) => {
-    const run = hiss ? acc.run + 1 : 0
+/**
+ * One flag per frame: is it hiss? Hiss is sound, however faint, that crosses zero far more often than a voice does –
+ * a voice crosses at 2–10 % of its samples, Chatterbox's hiss at 20–50 %. An "s" in a word is hissy too, but short.
+ */
+export function hissFrames(audio: Uint8Array): boolean[] {
+  return takeFrames(audio).map(f => f.level > C.HISS_FLOOR && f.crossings >= C.HISS_CROSSINGS)
+}
+
+const decibels = (level: number): number => C.DB_PER_DECADE * Math.log10(Math.max(level, Number.MIN_VALUE))
+
+/**
+ * One flag per frame: is it part of a hum? Words rise and fall several times a second; the moan Chatterbox sometimes
+ * makes after a line swells and fades smoothly. A frame is smooth when it is clearly audible, voiced (not hiss) and
+ * within 4.5 dB of the frame before; a long smooth run is a hum, not words.
+ */
+export function humFrames(audio: Uint8Array): boolean[] {
+  const frames = takeFrames(audio)
+  return frames.map((f, i) => i > 0 && f.level > C.HUM_FLOOR && frames[i - 1].level > C.HUM_FLOOR && f.crossings < C.HISS_CROSSINGS
+    && Math.abs(decibels(f.level) - decibels(frames[i - 1].level)) < C.HUM_STEP_DB)
+}
+
+/** Seconds of the longest run of flagged frames */
+export function longestRun(frames: boolean[]): number {
+  const runs = frames.reduce((acc, on) => {
+    const run = on ? acc.run + 1 : 0
     return { run, longest: Math.max(acc.longest, run) }
   }, { run: 0, longest: 0 })
-  return runs.longest * C.HISS_FRAME_S
+  return runs.longest * C.TAKE_FRAME_S
+}
+export const longestHiss = longestRun
+
+/**
+ * Seconds of the longest hiss at a take's edges: one starting in its first 0.3 s or ending in its last 0.8 s (a click
+ * may follow it). Faint noise in a pause inside a sentence is a room's tone, as in any recording – only Chatterbox's
+ * lead-ins and run-ons count.
+ */
+export function edgeHiss(frames: boolean[]): number {
+  const lead = Math.round(C.HISS_LEAD_ZONE_S / C.TAKE_FRAME_S)
+  const end = frames.length - Math.round(C.HISS_END_ZONE_S / C.TAKE_FRAME_S)
+  const runs = [...frames, false].reduce<{ start: number, runs: Array<[number, number]> }>((acc, on, i) =>
+    on ? (acc.start < 0 ? { ...acc, start: i } : acc)
+      : acc.start >= 0 ? { start: -1, runs: [...acc.runs, [acc.start, i]] } : acc, { start: -1, runs: [] }).runs
+  return runs
+    .filter(([from, to]) => from <= lead || to >= end)
+    .reduce((longest, [from, to]) => Math.max(longest, (to - from) * C.TAKE_FRAME_S), 0)
+}
+
+/**
+ * How long Lyra takes per character, learnt from clean takes (median of the latest ones). Until enough are in, a slow
+ * 10 characters a second stands in.
+ */
+export class Pace {
+  private rates: number[] = []
+  record(text: string, seconds: number): void {
+    if (text.length === 0) return
+    this.rates = [...this.rates, seconds / text.length].slice(-C.PACE_SAMPLES)
+  }
+  /** The longest a take of `text` may be before the rest counts as a tail */
+  limit(text: string): number {
+    if (this.rates.length < C.PACE_MIN_SAMPLES) return text.length / C.CHATTERBOX_SLOW_CHARS_PER_SECOND + C.CHATTERBOX_TAIL_ROOM_S
+    const sorted = [...this.rates].sort((a, b) => a - b)
+    const median = sorted[Math.floor(sorted.length / 2)]
+    return text.length * median * C.PACE_ALLOWANCE + C.PACE_ROOM_S
+  }
 }
 
 /**
  * Did Chatterbox run on past the text? It sometimes keeps making sound after the last word (its log says
- * "forcing EOS token, long_tail=True") – heard as a burp or babble. Lyra reads about 12–17 characters a second, so a
- * take longer than the text at a slow 10 a second plus a little room has a tail. "Troll gangsters?" (49 chars): 6.1 s.
+ * "forcing EOS token, long_tail=True") – heard as a burp, a moan or babble. "Troll gangsters?" (49 chars): 6.1 s
+ * while Lyra's pace is not learnt yet.
  */
-export function hasTail(text: string, seconds: number): boolean {
-  return seconds > text.length / C.CHATTERBOX_SLOW_CHARS_PER_SECOND + C.CHATTERBOX_TAIL_ROOM_S
+export function hasTail(text: string, seconds: number, pace: Pace = new Pace()): boolean {
+  return seconds > pace.limit(text)
 }
 
-/** Seconds of sound in a take that are not the text: a tail past its length plus a long hiss. 0 = clean. */
-export function takeFault(text: string, audio: Uint8Array): number {
+/** Seconds of sound in a take that are not the text: a tail past its length, a long hiss at its edges, a hum. 0 = clean. */
+export function takeFault(text: string, audio: Uint8Array, pace: Pace = new Pace()): number {
   const seconds = wavSeconds(audio)
   if (seconds === null) return 0
-  const tail = hasTail(text, seconds) ? seconds - text.length / C.CHATTERBOX_SLOW_CHARS_PER_SECOND : 0
-  const hiss = longestHiss(hissFrames(audio))
-  return tail + (hiss >= C.HISS_RUN_S ? hiss : 0)
+  const tail = hasTail(text, seconds, pace) ? seconds - pace.limit(text) : 0
+  const hiss = edgeHiss(hissFrames(audio))
+  const hum = longestRun(humFrames(audio))
+  return tail + (hiss >= C.HISS_RUN_S ? hiss : 0) + (hum >= C.HUM_RUN_S ? hum : 0)
 }
 
 /** The take with hiss cut off its start and end (a voice never starts or ends on a hiss); other takes as they are */
@@ -142,7 +197,7 @@ export function trimEdgeHiss(audio: Buffer): Buffer {
   const lead = frames.findIndex(hiss => !hiss)
   const last = frames.findLastIndex(hiss => !hiss)
   if (lead < 0) return audio
-  const frameBytes = Math.max(1, Math.round(pcm.rate * C.HISS_FRAME_S)) * C.PCM16_BYTES
+  const frameBytes = Math.max(1, Math.round(pcm.rate * C.TAKE_FRAME_S)) * C.PCM16_BYTES
   const from = pcm.data + lead * frameBytes
   const to = last === frames.length - 1 ? pcm.buf.length : pcm.data + (last + 1) * frameBytes
   if (from === pcm.data && to === pcm.buf.length) return audio
@@ -153,16 +208,20 @@ export function trimEdgeHiss(audio: Buffer): Buffer {
 }
 
 /**
- * Up to `takes` Chatterbox takes of `text`: the first clean one (no tail, no long hiss), else the least faulty with
- * hiss cut off its edges. Null when the voice failed.
+ * Up to `takes` Chatterbox takes of `text`: the first clean one (no tail, no long hiss, no hum), else the least faulty
+ * with hiss cut off its edges. A clean take teaches `pace` how fast Lyra reads. Null when the voice failed.
  */
-export async function cleanTake(generate: () => Promise<Buffer | null>, text: string, takes: number, best: { audio: Buffer, fault: number } | null = null): Promise<Buffer | null> {
+export async function cleanTake(generate: () => Promise<Buffer | null>, text: string, takes: number, pace: Pace = new Pace(), best: { audio: Buffer, fault: number } | null = null): Promise<Buffer | null> {
   if (takes <= 0) return best ? trimEdgeHiss(best.audio) : null
   const audio = await generate()
   if (!audio) return best ? trimEdgeHiss(best.audio) : null
-  const fault = takeFault(text, audio)
-  if (fault === 0) return audio
-  return cleanTake(generate, text, takes - 1, best && best.fault <= fault ? best : { audio, fault })
+  const fault = takeFault(text, audio, pace)
+  if (fault === 0) {
+    const seconds = wavSeconds(audio)
+    if (seconds !== null) pace.record(text, seconds)
+    return audio
+  }
+  return cleanTake(generate, text, takes - 1, pace, best && best.fault <= fault ? best : { audio, fault })
 }
 
 /** Does this error say the voice server could not be reached (the PC is off or asleep)? */
