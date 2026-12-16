@@ -12,6 +12,7 @@ import { join } from 'path'
 import * as C from './constants.ts'
 import { applyStructure, cleanLines, speechChunks, splitPages, type Chapter } from './book-text.ts'
 import { runStructurePass } from './book-claude.ts'
+import { spokenForm } from './speech.ts'
 import { findCover, type Download } from './book-cover.ts'
 import { ebookFields, withoutBookExt, type BookFormat } from './book-format.ts'
 import {
@@ -137,7 +138,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     rmSync(work, { recursive: true, force: true })
     mkdirSync(work, { recursive: true })
     mkdirSync(join(dir, AUDIO), { recursive: true })
-    const files = await renderChunks(speechChunks(spoken({ title: chapter.title, text }), C.BOOK_CHUNK_CHARS), 0, work, [])
+    const files = await renderChunks(speechChunks(spokenForm(spoken({ title: chapter.title, text })), C.BOOK_CHUNK_CHARS), 0, work, [])
     if (!files) return null
     const list = join(work, 'list.txt')
     writeFileSync(list, files.map(f => `file '${f}'`).join('\n'))

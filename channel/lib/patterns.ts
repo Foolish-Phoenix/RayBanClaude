@@ -356,3 +356,17 @@ export const EBOOK_META_FIELD = /^(Title|Author\(s\))\s*:\s*(\S.*?)\s*$/gm
 // The sort form Calibre adds after authors. Matches: " [Dalton, Michael]" in "Michael Dalton [Dalton, Michael]"; rejects: "Michael Dalton", "[Draft] Notes".
 // https://regex101.com/?flavor=javascript&regex=%5Cs%2A%5C%5B%5B%5E%5C%5D%5D%2A%5C%5D%5Cs%2A%24&flags=gm&testString=Michael%20Dalton%20%5BDalton%2C%20Michael%5D%0AMichael%20Dalton%0A%5BDraft%5D%20Notes
 export const AUTHOR_SORT = /\s*\[[^\]]*\]\s*$/
+
+// A title before a name, said in full for the voice ("Mr." → "Mister"). Matches: "Mr." in "Mr. Winchester", "Dr." in "Dr. Jones";
+// rejects: "Hmmr. Then" (inside a word), "MR. SMITH" (capitals), "Mr.Smith" (no space after).
+// https://regex101.com/?flavor=javascript&regex=%5Cb%28Mr%7CMrs%7CMs%7CDr%7CProf%7CCapt%7CLt%7CSgt%7CRev%7CMt%29%5C.%28%3F%3D%5Cs%7C%24%29&flags=gm&testString=Mr.%20Winchester%0ADr.%20Jones%0AHmmr.%20Then%0AMR.%20SMITH%0AMr.Smith
+export const TITLE_ABBREVIATION = /\b(Mr|Mrs|Ms|Dr|Prof|Capt|Lt|Sgt|Rev|Mt)\.(?=\s|$)/g
+
+// Jr., Sr. and vs. – said in full; the full stop stays only when a new sentence follows. Matches: "Jr." in "Smith Jr. said",
+// "vs." in "elves vs. goblins"; rejects: "Jrs.", "SR. X".
+// https://regex101.com/?flavor=javascript&regex=%5Cb%28Jr%7CSr%7Cvs%29%5C.%28%3F%3D%5Cs%7C%24%29&flags=gm&testString=Smith%20Jr.%20said%0Aelves%20vs.%20goblins%0AJrs.%0ASR.%20X
+export const SUFFIX_ABBREVIATION = /\b(Jr|Sr|vs)\.(?=\s|$)/g
+
+// A new sentence right after (space, then a capital letter). Matches: " He left"; rejects: " said hi", "He".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Cs%2B%5Cp%7BLu%7D&flags=gmu&testString=%20He%20left%0A%20said%20hi%0AHe
+export const NEW_SENTENCE_AHEAD = /^\s+\p{Lu}/u

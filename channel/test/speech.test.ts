@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { spokenForm, splitForSpeech } from '../lib/speech.ts'
+import { spokenAbbreviations, spokenForm, splitForSpeech } from '../lib/speech.ts'
 
 describe('splitting a reply for speech', () => {
   test('a short first sentence takes the next one along', () => {
@@ -51,5 +51,28 @@ describe('how the name is said', () => {
     expect(spokenForm("BALAUR's heads: Atlas, balaur")).toBe("Bay-lore's heads: Atlas, Bay-lore")
     expect(spokenForm('Balaurs')).toBe('Balaurs')
     expect(spokenForm('Nothing to change')).toBe('Nothing to change')
+  })
+})
+
+describe('titles are said in full, so the voice does not stop after them', () => {
+  test('Mr., Mrs., Ms., Dr. and other titles before a name lose the period', () => {
+    expect(spokenAbbreviations('Mr. Winchester met Mrs. Hale and Ms. Lee.')).toBe('Mister Winchester met Missus Hale and Miz Lee.')
+    expect(spokenAbbreviations('Dr. Jones, Prof. Ash, Capt. Reed, Lt. Dan, Sgt. Pepper, Rev. Green, Mt. Hood'))
+      .toBe('Doctor Jones, Professor Ash, Captain Reed, Lieutenant Dan, Sergeant Pepper, Reverend Green, Mount Hood')
+  })
+
+  test('Jr., Sr. and vs. keep a full stop only where a new sentence starts', () => {
+    expect(spokenAbbreviations('John Smith Jr. said hi. Then Sam Sr. He left.')).toBe('John Smith Junior said hi. Then Sam Senior. He left.')
+    expect(spokenAbbreviations('Elves vs. goblins')).toBe('Elves versus goblins')
+  })
+
+  test('words that only end like a title are left alone', () => {
+    expect(spokenAbbreviations('He said Hmmr. Then dry. And Mr.')).toBe('He said Hmmr. Then dry. And Mister')
+    expect(spokenAbbreviations('MR. SMITH')).toBe('MR. SMITH')
+  })
+
+  test('a reply is not split after a title', () => {
+    expect(splitForSpeech('Mr. Winchester fixed the sewer line for the whole park today. Then he slept.').first)
+      .toBe('Mister Winchester fixed the sewer line for the whole park today.')
   })
 })
