@@ -53,7 +53,7 @@ heads' voice. Without `BOOK_TTS_URL` books use Kokoro as before.
 iwr https://raw.githubusercontent.com/Foolish-Phoenix/RayBanClaude/claude/affectionate-mendel-kv55w9/chatterbox-setup.ps1 -OutFile $env:TEMP\chatterbox-setup.ps1
 powershell -ExecutionPolicy Bypass -File $env:TEMP\chatterbox-setup.ps1
 ```
-Keep everything on E: – in Docker Desktop set Settings > Resources > Advanced > Disk image location to `E:\\Docker` first (the script stops if Docker's disk is still on C:). It stops once after installing Docker Desktop (restart, open Docker Desktop, run it again) and ends by playing a test line.
+Keep everything on E: – in Docker Desktop set Settings > Resources > Advanced > Disk image location to `E:\Docker` first (the script warns if Docker's disk is still on C:). It stops once after installing Docker Desktop (restart, open Docker Desktop, run it again) and ends by playing a test line.
 
 1. On the PC: install Docker Desktop (WSL 2 backend; NVIDIA GPU support comes with a current NVIDIA driver). Then in
    PowerShell:

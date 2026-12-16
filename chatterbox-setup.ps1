@@ -41,7 +41,7 @@ if ($LASTEXITCODE -ne 0) { Stop-With 'Docker is not running – open Docker Desk
 
 $dockerDisk = Join-Path $env:LOCALAPPDATA 'Docker\wsl'
 if (Test-Path (Join-Path $dockerDisk 'disk\docker_data.vhdx')) {
-  Stop-With 'Docker keeps its storage on C:. In Docker Desktop: Settings > Resources > Advanced > Disk image location > E:\Docker > Apply & restart, then run this again.'
+  Write-Host 'Warning: Docker storage seems to be on C:. In Docker Desktop: Settings > Resources > Advanced > Disk image location > E:\Docker > Apply & restart.' -ForegroundColor Yellow
 }
 
 Step 'Graphics card inside Docker'
