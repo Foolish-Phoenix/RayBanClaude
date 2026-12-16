@@ -74,6 +74,9 @@ ocrmypdf in.pdf out.pdf
 
 ## Where things are
 
+The cover is page 1 of the PDF only when page 1 is a full-page picture; otherwise the server fetches the book's cover from
+Open Library (openlibrary.org) by the title and author Claude read from the title page – nothing else is sent.
+
 `~/.claude/channels/raybanclaude/books/<id>/` holds `book.json` (title, chapters, position), `source.pdf`, `cover.jpg`,
 `chapters/NNN.txt` and `audio/NNN.mp3`. Deleting a book in the app removes the folder; its fingerprint stays, so the
 folder check does not bring it back. The app streams chapters by default and can download a book for offline listening.

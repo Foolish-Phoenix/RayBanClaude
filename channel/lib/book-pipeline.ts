@@ -1,6 +1,7 @@
 /**
  * Audiobooks: from a PDF to chapter audio, one book at a time. Steps: fingerprint → copy → pdfinfo (title, author) →
- * pdftotext → code cleanup → Claude's structure pass → chapters/NNN.txt → cover → Kokoro chunk by chunk (waiting while
+ * pdftotext → code cleanup → Claude's structure pass (also the title and author) → chapters/NNN.txt → cover (page 1 if it
+ * is one, else Open Library – lib/book-cover.ts) → Kokoro chunk by chunk (waiting while
  * Balaur speaks) → ffmpeg joins a chapter into audio/NNN.mp3 → ffprobe reads its length. A book is listed once its first
  * chapter plays; a failure keeps the chapters already done, and Retry continues where it stopped.
  */
@@ -11,6 +12,7 @@ import { join } from 'path'
 import * as C from './constants.ts'
 import { applyStructure, cleanLines, speechChunks, splitPages, type Chapter } from './book-text.ts'
 import { runStructurePass } from './book-claude.ts'
+import { findCover, type Download } from './book-cover.ts'
 import {
   allBooks, bookDir, bookIdFor, isBookId, knownFingerprints, readBook, rememberFingerprint, writeBook, type Book, type BookChapter,
 } from './books.ts'
@@ -22,6 +24,8 @@ export interface PipelineDeps {
   readonly run: Runner
   readonly tts: (text: string) => Promise<Buffer | null>
   readonly voiceBusy: () => boolean
+  /** Fetches the cover search and image from Open Library */
+  readonly download: Download
   /** A server voice (Kokoro) is set up – without it a book would fail after Claude's pass */
   readonly ttsReady: () => boolean
   readonly onUpdate: (book: Book, firstPlayable: boolean) => void
@@ -41,7 +45,7 @@ const SOURCE = 'source.pdf'
 const CHAPTERS = 'chapters'
 const AUDIO = 'audio'
 const WORK = 'work'
-const COVER_BASE = 'cover'
+const COVER = 'cover.jpg'
 const PDF_EXT = '.pdf'
 const PAGE_BREAK = '\f'
 const SENTENCE_ENDS: readonly string[] = ['.', '!', '?', ':']
@@ -167,16 +171,17 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const chars = pages.join('').split(WHITESPACE_RUN).join('').length
     if (chars < pages.length * C.MIN_TEXT_CHARS_PER_PAGE) return failed(book, NO_TEXT)
     const lines = cleanLines(pages)
-    const chapters = await runStructurePass(lines, run, deps.model)
-      .then(s => applyStructure(lines, s))
-      .catch(() => null)
-    if (!chapters || chapters.length === 0) return failed(book, PASS_FAILED)
+    const structure = await runStructurePass(lines, run, deps.model).catch(() => null)
+    const chapters = structure ? applyStructure(lines, structure) : []
+    if (chapters.length === 0) return failed(book, PASS_FAILED)
     rmSync(join(dir, CHAPTERS), { recursive: true, force: true })
     rmSync(join(dir, AUDIO), { recursive: true, force: true })
     mkdirSync(join(dir, CHAPTERS), { recursive: true })
     chapters.forEach((c, i) => writeFileSync(chapterText(root, book.id, i), c.text))
-    await run(['pdftoppm', '-f', '1', '-l', '1', '-jpeg', '-scale-to', String(C.BOOK_COVER_PX), '-singlefile', join(dir, SOURCE), join(dir, COVER_BASE)], C.PDF_TOOL_TIMEOUT_MS)
-    const { failedAt: _f, error: _e, ...rest } = book
+    const title = structure?.book?.title ?? book.title
+    const author = structure?.book?.author ?? book.author
+    await findCover({ run, download: deps.download, pdf: join(dir, SOURCE), out: join(dir, COVER), title, ...(author ? { author } : {}) })
+    const { failedAt: _f, error: _e, ...rest } = { ...book, title, ...(author ? { author } : {}) }
     return save({ ...rest, status: 'rendering', chapters: chapters.map(c => ({ title: c.title, chars: c.text.length })) })
   }
 

@@ -17,20 +17,25 @@ const PAGE_TEXT = Array.from({ length: PAGES }, (_, i) =>
 const STRUCTURE = (stdin: string): string => {
   const lines = stdin.split('\n').filter(l => l.startsWith('L'))
   const at = (title: string): number => Number(lines.find(l => l.endsWith(`: ${title}`))?.match(/^L(\d+)/)?.[1])
-  return JSON.stringify({ chapters: [{ line: at('Chapter One'), title: 'Chapter One' }, { line: at('Chapter Two'), title: 'Chapter Two' }], skip: [], footnoteMarkers: false })
+  return JSON.stringify({
+    chapters: [{ line: at('Chapter One'), title: 'Chapter One' }, { line: at('Chapter Two'), title: 'Chapter Two' }], skip: [], footnoteMarkers: false,
+    book: { title: 'The Hobbit', author: 'J. R. R. Tolkien' },
+  })
 }
 
-interface Fake { deps: PipelineDeps; ran: string[]; updates: [Book, boolean][]; sleeps: number[]; ttsCalls: string[] }
+interface Fake { deps: PipelineDeps; ran: string[]; updates: [Book, boolean][]; sleeps: number[]; ttsCalls: string[]; asked: string[] }
 
 function fake(over: Partial<PipelineDeps> = {}, pdftotext = PAGE_TEXT): Fake {
   const ran: string[] = []
   const updates: [Book, boolean][] = []
   const sleeps: number[] = []
   const ttsCalls: string[] = []
+  const asked: string[] = []
   const run: Runner = async (cmd, _ms, stdin) => {
     ran.push(cmd[0]!)
     const answers: Record<string, () => string> = {
-      pdfinfo: () => 'Title:          The Hobbit\nAuthor:         J. R. R. Tolkien\nPages:          8\n',
+      pdfinfo: () => 'Title:          Microsoft Word - hobbit_final.docx\nPages:          8\nPage size:      612 x 792 pts\n',
+      pdfimages: () => '',
       pdftotext: () => pdftotext,
       claude: () => STRUCTURE(stdin ?? ''),
       pdftoppm: () => '',
@@ -43,12 +48,13 @@ function fake(over: Partial<PipelineDeps> = {}, pdftotext = PAGE_TEXT): Fake {
     root: mkdtempSync(join(tmpdir(), 'pipeline-')), run, model: 'sonnet',
     tts: async text => { ttsCalls.push(text); return Buffer.from('mp3') },
     voiceBusy: () => false,
+    download: async url => { asked.push(url); return null },
     ttsReady: () => true,
     onUpdate: (book, first) => { updates.push([book, first]) },
     sleep: async ms => { sleeps.push(ms) },
     ...over,
   }
-  return { deps, ran, updates, sleeps, ttsCalls }
+  return { deps, ran, updates, sleeps, ttsCalls, asked }
 }
 
 const pdf = (content = 'pdf bytes'): string => {
@@ -73,6 +79,7 @@ describe('book pipeline', () => {
     expect(f.updates.filter(([, first]) => first).length).toBe(1)
     expect(listBooks(f.deps.root).length).toBe(1)
     expect(f.ttsCalls[0]?.startsWith('Chapter One.')).toBe(true)
+    expect(f.asked.some(u => u.includes('openlibrary.org') && u.includes('Hobbit'))).toBe(true)
   })
 
   test('scanned PDF fails before Claude is asked', async () => {

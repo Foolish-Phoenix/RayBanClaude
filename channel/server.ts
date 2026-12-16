@@ -66,6 +66,7 @@ import { findMagick, latestPhoto, pruneEdits, resolvePhoto, runEdit, spawnRunner
 import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/instructions.ts'
 import type { HeadId, HeadVoice } from './lib/heads.ts'
 import { createPipeline } from './lib/book-pipeline.ts'
+import { webDownload } from './lib/book-cover.ts'
 import { createBookService, type BooksWire } from './lib/book-service.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
 
@@ -633,6 +634,7 @@ const bookPipeline = createPipeline({
   run: spawnRunner,
   tts: bookTts,
   voiceBusy: () => voiceInFlight > 0,
+  download: webDownload,
   ttsReady: () => !!tts.openaiUrl,
   onUpdate: (book, firstPlayable) => {
     if (firstPlayable) log(`📚 "${book.title}" can be played`)

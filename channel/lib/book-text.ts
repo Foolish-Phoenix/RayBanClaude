@@ -17,6 +17,13 @@ export interface Structure {
   readonly chapters: readonly { readonly line: number; readonly title: string }[]
   readonly skip: readonly { readonly from: number; readonly to: number }[]
   readonly footnoteMarkers: boolean
+  /** From the first section only: the title and author as the title page prints them */
+  readonly book?: BookInfo
+}
+
+export interface BookInfo {
+  readonly title?: string
+  readonly author?: string
 }
 
 export interface Chapter {

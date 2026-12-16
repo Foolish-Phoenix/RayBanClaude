@@ -41,6 +41,18 @@ describe('parsing', () => {
     expect(p).toContain('JSON')
   })
 
+  test('the first section also asks for the title and author from the title page', () => {
+    expect(structurePrompt('L0: Hello', true, false)).toContain('"book":{"title"')
+    expect(structurePrompt('L0: Hello', false, true)).not.toContain('"book":{"title"')
+  })
+
+  test('parseStructure keeps the book title and author, cut and trimmed', () => {
+    const raw = `{"chapters":[],"skip":[],"footnoteMarkers":false,"book":{"title":" Dune ","author":"${'y'.repeat(200)}"}}`
+    expect(parseStructure(raw, 0, 10)?.book).toEqual({ title: 'Dune', author: 'y'.repeat(120) })
+    expect(parseStructure('{"chapters":[],"skip":[],"book":{"title":3}}', 0, 10)?.book).toEqual({})
+    expect(parseStructure('{"chapters":[],"skip":[]}', 0, 10)?.book).toBeUndefined()
+  })
+
   test('the command starts Claude without tools or MCP servers', () => {
     expect(claudeCommand('sonnet')).toEqual(['claude', '-p', '--model', 'sonnet', '--output-format', 'text', '--allowedTools', '', '--strict-mcp-config'])
   })

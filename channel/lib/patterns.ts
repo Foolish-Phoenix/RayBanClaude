@@ -335,3 +335,8 @@ export const PARAGRAPH_GAP = /\n\s*\n/u
 // rejects: "a;get x.pdf server.ts;.pdf", "b\".pdf".
 // https://regex101.com/?flavor=javascript&regex=%5E%5B%5E%22%3B%5C%5C%2F%5Cu0000-%5Cu001f%5Cu007f%5D%2B%5C.pdf%24&flags=gmiu&testString=Dune%20%281965%29.pdf%0Aa%3Bget%20x.pdf%20server.ts%3B.pdf%0Ab%22.pdf
 export const SHARE_PDF_NAME = /^[^";\\/\u0000-\u001f\u007f]+\.pdf$/iu
+
+// The page size line of `pdfinfo` output (width and height in points). Matches: "Page size:      612 x 792 pts (letter)"
+// (612, 792), "Page size: 595.276 x 841.89 pts (A4)"; rejects: "Pages: 300", "Page size: 612 x 792 in".
+// https://regex101.com/?flavor=javascript&regex=%5EPage%20size%3A%5Cs%2B%28%5Cd%2B%28%3F%3A%5C.%5Cd%2B%29%3F%29%20x%20%28%5Cd%2B%28%3F%3A%5C.%5Cd%2B%29%3F%29%20pts&flags=gm&testString=Page%20size%3A%20%20%20%20%20%20612%20x%20792%20pts%20%28letter%29%0APage%20size%3A%20595.276%20x%20841.89%20pts%20%28A4%29%0APages%3A%20300%0APage%20size%3A%20612%20x%20792%20in
+export const PDFINFO_PAGE_SIZE = /^Page size:\s+(\d+(?:\.\d+)?) x (\d+(?:\.\d+)?) pts/m

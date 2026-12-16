@@ -6,7 +6,7 @@
  */
 
 import * as C from './constants.ts'
-import { numbered, type Structure } from './book-text.ts'
+import { numbered, type BookInfo, type Structure } from './book-text.ts'
 import type { Runner } from './photo-edit-run.ts'
 import { tmpdir } from 'os'
 
@@ -40,8 +40,11 @@ export function structurePrompt(numberedText: string, first: boolean, last: bool
     'Mark ranges to skip: copyright page, table of contents, index, bibliography, footnote and endnote text,',
     'tables, figure captions, and page furniture (repeated headers, stray page numbers).',
     'Set footnoteMarkers to true if the text has footnote numbers glued to words (like "end.12").',
+    ...(first ? ['Also give the book\'s title and author as the title page or cover prints them (no subtitle, no series).'] : []),
     'Reply with ONLY this JSON and nothing else:',
-    '{"chapters":[{"line":n,"title":"…"}],"skip":[{"from":n,"to":n}],"footnoteMarkers":false}',
+    first
+      ? '{"chapters":[{"line":n,"title":"…"}],"skip":[{"from":n,"to":n}],"footnoteMarkers":false,"book":{"title":"…","author":"…"}}'
+      : '{"chapters":[{"line":n,"title":"…"}],"skip":[{"from":n,"to":n}],"footnoteMarkers":false}',
     '',
     numberedText,
   ].join('\n')
@@ -61,6 +64,19 @@ function objectIn(raw: string): Record<string, unknown> | null {
   }
 }
 
+/** A non-empty string field, trimmed and cut, or nothing */
+function textField(o: Record<string, unknown>, key: string): Record<string, string> {
+  const v = o[key]
+  const text = typeof v === 'string' ? v.trim().slice(0, C.MAX_BOOK_NAME_CHARS) : ''
+  return text ? { [key]: text } : {}
+}
+
+function bookInfo(raw: unknown): BookInfo | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const o = raw as Record<string, unknown>
+  return { ...textField(o, 'title'), ...textField(o, 'author') }
+}
+
 /** Claude's answer for lines from…to, checked: only whole line numbers inside the section survive */
 export function parseStructure(raw: string, from: number, to: number): Structure | null {
   const o = objectIn(raw)
@@ -76,7 +92,8 @@ export function parseStructure(raw: string, from: number, to: number): Structure
       && (r as Range).from <= (r as Range).to)
     .map(r => ({ from: r.from, to: r.to }))
     .sort((a, b) => a.from - b.from)
-  return { chapters, skip, footnoteMarkers: o.footnoteMarkers === true }
+  const book = bookInfo(o.book)
+  return { chapters, skip, footnoteMarkers: o.footnoteMarkers === true, ...(book ? { book } : {}) }
 }
 
 /** `claude -p` for one section: no tools, no MCP servers (the repo's channel must not start a second time); prompt on stdin */
@@ -101,6 +118,7 @@ async function passFrom(lines: readonly string[], ranges: readonly Range[], run:
     chapters: [...done.chapters, ...s.chapters],
     skip: [...done.skip, ...s.skip],
     footnoteMarkers: done.footnoteMarkers || s.footnoteMarkers,
+    ...(done.book ?? s.book ? { book: done.book ?? s.book } : {}),
   }
   return passFrom(lines, rest, run, model, merged)
 }
