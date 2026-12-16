@@ -1,0 +1,88 @@
+# Balaur – Chatterbox on this PC, the voice Lyra reads audiobooks with (docs/AUDIOBOOKS.md).
+# Run in PowerShell as administrator. It stops after installing Docker Desktop: restart the PC, open Docker Desktop
+# once, then run it again – every step it already did is skipped.
+#   powershell -ExecutionPolicy Bypass -File chatterbox-setup.ps1
+
+param(
+  [string]$Server = '192.168.1.190',          # the Balaur server – the only machine let in
+  [string]$Dir = 'C:\Balaur\chatterbox-tts-api',
+  [int]$Port = 4123
+)
+$ErrorActionPreference = 'Stop'
+$Compose = 'docker/docker-compose.uv.gpu.yml'
+$RuleName = 'Chatterbox for Balaur'
+
+function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
+function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow; exit 1 }
+
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+  [Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { Stop-With 'Open PowerShell with "Run as administrator" and run this again.' }
+
+Step 'Graphics card'
+if (-not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { Stop-With 'No NVIDIA driver found – install it from the NVIDIA app or nvidia.com/drivers, then run this again.' }
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
+
+Step 'Git'
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+  winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
+  $env:Path += ';C:\Program Files\Git\cmd'
+}
+git --version
+
+Step 'Docker Desktop'
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+  winget install --id Docker.DockerDesktop -e --accept-source-agreements --accept-package-agreements
+  Stop-With 'Docker Desktop is installed. Restart the PC, open Docker Desktop (accept the terms, skip sign-in, tick Settings > General > "Start Docker Desktop when you sign in"), wait for "Engine running", then run this script again.'
+}
+$ErrorActionPreference = 'Continue'
+docker info *> $null
+if ($LASTEXITCODE -ne 0) { Stop-With 'Docker is not running – open Docker Desktop, wait for "Engine running", then run this again.' }
+
+Step 'Graphics card inside Docker'
+docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi -L
+if ($LASTEXITCODE -ne 0) { Stop-With 'Docker cannot see the graphics card – update the NVIDIA driver and Docker Desktop, then run this again.' }
+
+Step 'Chatterbox'
+if (-not (Test-Path $Dir)) {
+  New-Item -ItemType Directory -Force -Path (Split-Path $Dir) | Out-Null
+  git clone https://github.com/travisvn/chatterbox-tts-api $Dir
+  if ($LASTEXITCODE -ne 0) { Stop-With 'Downloading Chatterbox failed – check the internet connection and run this again.' }
+}
+Set-Location $Dir
+if (-not (Test-Path .env)) {
+  # English model only (books are English); everything else as Chatterbox ships it
+  (Get-Content .env.example) -replace '^USE_MULTILINGUAL_MODEL=.*', 'USE_MULTILINGUAL_MODEL=false' | Set-Content .env
+}
+docker compose -f $Compose up -d
+if ($LASTEXITCODE -ne 0) { Stop-With 'Starting Chatterbox failed – send Claude the lines above.' }
+# Start again by itself after a restart (once Docker Desktop is up)
+$ids = docker compose -f $Compose ps -q
+$ids | ForEach-Object { docker update --restart unless-stopped $_ | Out-Null }
+
+Step 'Firewall (only the Balaur server may connect)'
+if (-not (Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue)) {
+  New-NetFirewallRule -DisplayName $RuleName -Direction Inbound -Protocol TCP -LocalPort $Port -RemoteAddress $Server -Action Allow | Out-Null
+}
+Write-Host "Port $Port open to $Server only"
+
+Step 'Waiting for Chatterbox (the first start downloads the voice model – this can take 10-20 minutes)'
+$deadline = (Get-Date).AddMinutes(30)
+$ready = $false
+while (-not $ready -and (Get-Date) -lt $deadline) {
+  try {
+    Invoke-WebRequest "http://localhost:$Port/voices" -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop | Out-Null
+    $ready = $true
+  } catch {
+    Write-Host '.' -NoNewline
+    Start-Sleep -Seconds 15
+  }
+}
+if (-not $ready) { Stop-With "Chatterbox did not answer yet. Check Docker Desktop > Containers for its log, or run this again later." }
+
+Step 'Test'
+$body = '{"input":"Whoa! Hello, I am Lyra. This is my new voice.","exaggeration":0.6,"cfg_weight":0.4}'
+$out = Join-Path $env:TEMP 'lyra-test.wav'
+Invoke-WebRequest "http://localhost:$Port/v1/audio/speech" -Method Post -ContentType 'application/json' -Body $body -OutFile $out -UseBasicParsing -ErrorAction Stop
+Write-Host "Done. Chatterbox is running. Test audio: $out" -ForegroundColor Green
+Start-Process $out

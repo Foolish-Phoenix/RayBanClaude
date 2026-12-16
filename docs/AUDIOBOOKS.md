@@ -48,6 +48,13 @@ Chatterbox reads with far more feeling than Kokoro ("Whoa!" sounds like "Whoa!")
 card; the server only sends it the text, one chunk at a time, and keeps hosting the books for the app. Kokoro stays the
 heads' voice. Without `BOOK_TTS_URL` books use Kokoro as before.
 
+**Quick way:** steps 1 and 2 are done by `chatterbox-setup.ps1` in this repository – in PowerShell as administrator:
+```
+iwr https://raw.githubusercontent.com/Foolish-Phoenix/RayBanClaude/claude/affectionate-mendel-kv55w9/chatterbox-setup.ps1 -OutFile $env:TEMP\chatterbox-setup.ps1
+powershell -ExecutionPolicy Bypass -File $env:TEMP\chatterbox-setup.ps1
+```
+It stops once after installing Docker Desktop (restart, open Docker Desktop, run it again) and ends by playing a test line.
+
 1. On the PC: install Docker Desktop (WSL 2 backend; NVIDIA GPU support comes with a current NVIDIA driver). Then in
    PowerShell:
    ```
