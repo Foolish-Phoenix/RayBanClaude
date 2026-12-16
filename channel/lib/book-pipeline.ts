@@ -82,8 +82,9 @@ const IN_PROGRESS: readonly Book['status'][] = ['queued', 'cleaning', 'rendering
 const formatOf = (book: Book): BookFormat => book.format ?? 'pdf'
 /** source.pdf, source.epub or source.mobi – the extension tells Calibre what it reads */
 const sourceName = (format: BookFormat): string => `${SOURCE}.${format}`
-interface RenderedPart { readonly file: string; readonly pause: boolean }
+interface RenderedPart { readonly file: string; readonly pause: boolean; readonly beat: boolean }
 const SILENCE_FILE = 'pause.mp3'
+const BEAT_FILE = 'beat.mp3'
 const MONO = '1'
 const STEREO_CHANNELS = 2
 const pad = (n: number): string => String(n).padStart(C.CHAPTER_FILE_DIGITS, '0')
@@ -173,19 +174,19 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     if (!audio) return null
     const file = await saveMp3(audio, work, i)
     if (!file) return null
-    return renderParts(parts, i + 1, work, [...files, { file, pause: part.pause }])
+    return renderParts(parts, i + 1, work, [...files, { file, pause: part.pause, beat: part.beat }])
   }
 
-  /** A short silence in the same format as Kokoro's audio (so the files join without re-encoding); null → no pauses */
-  const silenceLike = async (sample: string, work: string): Promise<string | null> => {
+  /** A short silence in the same format as the voice's audio (so the files join without re-encoding); null → no pauses */
+  const silenceLike = async (sample: string, work: string, seconds: number, name: string): Promise<string | null> => {
     const probe = await run(['ffprobe', '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=sample_rate,channels',
       '-of', 'csv=p=0', sample], C.FFMPEG_TIMEOUT_MS)
     const [rate, channels] = probe.stdout.trim().split(',').map(Number)
     const layout = channels === STEREO_CHANNELS ? 'stereo' : 'mono'
     const sampleRate = Number.isInteger(rate) && rate! > 0 ? rate! : C.KOKORO_SAMPLE_RATE
-    const out = join(work, SILENCE_FILE)
+    const out = join(work, name)
     const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `anullsrc=r=${sampleRate}:cl=${layout}`,
-      '-t', String(C.BOOK_PARAGRAPH_PAUSE_S), '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, out], C.FFMPEG_TIMEOUT_MS)
+      '-t', String(seconds), '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, out], C.FFMPEG_TIMEOUT_MS)
     return made.ok && existsSync(out) ? out : null
   }
 
@@ -202,9 +203,12 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const labels = await chapterLabels(book.id, n, marked)
     const files = await renderParts(voicePieces(marked, labels, C.BOOK_CHUNK_CHARS), 0, work, [])
     if (!files) return null
-    const silence = files.some(f => f.pause) && files[0] ? await silenceLike(files[0].file, work) : null
+    const silence = files.some(f => f.pause) && files[0]
+      ? await silenceLike(files[0].file, work, C.BOOK_PARAGRAPH_PAUSE_S, SILENCE_FILE) : null
+    const beat = files.some(f => f.beat) && files[0] ? await silenceLike(files[0].file, work, C.BOOK_ELLIPSIS_PAUSE_S, BEAT_FILE) : null
+    const after = (f: RenderedPart): string[] => (f.pause && silence ? [silence] : f.beat && beat ? [beat] : [])
     const list = join(work, 'list.txt')
-    writeFileSync(list, files.flatMap(f => (f.pause && silence ? [f.file, silence] : [f.file])).map(f => `file '${f}'`).join('\n'))
+    writeFileSync(list, files.flatMap(f => [f.file, ...after(f)]).map(f => `file '${f}'`).join('\n'))
     const audioName = `${pad(n)}.mp3`
     const out = join(dir, AUDIO, audioName)
     const joined = await run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out], C.FFMPEG_TIMEOUT_MS)

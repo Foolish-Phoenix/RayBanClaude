@@ -301,6 +301,7 @@ export const FFMPEG_TIMEOUT_MS = 120_000
 export const EBOOK_CONVERT_TIMEOUT_MS = 300_000  // Calibre on a long e-book
 export const BOOK_COVER_PX = 600
 export const BOOK_PARAGRAPH_PAUSE_S = 0.5      // silence between paragraphs – and between two speakers in dialogue
+export const BOOK_ELLIPSIS_PAUSE_S = 0.35      // a brief beat where the text trails off ("I don't… know")
 export const KOKORO_SAMPLE_RATE = 24_000        // Kokoro's audio, if ffprobe cannot tell
 export const MAX_HEADING_LINES = 3            // heading lines at a chapter's start that may repeat its title
 export const BOOK_NARRATOR_NAME = 'Lyra'       // who reads the books (shown in the app and dashboard)

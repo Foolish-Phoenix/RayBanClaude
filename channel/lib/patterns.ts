@@ -388,6 +388,21 @@ export const VOICE_SERVER_UNREACHABLE = /Unable to connect|ECONNREFUSED|ECONNRES
 // https://regex101.com/?flavor=javascript&regex=%E2%80%9C%5B%5E%E2%80%9D%5D*%28%3F%3A%E2%80%9D%7C%24%29%7C%22%5B%5E%22%5D*%28%3F%3A%22%7C%24%29&flags=g&testString=%E2%80%9CWhoa!%E2%80%9D%20he%20said.%20%22Run!%22%0AShe%20said%2C%20%E2%80%9CAnd%20then%0Ait%27s%20no%20quotes%20here
 export const QUOTED_SPEECH = /“[^”]*(?:”|$)|"[^"]*(?:"|$)/g
 
+// Something a voice can say: a letter or digit in any script. Chatterbox fails on a piece without one ("…", "—", "”").
+// Matches: "Whoa!", "“No.”", "42", "Ça"; rejects: "…", "—", "”", " . . ."
+// https://regex101.com/?flavor=javascript&regex=%5B%5Cp%7BL%7D%5Cp%7BN%7D%5D&flags=u&testString=Whoa!%0A%E2%80%9CNo.%E2%80%9D%0A42%0A%C3%87a%0A%E2%80%A6%0A%E2%80%94%0A%E2%80%9D%0A%20.%20.%20.
+export const SPEAKABLE = /[\p{L}\p{N}]/u
+
+// Where a book's reading breaks for a brief beat: the space after "…" or "..." (and a closing quote), when more follows.
+// Matches the space in: "I don't… know", "Well... maybe", "“Wait…” he said"; rejects: "Wait...what" (no space), "end…" (nothing after).
+// https://regex101.com/?flavor=javascript&regex=%28%3F%3C%3D%28%3F%3A%E2%80%A6%7C%5C.%7B3%7D%29%5B%E2%80%9D%22%E2%80%99%5D%3F%29%5Cs%2B&flags=g&testString=I%20don%27t%E2%80%A6%20know%0AWell...%20maybe%0A%E2%80%9CWait%E2%80%A6%E2%80%9D%20he%20said%0AWait...what%0Aend%E2%80%A6
+export const ELLIPSIS_BREAK = /(?<=(?:…|\.{3})[”"’]?)\s+/
+
+// A piece that trails off: it ends in "…" or "..." (maybe inside a closing quote).
+// Matches: "I don't…", "Well...", "“Wait…”"; rejects: "Wait.", "…and then", "Done!".
+// https://regex101.com/?flavor=javascript&regex=%28%3F%3A%E2%80%A6%7C%5C.%7B3%7D%29%5B%E2%80%9D%22%E2%80%99%5D%3F%24&flags=m&testString=I%20don%27t%E2%80%A6%0AWell...%0A%E2%80%9CWait%E2%80%A6%E2%80%9D%0AWait.%0A%E2%80%A6and%20then%0ADone!
+export const TRAILING_ELLIPSIS = /(?:…|\.{3})[”"’]?$/
+
 // Words spelled alike but said two ways, as whole words in any letter case (lib/book-labels.ts HETERONYMS has the two
 // sayings). Matches: "tear" in "a tear fell", "Read" in "Read it", "winds" in "the winds"; rejects: "tearful", "bread", "reader".
 // https://regex101.com/?flavor=javascript&regex=%5Cb%28%3F%3Aread%7Cleads%3F%7Ctears%3F%7Cwinds%3F%7Clive%7Cclose%7Cwounds%3F%7Cbows%3F%7Crows%3F%7Cdove%7Cminute%7Cbass%7Csows%3F%29%5Cb&flags=gi&testString=a%20tear%20fell%0ARead%20it%0Athe%20winds%0Atearful%0Abread%0Areader

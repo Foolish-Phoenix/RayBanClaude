@@ -26,8 +26,8 @@ describe('voicePieces', () => {
   test('without labels a paragraph is one piece at the narration level, as before', () => {
     const pieces = voicePieces(markChapter('“Whoa!” said Colton.\n\nThe end.'), NONE, 600)
     expect(pieces).toEqual([
-      { text: '“Whoa!” said Colton.', level: 1, pause: true },
-      { text: 'The end.', level: 1, pause: false },
+      { text: '“Whoa!” said Colton.', level: 1, pause: true, beat: false },
+      { text: 'The end.', level: 1, pause: false, beat: false },
     ])
   })
 
@@ -35,10 +35,40 @@ describe('voicePieces', () => {
     const labels: Labels = { quotes: { 1: 3, 2: 1 }, words: {} }
     const pieces = voicePieces(markChapter('“Whoa!” said Colton. “Look.”\n\nNext.'), labels, 600)
     expect(pieces).toEqual([
-      { text: '“Whoa!”', level: 3, pause: false },
-      { text: 'said Colton. “Look.”', level: 1, pause: true },
-      { text: 'Next.', level: 1, pause: false },
+      { text: '“Whoa!”', level: 3, pause: false, beat: false },
+      { text: 'said Colton. “Look.”', level: 1, pause: true, beat: false },
+      { text: 'Next.', level: 1, pause: false, beat: false },
     ])
+  })
+
+  test('nothing to say alone: "…" between two rated lines joins a neighbour, a bare "—" is never sent', () => {
+    const labels: Labels = { quotes: { 1: 3, 2: 0 }, words: {} }
+    const pieces = voicePieces(markChapter('“Wait!” … “No.”\n\n—\n\nEnd.'), labels, 600)
+    expect(pieces).toEqual([
+      { text: '“Wait!”…', level: 3, pause: false, beat: true },
+      { text: '“No.”', level: 0, pause: true, beat: false },
+      { text: 'End.', level: 1, pause: false, beat: false },
+    ])
+  })
+
+  test('a quote of only "…" is read with the line after it', () => {
+    const labels: Labels = { quotes: { 1: 2 }, words: {} }
+    expect(voicePieces(markChapter('“…” she sighed.'), labels, 600)).toEqual([{ text: '“…” she sighed.', level: 1, pause: false, beat: false }])
+  })
+
+  test('an ellipsis with more after it is a brief beat; at a paragraph end the paragraph pause is enough', () => {
+    const pieces = voicePieces(markChapter('I don’t… know. “Well...” she said.\n\nThe end…\n\nLast.'), NONE, 600)
+    expect(pieces).toEqual([
+      { text: 'I don’t…', level: 1, pause: false, beat: true },
+      { text: 'know. “Well...”', level: 1, pause: false, beat: true },
+      { text: 'she said.', level: 1, pause: true, beat: false },
+      { text: 'The end…', level: 1, pause: true, beat: false },
+      { text: 'Last.', level: 1, pause: false, beat: false },
+    ])
+  })
+
+  test('"Wait...what" without a space is not a beat', () => {
+    expect(voicePieces(markChapter('Wait...what?'), NONE, 600)).toEqual([{ text: 'Wait...what?', level: 1, pause: false, beat: false }])
   })
 
   test('words spelled alike are respelled by their meaning, keeping a capital', () => {

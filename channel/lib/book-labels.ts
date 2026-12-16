@@ -11,7 +11,7 @@ import { tmpdir } from 'os'
 import * as C from './constants.ts'
 import { claudeCommand, objectIn } from './book-claude.ts'
 import { speechChunks } from './book-text.ts'
-import { HETERONYM, QUOTED_SPEECH } from './patterns.ts'
+import { ELLIPSIS_BREAK, HETERONYM, QUOTED_SPEECH, SPEAKABLE, TRAILING_ELLIPSIS } from './patterns.ts'
 import type { Runner } from './photo-edit-run.ts'
 
 /** 0 flat/whispered/sad · 1 normal (and narration) · 2 raised/emphatic · 3 shouting/shocked/delighted */
@@ -21,7 +21,8 @@ export interface Labels {
   readonly quotes: Readonly<Record<number, Level>>
   readonly words: Readonly<Record<number, Choice>>
 }
-export interface VoicePiece { readonly text: string; readonly level: Level; readonly pause: boolean }
+/** `pause`: the paragraph ends after it · `beat`: it trails off with "…" and a brief silence follows */
+export interface VoicePiece { readonly text: string; readonly level: Level; readonly pause: boolean; readonly beat: boolean }
 
 interface Word { readonly id: number; readonly word: string }
 type Bit = string | Word
@@ -138,13 +139,25 @@ export function voicePieces(marked: MarkedChapter, labels: Labels, max: number):
       .filter(r => r.text !== '')
       .reduce<{ text: string; level: Level }[]>((acc, r) => {
         const last = acc.at(-1)
-        return last && last.level === r.level
-          ? [...acc.slice(0, -1), { text: joinPieces(last.text, r.text), level: r.level }]
+        // A run with nothing to say ("…" between two quotes) joins its neighbour: Chatterbox cannot voice it alone
+        return last && (last.level === r.level || !SPEAKABLE.test(r.text) || !SPEAKABLE.test(last.text))
+          ? [...acc.slice(0, -1), { text: joinPieces(last.text, r.text), level: SPEAKABLE.test(last.text) ? last.level : r.level }]
           : [...acc, r]
       }, [])
-    const pieces = runs.flatMap(r => speechChunks(r.text, max).map(text => ({ text, level: r.level })))
+    const pieces = runs
+      .flatMap(r => speechChunks(r.text, max).flatMap(c => c.split(ELLIPSIS_BREAK)).map(text => ({ text, level: r.level })))
+      .reduce<{ text: string; level: Level }[]>((acc, p) => {
+        const last = acc.at(-1)
+        return last && (!SPEAKABLE.test(p.text) || !SPEAKABLE.test(last.text))
+          ? [...acc.slice(0, -1), { text: joinPieces(last.text, p.text), level: SPEAKABLE.test(last.text) ? last.level : p.level }]
+          : [...acc, p]
+      }, [])
+      .filter(p => SPEAKABLE.test(p.text))
     const lastParagraph = i === marked.length - 1
-    return pieces.map((p, j) => ({ ...p, pause: !lastParagraph && j === pieces.length - 1 }))
+    return pieces.map((p, j) => {
+      const pause = !lastParagraph && j === pieces.length - 1
+      return { ...p, pause, beat: !pause && j < pieces.length - 1 && TRAILING_ELLIPSIS.test(p.text) }
+    })
   })
 }
 
