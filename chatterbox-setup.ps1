@@ -71,23 +71,22 @@ if (-not (Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContin
 }
 Write-Host "Port $Port open to $Server only"
 
-Step 'Waiting for Chatterbox (the first start downloads the voice model – this can take 10-20 minutes)'
-$deadline = (Get-Date).AddMinutes(30)
+Step 'Waiting for the voice model (the first start downloads it - this can take 10-20 minutes)'
+# The server answers before its model is loaded, so wait for a real test line, saved on E: next to Chatterbox
+$body = '{"input":"Whoa! Hello, I am Lyra. This is my new voice.","exaggeration":0.6,"cfg_weight":0.4}'
+$out = Join-Path (Split-Path $Dir) 'lyra-test.wav'
+$deadline = (Get-Date).AddMinutes(40)
 $ready = $false
 while (-not $ready -and (Get-Date) -lt $deadline) {
   try {
-    Invoke-WebRequest "http://localhost:$Port/voices" -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop | Out-Null
+    Invoke-WebRequest "http://localhost:$Port/v1/audio/speech" -Method Post -ContentType 'application/json' -Body $body -OutFile $out -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
     $ready = $true
   } catch {
     Write-Host '.' -NoNewline
-    Start-Sleep -Seconds 15
+    Start-Sleep -Seconds 20
   }
 }
-if (-not $ready) { Stop-With "Chatterbox did not answer yet. Check Docker Desktop > Containers for its log, or run this again later." }
+if (-not $ready) { Stop-With 'The voice model is not ready yet. Check Docker Desktop > Containers > chatterbox-tts-api-uv-gpu > Logs, or run this again later.' }
 
-Step 'Test'
-$body = '{"input":"Whoa! Hello, I am Lyra. This is my new voice.","exaggeration":0.6,"cfg_weight":0.4}'
-$out = Join-Path $env:TEMP 'lyra-test.wav'
-Invoke-WebRequest "http://localhost:$Port/v1/audio/speech" -Method Post -ContentType 'application/json' -Body $body -OutFile $out -UseBasicParsing -ErrorAction Stop
-Write-Host "Done. Chatterbox is running. Test audio: $out" -ForegroundColor Green
+Write-Host "`nDone. Chatterbox is running. Test audio: $out" -ForegroundColor Green
 Start-Process $out
