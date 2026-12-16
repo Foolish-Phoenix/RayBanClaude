@@ -5,7 +5,7 @@
 
 param(
   [string]$Server = '192.168.1.190',          # the Balaur server – the only machine let in
-  [string]$Dir = 'C:\Balaur\chatterbox-tts-api',
+  [string]$Dir = 'E:\Balaur\chatterbox-tts-api',   # never C: – the user keeps C: free
   [int]$Port = 4123
 )
 $ErrorActionPreference = 'Stop'
@@ -38,6 +38,11 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 $ErrorActionPreference = 'Continue'
 docker info *> $null
 if ($LASTEXITCODE -ne 0) { Stop-With 'Docker is not running – open Docker Desktop, wait for "Engine running", then run this again.' }
+
+$dockerDisk = Join-Path $env:LOCALAPPDATA 'Docker\wsl'
+if (Test-Path (Join-Path $dockerDisk 'disk\docker_data.vhdx')) {
+  Stop-With 'Docker keeps its storage on C:. In Docker Desktop: Settings > Resources > Advanced > Disk image location > E:\Docker > Apply & restart, then run this again.'
+}
 
 Step 'Graphics card inside Docker'
 docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi -L

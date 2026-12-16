@@ -98,6 +98,7 @@ New in 2.1.0 (from the branches of 20.10., merged into `main` on 24.10.):
 - Sideloadly: sign in with the Apple ID (= email address); a team ID is not needed.
 
 ## Philip's requirements
+- **Nothing on the PC's C: drive** – installs, data, models and Docker storage go on E: (C: is nearly full).
 - Repo **public** (github.com/MoinMornhart/RayBanClaude), MIT license.
 - **No update function** planned.
 - Everything in English (replies, comments, app interface, docs).
