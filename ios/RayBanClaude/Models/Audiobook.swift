@@ -34,6 +34,14 @@ struct Audiobook: Codable, Identifiable, Equatable {
     var position: BookPosition?
     /// Who reads it ("Lyra"); nil for books voiced before the narrator existed (a head's voice)
     var narrator: String?
+    /// While the server voices it: how much of the book is done, 0–100 (nil once ready, or from an older server)
+    var progress: Int?
+
+    /// The voiced share for a progress bar, 0…1, or nil when there is nothing to show
+    var voicedFraction: Double? {
+        guard !isReady, !isFailed, let progress else { return nil }
+        return Double(min(max(progress, 0), 100)) / 100
+    }
 
     /// "Read by Lyra" for the player, or nil
     var narratorLine: String? { narrator.map { "Read by \($0)" } }
@@ -43,7 +51,7 @@ struct Audiobook: Codable, Identifiable, Equatable {
     var isFailed: Bool { status == "failed" }
     var isReady: Bool { status == "ready" }
 
-    /// "Reading chapter 7…", "Stopped at chapter 6 – Retry", or nil when finished
+    /// "Reading chapter 7… 42 %", "Stopped at chapter 6 – Retry", or nil when finished
     var progressNote: String? {
         if isFailed {
             // Failed before any chapter could play: the reason ("No text in this PDF …") says what to do
@@ -52,7 +60,8 @@ struct Audiobook: Codable, Identifiable, Equatable {
         }
         if isReady { return nil }
         let next = chapters.firstIndex { !$0.isPlayable }.map { $0 + 1 } ?? chapters.count
-        return "Reading chapter \(next)…"
+        guard let progress else { return "Reading chapter \(next)…" }
+        return "Reading chapter \(next)… \(min(max(progress, 0), 100)) %"
     }
 
     /// "b-" + 12 hex digits – the only ids the app ever puts into a URL or a path

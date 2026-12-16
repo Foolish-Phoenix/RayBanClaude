@@ -151,6 +151,13 @@ struct BookRow: View {
                     Text(note).font(.caption2.weight(.semibold))
                         .foregroundStyle(book.isFailed ? Color.hudGold : Color.hudMuted)
                 }
+                if let voiced = book.voicedFraction {
+                    ProgressView(value: voiced)
+                        .tint(Color.hudCyan)
+                        .frame(maxWidth: 160)
+                        .accessibilityLabel("Voiced so far")
+                        .accessibilityValue("\(Int(voiced * 100)) percent")
+                }
             }
             Spacer(minLength: 0)
             if store.downloading.contains(book.id) {
