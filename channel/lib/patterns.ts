@@ -370,3 +370,8 @@ export const SUFFIX_ABBREVIATION = /\b(Jr|Sr|vs)\.(?=\s|$)/g
 // A new sentence right after (space, then a capital letter). Matches: " He left"; rejects: " said hi", "He".
 // https://regex101.com/?flavor=javascript&regex=%5E%5Cs%2B%5Cp%7BLu%7D&flags=gmu&testString=%20He%20left%0A%20said%20hi%0AHe
 export const NEW_SENTENCE_AHEAD = /^\s+\p{Lu}/u
+
+// Everything that is not a letter or digit – to compare a heading line with a chapter title. Matches: "(", ") ", "’" in
+// "(Not) Your Land’s"; rejects: "Not", "Land".
+// https://regex101.com/?flavor=javascript&regex=%5B%5E%5Cp%7BL%7D%5Cp%7BN%7D%5D%2B&flags=gu&testString=%28Not%29%20Your%20Average%20Adventure%0ALand%E2%80%99s%20End
+export const NOT_LETTER_OR_DIGIT = /[^\p{L}\p{N}]+/gu

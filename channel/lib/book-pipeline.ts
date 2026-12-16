@@ -10,7 +10,7 @@ import { createHash } from 'crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import * as C from './constants.ts'
-import { applyStructure, cleanLines, speechChunks, splitPages, type Chapter } from './book-text.ts'
+import { applyStructure, cleanLines, speechChunks, splitPages, withoutRepeatedTitle, type Chapter } from './book-text.ts'
 import { runStructurePass } from './book-claude.ts'
 import { spokenForm } from './speech.ts'
 import { findCover, type Download } from './book-cover.ts'
@@ -84,7 +84,7 @@ function pdfFields(stdout: string): Record<string, string> {
 function spoken(c: Chapter): string {
   if (c.title === OPENING_TITLE || c.title === '') return c.text
   const title = SENTENCE_ENDS.some(end => c.title.endsWith(end)) ? c.title : `${c.title}.`
-  return `${title}\n\n${c.text}`
+  return `${title}\n\n${withoutRepeatedTitle(c.title, c.text)}`
 }
 
 export function createPipeline(deps: PipelineDeps): Pipeline {

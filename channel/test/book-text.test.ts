@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { applyStructure, cleanLines, numbered, speechChunks, splitPages } from '../lib/book-text.ts'
+import { applyStructure, cleanLines, numbered, speechChunks, splitPages, withoutRepeatedTitle } from '../lib/book-text.ts'
 
 const PAGES = 8
 const page = (n: number, body: string): string => `THE HOBBIT\n${body}\n${n}`
@@ -97,5 +97,24 @@ describe('speech chunks', () => {
     const chunks = speechChunks('x'.repeat(1500), 600)
     expect(chunks.every(c => c.length <= 600)).toBe(true)
     expect(chunks.join('')).toBe('x'.repeat(1500))
+  })
+})
+
+describe('the chapter title is said once', () => {
+  test('a heading printed on two lines is not read again at the start of the text', () => {
+    expect(withoutRepeatedTitle('Chapter 1: Exit the Dark City', 'Exit the Dark City\n\nColton woke up.'))
+      .toBe('Colton woke up.')
+    expect(withoutRepeatedTitle('Chapter 7: (Not) Your Average Adventure', '(Not) Your Average Adventure\n\nIt rained.'))
+      .toBe('It rained.')
+    expect(withoutRepeatedTitle('Chapter 2: Welcome to Land’s End', 'Chapter 2\n\nWelcome to Land’s End\n\nThe gate creaked.'))
+      .toBe('The gate creaked.')
+    expect(withoutRepeatedTitle('Chapter 1: Exit the Dark City', '\ufffc\n\nExit the Dark City\n\n\ufffc\n\nColton woke up.'))
+      .toBe('Colton woke up.')
+  })
+
+  test('real text is never dropped, even when it shares words with the title', () => {
+    expect(withoutRepeatedTitle('Chapter 1: Exit', 'Exit the Dark City at once, he said.\n\nMore.')).toBe('Exit the Dark City at once, he said.\n\nMore.')
+    expect(withoutRepeatedTitle('Prologue', 'It began at dawn.')).toBe('It began at dawn.')
+    expect(withoutRepeatedTitle('Chapter 3', '')).toBe('')
   })
 })

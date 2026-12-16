@@ -5,7 +5,8 @@
 
 import * as C from './constants.ts'
 import {
-  CLAUSE_GAP, FOOTNOTE_MARKER, PARAGRAPH_GAP, HYPHEN_BREAK, LOWERCASE_START, PAGE_NUMBER_LINE, RUNNING_DIGITS, SENTENCE_GAP,
+  CLAUSE_GAP, FOOTNOTE_MARKER, PARAGRAPH_GAP, HYPHEN_BREAK, LOWERCASE_START, NOT_LETTER_OR_DIGIT, PAGE_NUMBER_LINE, RUNNING_DIGITS,
+  SENTENCE_GAP,
 } from './patterns.ts'
 
 const PAGE_BREAK = '\f'
@@ -155,4 +156,24 @@ export function speechChunks(text: string, max: number): string[] {
     if (last !== undefined && last.length + 1 + piece.length <= max) return [...chunks.slice(0, -1), `${last} ${piece}`]
     return [...chunks, piece]
   }, [])
+}
+
+/** Letters and digits only, lower case – "(Not) Your Average" → "notyouraverage" */
+const comparable = (text: string): string => text.toLowerCase().replace(NOT_LETTER_OR_DIGIT, '')
+
+/**
+ * The chapter text without the heading lines at its start that only repeat (part of) its title – the title is said first,
+ * so a heading printed on two lines ("Chapter 1" / "Exit the Dark City") would otherwise be read twice. Lines with no
+ * letters or digits (Calibre's ￼ image placeholder, ornaments like "* * *") there go too.
+ * Example: ("Chapter 1: Exit the Dark City", "Exit the Dark City\n\nColton woke.") → "Colton woke."
+ */
+export function withoutRepeatedTitle(title: string, text: string): string {
+  const name = comparable(title)
+  const paragraphs = text.split(PARAGRAPH_BREAK)
+  const repeated = paragraphs.slice(0, C.MAX_HEADING_LINES).findIndex(p => {
+    const key = comparable(p)
+    return key !== '' && !name.includes(key)
+  })
+  const drop = repeated < 0 ? Math.min(paragraphs.length, C.MAX_HEADING_LINES) : repeated
+  return paragraphs.slice(drop).join(PARAGRAPH_BREAK)
 }
