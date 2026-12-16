@@ -101,6 +101,7 @@ New in 2.1.0 (from the branches of 20.10., merged into `main` on 24.10.):
 - **Nothing on the PC's C: drive** – installs, data, models and Docker storage go on E: (C: is nearly full).
 - Repo **public** (github.com/MoinMornhart/RayBanClaude), MIT license.
 - **No update function** planned.
+- **Pushes:** server-side changes (channel, scripts, docs) may be pushed right away; changes to the iPhone app (`ios/`) wait for the user's "push".
 - Everything in English (replies, comments, app interface, docs).
 
 This file is kept up to date while working: after every larger step adjust "Current state" and "Open".
