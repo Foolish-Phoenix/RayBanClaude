@@ -52,7 +52,7 @@ export function structurePrompt(numberedText: string, first: boolean, last: bool
 
 const isLineIn = (n: unknown, r: Range): n is number => Number.isInteger(n) && (n as number) >= r.from && (n as number) <= r.to
 
-function objectIn(raw: string): Record<string, unknown> | null {
+export function objectIn(raw: string): Record<string, unknown> | null {
   const start = raw.indexOf('{')
   const end = raw.lastIndexOf('}')
   if (start < 0 || end <= start) return null

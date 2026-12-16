@@ -11,7 +11,8 @@ import { createHash } from 'crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import * as C from './constants.ts'
-import { applyStructure, cleanLines, speechParts, splitPages, withoutRepeatedTitle, type Chapter, type SpeechPart } from './book-text.ts'
+import { applyStructure, cleanLines, splitPages, withoutRepeatedTitle, type Chapter } from './book-text.ts'
+import { labelsFromFile, markChapter, voicePieces, type Labels, type Level, type MarkedChapter, type VoicePiece } from './book-labels.ts'
 import { runStructurePass } from './book-claude.ts'
 import { spokenForm } from './speech.ts'
 import { findCover, type Download } from './book-cover.ts'
@@ -26,7 +27,10 @@ import { isWav } from './book-voice.ts'
 export interface PipelineDeps {
   readonly root: string
   readonly run: Runner
-  readonly tts: (text: string) => Promise<Buffer | null>
+  /** One piece of a chapter in Lyra's voice; `level` (0–3) is how animated it is said – Kokoro ignores it */
+  readonly tts: (text: string, level?: Level) => Promise<Buffer | null>
+  /** Claude's labels for a chapter (spoken lines rated 0–3, words like "tear" by meaning); null if it gave none */
+  readonly label?: (marked: MarkedChapter) => Promise<Labels | null>
   readonly voiceBusy: () => boolean
   /** Fetches the cover search and image from Open Library */
   readonly download: Download
@@ -84,6 +88,8 @@ const MONO = '1'
 const STEREO_CHANNELS = 2
 const pad = (n: number): string => String(n).padStart(C.CHAPTER_FILE_DIGITS, '0')
 const chapterText = (root: string, id: string, i: number): string => join(bookDir(root, id), CHAPTERS, `${pad(i)}.txt`)
+const chapterLabelsFile = (root: string, id: string, i: number): string => join(bookDir(root, id), CHAPTERS, `${pad(i)}.labels.json`)
+const NO_LABELS: Labels = { quotes: {}, words: {} }
 const sha256Of = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
 
 /** "Title" and "Author" from pdfinfo output */
@@ -126,12 +132,22 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     return waitForQuiet()
   }
 
-  const ttsWithRetry = async (text: string, triesLeft: number): Promise<Buffer | null> => {
+  const ttsWithRetry = async (piece: VoicePiece, triesLeft: number): Promise<Buffer | null> => {
     await waitForQuiet()
-    const audio = await deps.tts(text)
+    const audio = await deps.tts(piece.text, piece.level)
     if (audio || triesLeft <= 0) return audio
     await deps.sleep(C.BOOK_TTS_RETRY_PAUSE_MS)
-    return ttsWithRetry(text, triesLeft - 1)
+    return ttsWithRetry(piece, triesLeft - 1)
+  }
+
+  /** A chapter's labels: from its labels file, else asked from Claude once and saved; none → read plainly */
+  const chapterLabels = async (id: string, n: number, marked: MarkedChapter): Promise<Labels> => {
+    const file = chapterLabelsFile(root, id, n)
+    if (existsSync(file)) return labelsFromFile(readFileSync(file, 'utf8'))
+    const labels = deps.label ? await deps.label(marked).catch(() => null) : null
+    if (!labels) return NO_LABELS
+    writeFileSync(file, JSON.stringify(labels))
+    return labels
   }
 
   /** One part's audio as an MP3 work file: Kokoro's MP3 as it is, Chatterbox's WAV encoded (mono, 64k); null if encoding failed */
@@ -150,10 +166,10 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   }
 
   /** Parts of one chapter into work files; null if the voice failed */
-  const renderParts = async (parts: readonly SpeechPart[], i: number, work: string, files: RenderedPart[]): Promise<RenderedPart[] | null> => {
+  const renderParts = async (parts: readonly VoicePiece[], i: number, work: string, files: RenderedPart[]): Promise<RenderedPart[] | null> => {
     const part = parts[i]
     if (part === undefined) return files
-    const audio = await ttsWithRetry(part.text, C.BOOK_TTS_RETRIES)
+    const audio = await ttsWithRetry(part, C.BOOK_TTS_RETRIES)
     if (!audio) return null
     const file = await saveMp3(audio, work, i)
     if (!file) return null
@@ -182,7 +198,9 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     rmSync(work, { recursive: true, force: true })
     mkdirSync(work, { recursive: true })
     mkdirSync(join(dir, AUDIO), { recursive: true })
-    const files = await renderParts(speechParts(spokenForm(spoken({ title: chapter.title, text })), C.BOOK_CHUNK_CHARS), 0, work, [])
+    const marked = markChapter(spokenForm(spoken({ title: chapter.title, text })))
+    const labels = await chapterLabels(book.id, n, marked)
+    const files = await renderParts(voicePieces(marked, labels, C.BOOK_CHUNK_CHARS), 0, work, [])
     if (!files) return null
     const silence = files.some(f => f.pause) && files[0] ? await silenceLike(files[0].file, work) : null
     const list = join(work, 'list.txt')

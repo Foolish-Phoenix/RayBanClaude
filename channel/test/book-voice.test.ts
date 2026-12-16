@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chatterboxBody, chatterboxConfig, isWav, voiceServerDown } from '../lib/book-voice.ts'
+import { chatterboxBody, chatterboxConfig, isWav, levelStyle, voiceServerDown } from '../lib/book-voice.ts'
 
 const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 
@@ -65,5 +65,17 @@ describe('voiceServerDown', () => {
 
   test('other errors are not', () => {
     expect(voiceServerDown('HTTP 422')).toBe(false)
+  })
+})
+
+describe('levelStyle', () => {
+  const base = { url: URL_ON_PC, voice: 'lyra', exaggeration: 0.6, cfgWeight: 0.4 }
+  test('narration and ordinary talk keep the configured settings', () => {
+    expect(levelStyle(base, 1)).toEqual(base)
+  })
+  test('quiet lines are calmer, shouted lines livelier, the voice stays', () => {
+    expect(levelStyle(base, 0)).toEqual({ ...base, exaggeration: 0.4, cfgWeight: 0.5 })
+    expect(levelStyle(base, 2)).toEqual({ ...base, exaggeration: 0.9, cfgWeight: 0.35 })
+    expect(levelStyle(base, 3)).toEqual({ ...base, exaggeration: 1.2, cfgWeight: 0.3 })
   })
 })

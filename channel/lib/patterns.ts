@@ -381,3 +381,14 @@ export const NOT_LETTER_OR_DIGIT = /[^\p{L}\p{N}]+/gu
 // "EHOSTUNREACH"; rejects: "HTTP 422", "Invalid JSON".
 // https://regex101.com/?flavor=javascript&regex=Unable%20to%20connect%7CECONNREFUSED%7CECONNRESET%7CEHOSTUNREACH%7CENETUNREACH%7CETIMEDOUT%7Ctimed%20out%7Ctimeout&flags=im&testString=Unable%20to%20connect.%20Is%20the%20computer%20able%20to%20access%20the%20url%3F%0Aconnect%20ECONNREFUSED%20192.168.1.85%3A4123%0AThe%20operation%20timed%20out.%0AEHOSTUNREACH%0AHTTP%20422%0AInvalid%20JSON
 export const VOICE_SERVER_UNREACHABLE = /Unable to connect|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|timed out|timeout/i
+
+// Spoken words in a paragraph: a quote in curly or straight double quotes; an unclosed quote runs to the paragraph's end
+// (a speech that goes on in the next paragraph). Matches: "“Whoa!”" and "\"Run!\"" in "“Whoa!” he said. \"Run!\"",
+// "“And then" at the end of "She said, “And then"; rejects: "it's" (apostrophe), "no quotes here".
+// https://regex101.com/?flavor=javascript&regex=%E2%80%9C%5B%5E%E2%80%9D%5D*%28%3F%3A%E2%80%9D%7C%24%29%7C%22%5B%5E%22%5D*%28%3F%3A%22%7C%24%29&flags=g&testString=%E2%80%9CWhoa!%E2%80%9D%20he%20said.%20%22Run!%22%0AShe%20said%2C%20%E2%80%9CAnd%20then%0Ait%27s%20no%20quotes%20here
+export const QUOTED_SPEECH = /“[^”]*(?:”|$)|"[^"]*(?:"|$)/g
+
+// Words spelled alike but said two ways, as whole words in any letter case (lib/book-labels.ts HETERONYMS has the two
+// sayings). Matches: "tear" in "a tear fell", "Read" in "Read it", "winds" in "the winds"; rejects: "tearful", "bread", "reader".
+// https://regex101.com/?flavor=javascript&regex=%5Cb%28%3F%3Aread%7Cleads%3F%7Ctears%3F%7Cwinds%3F%7Clive%7Cclose%7Cwounds%3F%7Cbows%3F%7Crows%3F%7Cdove%7Cminute%7Cbass%7Csows%3F%29%5Cb&flags=gi&testString=a%20tear%20fell%0ARead%20it%0Athe%20winds%0Atearful%0Abread%0Areader
+export const HETERONYM = /\b(?:read|leads?|tears?|winds?|live|close|wounds?|bows?|rows?|dove|minute|bass|sows?)\b/gi

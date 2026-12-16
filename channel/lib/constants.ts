@@ -333,3 +333,15 @@ export const CHATTERBOX_TIMEOUT_MS = 300_000     // one 600-character chunk, wit
 export const WAV_FORMAT_OFFSET = 8               // "WAVE" follows "RIFF" and the 4-byte size
 export const BOOK_MP3_BITRATE = '64k'            // book audio (speech, mono) – Chatterbox's WAV is encoded to this
 export const VOICE_SERVER_RETRY_MS = 600_000     // a book stopped because the PC was off is tried again this often
+// Expressive reading: Claude rates each spoken line 0–3 and picks the meaning of words like "tear" (lib/book-labels.ts)
+export const BOOK_LABEL_MODEL = 'haiku'          // a simple rating task – the small, fast model
+export const LABEL_SECTION_CHARS = 12_000        // chapter text Claude rates in one call
+export const LABEL_PASS_TIMEOUT_MS = 300_000
+export const NARRATION_LEVEL = 1                 // narration, and a spoken line said in a normal voice
+export const MAX_LEVEL = 3                       // shouting, shocked, delighted
+export const QUIET_EXPRESSION = 0.4              // level 0 (flat, whispered, sad): exaggeration / cfg_weight
+export const QUIET_PACE = 0.5
+export const LIVELY_EXPRESSION = 0.9             // level 2 (raised, emphatic)
+export const LIVELY_PACE = 0.35
+export const INTENSE_EXPRESSION = 1.2            // level 3
+export const INTENSE_PACE = 0.3

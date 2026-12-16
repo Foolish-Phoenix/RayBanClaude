@@ -221,6 +221,31 @@ describe('book pipeline', () => {
     expect(p.retryWaiting()).toBe(0)
   })
 
+  test("Claude's labels set each piece's level; a retried chapter does not ask again", async () => {
+    const quoted = PAGE_TEXT.replace('Page 1 begins.', '“Whoa!” Page 1 begins.')
+    const f = fake({}, quoted)
+    const levels: (number | undefined)[] = []
+    const marked: number[] = []
+    let failing = true
+    f.deps = {
+      ...f.deps,
+      tts: async (text, level) => { levels.push(level); return failing && text.startsWith('Chapter Two') ? null : Buffer.from('mp3') },
+      label: async m => { marked.push(m.length); return { quotes: { 1: 3 }, words: {} } },
+    }
+    const p = createPipeline(f.deps)
+    const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+    await p.idle()
+    expect(levels).toContain(3)
+    expect(levels).toContain(1)
+    const asked = marked.length
+    failing = false
+    p.retry(id)
+    await p.idle()
+    expect(readBook(f.deps.root, id)?.status).toBe('ready')
+    expect(asked).toBe(2)
+    expect(marked.length).toBe(asked)
+  })
+
   test('the same PDF twice is skipped', async () => {
     const f = fake()
     const p = createPipeline(f.deps)

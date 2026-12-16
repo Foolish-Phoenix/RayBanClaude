@@ -84,6 +84,12 @@ It stops once after installing Docker Desktop (restart, open Docker Desktop, run
    ```
    Dashboard → Voice → Lyra → Test plays her Chatterbox voice.
 
+**Expressive reading:** before a chapter is voiced, Claude (Haiku, on your subscription) rates each spoken line from
+0 (flat, whispered) to 3 (shouting, shocked) and tells apart words spelled alike ("a tear" / "tear it", "I read" now /
+yesterday, "lead" the metal / to lead). Chatterbox reads quiet lines calmer and loud lines livelier, narration stays
+steady; the words are respelled for the voice only (Kokoro gets those too). The answers are kept per chapter
+(`chapters/NNN.labels.json`); without them a chapter is read plainly.
+
 If the PC is off or asleep, a book stops with "Lyra's voice on the PC can't be reached" and carries on by itself within
 10 minutes of the PC answering again (chapters already voiced stay). Chapters voiced before the switch keep the Kokoro
 voice; a book in progress changes voice at its next chapter.

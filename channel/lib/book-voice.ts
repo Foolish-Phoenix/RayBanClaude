@@ -36,6 +36,17 @@ export function chatterboxConfig(env: Readonly<Record<string, string | undefined
   }
 }
 
+/** Chatterbox settings for a piece at `level` (0–3, lib/book-labels.ts): narration and ordinary talk (1) keep the
+ * configured settings, quiet lines are calmer, raised and shouted lines livelier */
+export function levelStyle(config: ChatterboxConfig, level: number): ChatterboxConfig {
+  const styles: Readonly<Record<number, { exaggeration: number; cfgWeight: number }>> = {
+    0: { exaggeration: C.QUIET_EXPRESSION, cfgWeight: C.QUIET_PACE },
+    2: { exaggeration: C.LIVELY_EXPRESSION, cfgWeight: C.LIVELY_PACE },
+    3: { exaggeration: C.INTENSE_EXPRESSION, cfgWeight: C.INTENSE_PACE },
+  }
+  return { ...config, ...styles[level] }
+}
+
 /** JSON body of a Chatterbox speech request (it always answers with WAV) */
 export function chatterboxBody(text: string, config: ChatterboxConfig): string {
   return JSON.stringify({
