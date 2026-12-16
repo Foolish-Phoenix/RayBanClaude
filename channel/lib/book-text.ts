@@ -158,6 +158,22 @@ export function speechChunks(text: string, max: number): string[] {
   }, [])
 }
 
+export interface SpeechPart {
+  readonly text: string
+  /** A paragraph ends here: a short silence follows (between two speakers in dialogue, too) */
+  readonly pause: boolean
+}
+
+/** Text for Kokoro paragraph by paragraph – never two paragraphs in one piece – with a pause after each but the last */
+export function speechParts(text: string, max: number): SpeechPart[] {
+  const paragraphs = text.split(PARAGRAPH_BREAK).map(p => p.trim()).filter(Boolean)
+  return paragraphs.flatMap((paragraph, i) => {
+    const chunks = speechChunks(paragraph, max)
+    const lastParagraph = i === paragraphs.length - 1
+    return chunks.map((chunk, j) => ({ text: chunk, pause: !lastParagraph && j === chunks.length - 1 }))
+  })
+}
+
 /** Letters and digits only, lower case – "(Not) Your Average" → "notyouraverage" */
 const comparable = (text: string): string => text.toLowerCase().replace(NOT_LETTER_OR_DIGIT, '')
 

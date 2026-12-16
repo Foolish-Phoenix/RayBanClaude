@@ -23,7 +23,7 @@ const STRUCTURE = (stdin: string): string => {
   })
 }
 
-interface Fake { deps: PipelineDeps; ran: string[]; updates: [Book, boolean][]; sleeps: number[]; ttsCalls: string[]; asked: string[] }
+interface Fake { pauses: number; deps: PipelineDeps; ran: string[]; updates: [Book, boolean][]; sleeps: number[]; ttsCalls: string[]; asked: string[] }
 
 function fake(over: Partial<PipelineDeps> = {}, pdftotext = PAGE_TEXT): Fake {
   const ran: string[] = []
@@ -31,6 +31,7 @@ function fake(over: Partial<PipelineDeps> = {}, pdftotext = PAGE_TEXT): Fake {
   const sleeps: number[] = []
   const ttsCalls: string[] = []
   const asked: string[] = []
+  const pauses = { n: 0 }
   const run: Runner = async (cmd, _ms, stdin) => {
     ran.push(cmd[0]!)
     const answers: Record<string, () => string> = {
@@ -41,7 +42,7 @@ function fake(over: Partial<PipelineDeps> = {}, pdftotext = PAGE_TEXT): Fake {
       pdftoppm: () => '',
       'ebook-meta': () => cmd.length === 2 ? 'Title               : Trailer Park Elves\nAuthor(s)           : Michael Dalton & Adam Lance [Dalton, Michael]\n' : '',
       'ebook-convert': () => { writeFileSync(cmd[2]!, pdftotext.split('\f').join('\n\n')); return '' },
-      ffmpeg: () => { writeFileSync(cmd[cmd.length - 1]!, 'mp3'); return '' },
+      ffmpeg: () => { if (cmd.includes('lavfi')) pauses.n += 1; writeFileSync(cmd[cmd.length - 1]!, 'mp3'); return '' },
       ffprobe: () => '12.5\n',
     }
     return { ok: true, stdout: answers[cmd[0]!]?.() ?? '' }
@@ -58,7 +59,7 @@ function fake(over: Partial<PipelineDeps> = {}, pdftotext = PAGE_TEXT): Fake {
     sleep: async ms => { sleeps.push(ms) },
     ...over,
   }
-  return { deps, ran, updates, sleeps, ttsCalls, asked }
+  return { get pauses() { return pauses.n }, deps, ran, updates, sleeps, ttsCalls, asked }
 }
 
 const pdf = (content = 'pdf bytes'): string => {
@@ -85,6 +86,7 @@ describe('book pipeline', () => {
     expect(f.ttsCalls[0]?.startsWith('Chapter One.')).toBe(true)
     expect(f.asked.some(u => u.includes('openlibrary.org') && u.includes('Hobbit'))).toBe(true)
     expect(book.narrator).toBe('Lyra')
+    expect(f.pauses).toBeGreaterThan(0)
   })
 
   test('a MOBI book is read by Calibre, with its own title and author', async () => {

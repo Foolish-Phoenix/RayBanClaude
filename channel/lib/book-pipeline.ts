@@ -10,7 +10,7 @@ import { createHash } from 'crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import * as C from './constants.ts'
-import { applyStructure, cleanLines, speechChunks, splitPages, withoutRepeatedTitle, type Chapter } from './book-text.ts'
+import { applyStructure, cleanLines, speechParts, splitPages, withoutRepeatedTitle, type Chapter, type SpeechPart } from './book-text.ts'
 import { runStructurePass } from './book-claude.ts'
 import { spokenForm } from './speech.ts'
 import { findCover, type Download } from './book-cover.ts'
@@ -68,6 +68,9 @@ const IN_PROGRESS: readonly Book['status'][] = ['queued', 'cleaning', 'rendering
 const formatOf = (book: Book): BookFormat => book.format ?? 'pdf'
 /** source.pdf, source.epub or source.mobi – the extension tells Calibre what it reads */
 const sourceName = (format: BookFormat): string => `${SOURCE}.${format}`
+interface RenderedPart { readonly file: string; readonly pause: boolean }
+const SILENCE_FILE = 'pause.mp3'
+const STEREO_CHANNELS = 2
 const pad = (n: number): string => String(n).padStart(C.CHAPTER_FILE_DIGITS, '0')
 const chapterText = (root: string, id: string, i: number): string => join(bookDir(root, id), CHAPTERS, `${pad(i)}.txt`)
 const sha256Of = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
@@ -120,18 +123,31 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     return ttsWithRetry(text, triesLeft - 1)
   }
 
-  /** Chunks of one chapter into work files; null if Kokoro failed */
-  const renderChunks = async (chunks: readonly string[], i: number, work: string, files: string[]): Promise<string[] | null> => {
-    const chunk = chunks[i]
-    if (chunk === undefined) return files
-    const audio = await ttsWithRetry(chunk, C.BOOK_TTS_RETRIES)
+  /** Parts of one chapter into work files; null if Kokoro failed */
+  const renderParts = async (parts: readonly SpeechPart[], i: number, work: string, files: RenderedPart[]): Promise<RenderedPart[] | null> => {
+    const part = parts[i]
+    if (part === undefined) return files
+    const audio = await ttsWithRetry(part.text, C.BOOK_TTS_RETRIES)
     if (!audio) return null
     const file = join(work, `${pad(i)}.mp3`)
     writeFileSync(file, audio)
-    return renderChunks(chunks, i + 1, work, [...files, file])
+    return renderParts(parts, i + 1, work, [...files, { file, pause: part.pause }])
   }
 
-  /** One chapter: chunks → one mp3 → its length. The updated book, or null if it failed */
+  /** A short silence in the same format as Kokoro's audio (so the files join without re-encoding); null → no pauses */
+  const silenceLike = async (sample: string, work: string): Promise<string | null> => {
+    const probe = await run(['ffprobe', '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=sample_rate,channels',
+      '-of', 'csv=p=0', sample], C.FFMPEG_TIMEOUT_MS)
+    const [rate, channels] = probe.stdout.trim().split(',').map(Number)
+    const layout = channels === STEREO_CHANNELS ? 'stereo' : 'mono'
+    const sampleRate = Number.isInteger(rate) && rate! > 0 ? rate! : C.KOKORO_SAMPLE_RATE
+    const out = join(work, SILENCE_FILE)
+    const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `anullsrc=r=${sampleRate}:cl=${layout}`,
+      '-t', String(C.BOOK_PARAGRAPH_PAUSE_S), '-c:a', 'libmp3lame', '-b:a', C.SILENCE_BITRATE, out], C.FFMPEG_TIMEOUT_MS)
+    return made.ok && existsSync(out) ? out : null
+  }
+
+  /** One chapter: paragraph parts → one mp3 with a pause after each paragraph → its length. The updated book, or null if it failed */
   const renderChapter = async (book: Book, n: number): Promise<Book | null> => {
     const dir = bookDir(root, book.id)
     const chapter = book.chapters[n]!
@@ -140,10 +156,11 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     rmSync(work, { recursive: true, force: true })
     mkdirSync(work, { recursive: true })
     mkdirSync(join(dir, AUDIO), { recursive: true })
-    const files = await renderChunks(speechChunks(spokenForm(spoken({ title: chapter.title, text })), C.BOOK_CHUNK_CHARS), 0, work, [])
+    const files = await renderParts(speechParts(spokenForm(spoken({ title: chapter.title, text })), C.BOOK_CHUNK_CHARS), 0, work, [])
     if (!files) return null
+    const silence = files.some(f => f.pause) && files[0] ? await silenceLike(files[0].file, work) : null
     const list = join(work, 'list.txt')
-    writeFileSync(list, files.map(f => `file '${f}'`).join('\n'))
+    writeFileSync(list, files.flatMap(f => (f.pause && silence ? [f.file, silence] : [f.file])).map(f => `file '${f}'`).join('\n'))
     const audioName = `${pad(n)}.mp3`
     const out = join(dir, AUDIO, audioName)
     const joined = await run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out], C.FFMPEG_TIMEOUT_MS)

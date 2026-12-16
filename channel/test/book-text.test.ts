@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { applyStructure, cleanLines, numbered, speechChunks, splitPages, withoutRepeatedTitle } from '../lib/book-text.ts'
+import { applyStructure, cleanLines, numbered, speechChunks, speechParts, splitPages, withoutRepeatedTitle } from '../lib/book-text.ts'
 
 const PAGES = 8
 const page = (n: number, body: string): string => `THE HOBBIT\n${body}\n${n}`
@@ -116,5 +116,24 @@ describe('the chapter title is said once', () => {
     expect(withoutRepeatedTitle('Chapter 1: Exit', 'Exit the Dark City at once, he said.\n\nMore.')).toBe('Exit the Dark City at once, he said.\n\nMore.')
     expect(withoutRepeatedTitle('Prologue', 'It began at dawn.')).toBe('It began at dawn.')
     expect(withoutRepeatedTitle('Chapter 3', '')).toBe('')
+  })
+})
+
+describe('pauses between paragraphs', () => {
+  test('each paragraph is voiced on its own and followed by a pause – two speakers never run together', () => {
+    const text = '"Whoa!" Colton said.\n\n"You fix sewers?" she asked.\n\nHe nodded.'
+    expect(speechParts(text, 600)).toEqual([
+      { text: '"Whoa!" Colton said.', pause: true },
+      { text: '"You fix sewers?" she asked.', pause: true },
+      { text: 'He nodded.', pause: false },
+    ])
+  })
+
+  test('a long paragraph is still cut at sentences, with the pause only after its last piece', () => {
+    const long = 'One two three. '.repeat(10).trim()
+    const parts = speechParts(`${long}\n\nNext.`, 60)
+    expect(parts.length).toBeGreaterThan(2)
+    expect(parts.filter(p => p.pause).length).toBe(1)
+    expect(parts[parts.length - 2]!.pause).toBe(true)
   })
 })
