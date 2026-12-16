@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync,
 import { join } from 'path'
 import * as C from './constants.ts'
 import {
-  authFileText, deleteBook, fetchFromShare, isBookId, knownNames, listBooks, listShare, mergePosition, readBook, shareConfig,
+  applyRedoRequests, authFileText, deleteBook, fetchFromShare, isBookId, knownNames, listBooks, listShare, mergePosition, readBook, shareConfig,
   writeBook, type Book, type ShareFile,
 } from './books.ts'
 import type { Pipeline } from './book-pipeline.ts'
@@ -29,6 +29,9 @@ export interface BookServiceDeps {
   readonly env: () => Readonly<Record<string, string | undefined>>
   readonly run: Runner
   readonly broadcast: (m: BooksWire) => void
+  /** One-time "voice again from tab N" requests shipped with the code (book-redo.json); applied on start */
+  readonly redoRequests?: () => unknown
+  readonly log?: (line: string) => void
 }
 
 /** An HTTP answer without the server's security headers (server.ts adds those) */
@@ -233,6 +236,7 @@ export function createBookService(deps: BookServiceDeps) {
     if (!deps.available) return
     rmSync(uploads, { recursive: true, force: true })
     rmSync(join(root, AUTH_FILE), { force: true }) // a sign-in file left by a crash
+    applyRedoRequests(root, deps.redoRequests?.() ?? null).forEach(t => deps.log?.(`📚 Voicing ${t} again`))
     pipeline.resume()
   }
 

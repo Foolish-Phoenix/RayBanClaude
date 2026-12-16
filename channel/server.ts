@@ -694,6 +694,10 @@ const BOOKS = createBookService({
   env: () => process.env,
   run: spawnRunner,
   broadcast: m => { broadcast(m) },
+  redoRequests: () => {
+    try { return JSON.parse(readFileSync(join(import.meta.dir, 'book-redo.json'), 'utf8')) } catch { return null }
+  },
+  log,
 })
 
 /** Books that stopped because the PC (Chatterbox) was off carry on by themselves once it answers again */

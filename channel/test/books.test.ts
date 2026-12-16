@@ -3,11 +3,11 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
-  bookIdFor, bookVoice, cleanNarratorUpdate, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
+  applyRedoRequests, bookIdFor, bookVoice, cleanNarratorUpdate, cleanRedoRequests, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
   readBook, rememberFingerprint, shareConfig, shareError, voicedPercent, writeBook, type Book,
 } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
@@ -153,5 +153,50 @@ describe('how much is voiced', () => {
     expect(voicedPercent(book())).toBe(0)
     expect(voicedPercent(book({ chapters: [] }))).toBe(0)
     expect(voicedPercent(book({ chapters: [{ title: 'One', chars: 100, audio: '000.mp3' }] }))).toBe(100)
+  })
+})
+
+describe('voicing a book again from a tab (one-time requests shipped with the code)', () => {
+  const chapters = [
+    { title: 'Prologue', chars: 100, audio: '000.mp3', seconds: 10 },
+    { title: 'Chapter 11', chars: 100, audio: 'held', held: true },
+    { title: 'Chapter 14', chars: 100, audio: '002.mp3', seconds: 30 },
+    { title: 'Chapter 15', chars: 100, audio: '003.mp3', seconds: 30 },
+    { title: 'Chapter 16', chars: 100 },
+  ]
+  const setUp = (): string => {
+    const dir = root()
+    writeBook(dir, book({ title: 'Trailer Park Elves', status: 'ready', chapters, position: { chapter: 2, seconds: 40, updated: '2026-12-16T22:00:00.000Z' } }))
+    mkdirSync(join(dir, bookIdFor(SHA), 'audio'), { recursive: true })
+    ;['000', '002', '003'].forEach(n => writeFileSync(join(dir, bookIdFor(SHA), 'audio', `${n}.mp3`), 'x'))
+    return dir
+  }
+  const REQUEST = [{ id: 'tpe-1', title: 'trailer park', fromTab: 2 }]
+
+  test('tab 2 on loses its audio; earlier tabs, held chapters and the listening position stay; the book voices again', () => {
+    const dir = setUp()
+    expect(applyRedoRequests(dir, REQUEST)).toEqual(['Trailer Park Elves from tab 2'])
+    const b = readBook(dir, bookIdFor(SHA))!
+    expect(b.status).toBe('rendering')
+    expect(b.chapters.map(c => c.audio)).toEqual(['000.mp3', 'held', undefined, undefined, undefined])
+    expect(b.position?.chapter).toBe(2)
+    const audio = join(dir, bookIdFor(SHA), 'audio')
+    expect([existsSync(join(audio, '000.mp3')), existsSync(join(audio, '002.mp3')), existsSync(join(audio, '003.mp3'))]).toEqual([true, false, false])
+  })
+
+  test('a request is applied once, even across restarts', () => {
+    const dir = setUp()
+    applyRedoRequests(dir, REQUEST)
+    writeBook(dir, { ...readBook(dir, bookIdFor(SHA))!, status: 'ready', chapters })
+    expect(applyRedoRequests(dir, REQUEST)).toEqual([])
+    expect(readBook(dir, bookIdFor(SHA))!.chapters[2].audio).toBe('002.mp3')
+  })
+
+  test('malformed requests and unknown titles change nothing', () => {
+    expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 0 }, { id: 'y', title: '', fromTab: 3 }, 'z', null])).toEqual([])
+    expect(cleanRedoRequests(null)).toEqual([])
+    const dir = setUp()
+    expect(applyRedoRequests(dir, [{ id: 'other', title: 'The Hobbit', fromTab: 2 }])).toEqual([])
+    expect(readBook(dir, bookIdFor(SHA))!.status).toBe('ready')
   })
 })

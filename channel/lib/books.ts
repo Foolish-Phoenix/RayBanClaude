@@ -22,6 +22,8 @@ export interface BookChapter {
   /** "NNN.mp3" once rendered */
   readonly audio?: string
   readonly seconds?: number
+  /** Kept back on purpose (audio "held"): not voiced until this is removed */
+  readonly held?: boolean
 }
 
 export interface BookPosition { readonly chapter: number; readonly seconds: number; readonly updated: string }
@@ -98,6 +100,55 @@ export function writeBook(root: string, book: Book): Book {
   mkdirSync(bookDir(root, book.id), { recursive: true })
   writeJson(join(bookDir(root, book.id), BOOK_FILE), book)
   return book
+}
+
+/**
+ * A one-time request to voice a book again from an app tab (1-based) to the end, sent with the code because the server
+ * cannot be reached otherwise: `book-redo.json` next to server.ts holds `[{"id": "…", "title": "…", "fromTab": 17}]`.
+ */
+export interface RedoRequest { readonly id: string; readonly title: string; readonly fromTab: number }
+
+const REDO_DONE_FILE = 'redo-done.json'
+
+/** The well-formed requests in `raw`: a short id, a title fragment and a whole tab number from 1 */
+export function cleanRedoRequests(raw: unknown): RedoRequest[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap(r => {
+    if (typeof r !== 'object' || r === null) return []
+    const { id, title, fromTab } = r as Record<string, unknown>
+    return typeof id === 'string' && id.length > 0 && id.length <= C.REDO_ID_MAX
+      && typeof title === 'string' && title.trim().length > 0 && title.length <= C.REDO_ID_MAX
+      && typeof fromTab === 'number' && Number.isInteger(fromTab) && fromTab >= 1
+      ? [{ id, title: title.trim(), fromTab }] : []
+  })
+}
+
+/** The book with tab `fromTab` to the end not voiced (held chapters stay held) and their audio files removed */
+export function redoFrom(root: string, book: Book, fromTab: number): Book {
+  const from = fromTab - 1
+  const chapters = book.chapters.map((c, i) => {
+    if (i < from || c.held === true) return c
+    if (c.audio) rmSync(join(bookDir(root, book.id), 'audio', c.audio), { force: true })
+    const { audio: _audio, seconds: _seconds, ...rest } = c
+    return rest
+  })
+  const { failedAt: _failedAt, error: _error, progress: _progress, ...rest } = book
+  return writeBook(root, { ...rest, status: 'rendering', chapters })
+}
+
+/** Applies each request once (its id is remembered in the books folder); the titles of the books redone */
+export function applyRedoRequests(root: string, raw: unknown): string[] {
+  const doneFile = join(root, REDO_DONE_FILE)
+  const done = new Set(Array.isArray(readJson(doneFile)) ? (readJson(doneFile) as unknown[]).filter(d => typeof d === 'string') as string[] : [])
+  const todo = cleanRedoRequests(raw).filter(r => !done.has(r.id))
+  if (todo.length === 0) return []
+  const books = allBooks(root)
+  const redone = todo.flatMap(r => books
+    .filter(b => b.title.toLowerCase().includes(r.title.toLowerCase()) && r.fromTab <= b.chapters.length)
+    .map(b => `${redoFrom(root, b, r.fromTab).title} from tab ${r.fromTab}`))
+  mkdirSync(root, { recursive: true })
+  writeJson(doneFile, [...done, ...todo.map(r => r.id)])
+  return redone
 }
 
 /** A book shows in the app once its first chapter can play */

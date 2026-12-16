@@ -368,6 +368,7 @@ export const HUM_FLOOR = 0.003                   // a hum is clearly audible: ab
 export const HUM_STEP_DB = 4.5                   // words jump more than this between frames; a moan glides
 export const HUM_RUN_S = 0.8                     // a held vowel is shorter; a glide this long is a hum
 export const DB_PER_DECADE = 20
+export const REDO_ID_MAX = 200                   // longest id or title in a book-redo request
 export const BLAST_VOICE_FLOOR = 0.01            // frames above −40 dBFS make up a take's usual voice
 export const BLAST_ABOVE_DB = 10                 // this far above the usual voice is a blast…
 export const BLAST_RUN_S = 0.2                   // …when it lasts this long (stressed words: up to 0.12 s; the fart: 0.28 s)
