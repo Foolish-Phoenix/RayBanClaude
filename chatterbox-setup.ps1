@@ -61,6 +61,10 @@ if (-not (Test-Path .env)) {
 }
 docker compose -f $Compose up -d
 if ($LASTEXITCODE -ne 0) { Stop-With 'Starting Chatterbox failed – send Claude the lines above.' }
+# Newer setuptools has no pkg_resources: Chatterbox's watermark module then loads as None and the model fails to start
+# ("'NoneType' object is not callable"). Pin it inside the container, then restart so the model loads.
+docker exec chatterbox-tts-api-uv-gpu uv pip install --python /app/.venv/bin/python "setuptools<81"
+docker restart chatterbox-tts-api-uv-gpu | Out-Null
 # Start again by itself after a restart (once Docker Desktop is up)
 $ids = docker compose -f $Compose ps -q
 $ids | ForEach-Object { docker update --restart unless-stopped $_ | Out-Null }
