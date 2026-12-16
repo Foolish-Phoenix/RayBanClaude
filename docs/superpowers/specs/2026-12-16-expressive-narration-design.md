@@ -28,6 +28,20 @@ flat as "He walked to the door." Knowing *how* each line is meant is a text-unde
    joined without a pause, the paragraph pause stays.
 4. Kokoro (no `BOOK_TTS_URL`) ignores labels – no expression control there.
 
+## Words spelled alike, said differently (heteronyms)
+The voice guesses "tear", "read", "lead" from too little context. The same label pass settles them:
+- Code finds every occurrence of a word from a fixed list (with -s/-ed forms where they exist) and marks it `[H3]tear[/H3]`.
+- Claude answers which meaning each is, from the choices the prompt lists per word: `{"H3": "B"}`.
+- Code swaps in a fixed spelling the voice cannot misread, for both meanings (both engines – Kokoro too):
+  read → "reed" / "red" · lead → "leed" / "led" · tear → "teer" (crying) / "tair" (rip) · wind → "wind" (air) / "wynd"
+  (turn) · live → "liv" / "lyve" · close → "cloze" (shut) / "close" (near) · wound → "woond" (injury) / "wownd"
+  (wrapped) · bow → "bough" (bend, front of a ship) / "boh" (ribbon, weapon) · row → "roh" (line, oars) / "rau" (fight)
+  · dove → "duv" (bird) / "dohv" (dived) · minute → "minnit" / "my-newt" (tiny) · bass → "base" (music) / "bass" (fish)
+  · sow → "soh" (plant) / "sau" (pig) · tears, leads, winds, wounds, bows, rows, sows follow the same rule.
+- No answer for one: the word stays as printed. The screen and the text files never change – only what is sent to the voice.
+- Not done: words that differ only by stress (present, record, object, content, desert) – a respelling cannot move stress
+  reliably; the engines usually get these right from grammar.
+
 ## Left to the builder
 The exact quote pattern (straight and curly quotes, a quote running over a paragraph), prompt wording, how long a
 chapter may be in one label call (split long chapters into sections like the chapter pass).
