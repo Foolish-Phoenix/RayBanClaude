@@ -84,6 +84,10 @@ function renderBadges(status) {
   const narrator = status.narrator || {}
   $('narrator-voice').value = narrator.voice || ''
   $('narrator-speed').value = narrator.speed || ''
+  const chatterbox = narrator.engine === 'chatterbox'
+  $('narrator-engine').hidden = !chatterbox
+  $('narrator-voice').disabled = chatterbox
+  $('narrator-speed').disabled = chatterbox
   HEADS.forEach(head => {
     const profile = (status.head_profiles || {})[head] || {}
     $('head-' + head + '-name').value = profile.name || ''

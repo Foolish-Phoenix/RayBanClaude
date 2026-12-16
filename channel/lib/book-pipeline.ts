@@ -1,7 +1,8 @@
 /**
  * Audiobooks: from a PDF, EPUB or MOBI to chapter audio, one book at a time. Steps: fingerprint → copy → pdfinfo or
  * ebook-meta (title, author) → pdftotext or Calibre's ebook-convert → code cleanup → Claude's structure pass (also the title and author) → chapters/NNN.txt → cover (page 1 if it
- * is one, else Open Library – lib/book-cover.ts) → Kokoro chunk by chunk (waiting while
+ * is one, else Open Library – lib/book-cover.ts) → the book voice chunk by chunk (Chatterbox on the PC, else Kokoro; Chatterbox's WAV
+ * is encoded to MP3; waiting while
  * Balaur speaks) → ffmpeg joins a chapter into audio/NNN.mp3 → ffprobe reads its length. A book is listed once its first
  * chapter plays; a failure keeps the chapters already done, and Retry continues where it stopped.
  */
@@ -20,6 +21,7 @@ import {
 } from './books.ts'
 import { PDFINFO_FIELD, WHITESPACE_RUN } from './patterns.ts'
 import type { Runner } from './photo-edit-run.ts'
+import { isWav } from './book-voice.ts'
 
 export interface PipelineDeps {
   readonly root: string
@@ -28,7 +30,7 @@ export interface PipelineDeps {
   readonly voiceBusy: () => boolean
   /** Fetches the cover search and image from Open Library */
   readonly download: Download
-  /** A server voice (Kokoro) is set up – without it a book would fail after Claude's pass */
+  /** A book voice (Chatterbox or Kokoro) is set up – without it a book would fail after Claude's pass */
   readonly ttsReady: () => boolean
   /** Calibre's ebook-convert is installed – EPUB and MOBI books need it */
   readonly ebookReady: () => boolean
@@ -37,11 +39,17 @@ export interface PipelineDeps {
   readonly onUpdate: (book: Book, firstPlayable: boolean) => void
   readonly model: string
   readonly sleep: (ms: number) => Promise<void>
+  /** Name of the book voice in error texts ("Chatterbox", "Kokoro"); default Kokoro */
+  readonly voiceLabel?: () => string
+  /** The last voice request could not reach the voice server (the PC is off) – the book waits for it instead of failing for good */
+  readonly voiceOffline?: () => boolean
 }
 
 export interface Pipeline {
   add(path: string, name: string, format?: BookFormat): Promise<{ id: string } | { skipped: 'known' } | { error: string }>
   retry(id: string): boolean
+  /** Retries the books that stopped because the voice server (the PC) was off; how many were queued */
+  retryWaiting(): number
   resume(): void
   /** Resolves once every queued book is done (or failed) */
   idle(): Promise<void>
@@ -56,7 +64,9 @@ const COVER = 'cover.jpg'
 const PAGE_BREAK = '\f'
 const SENTENCE_ENDS: readonly string[] = ['.', '!', '?', ':']
 const OPENING_TITLE = 'Opening'
-const NO_VOICE = 'The server voice (Kokoro) is not set up – see docs/AUDIOBOOKS.md'
+const NO_VOICE = 'No voice for books is set up (Kokoro or Chatterbox) – see docs/AUDIOBOOKS.md'
+/** Stored as the error of a book whose voice server was unreachable; such books are retried by retryWaiting */
+export const VOICE_OFFLINE = "Lyra's voice on the PC can't be reached – it carries on by itself once the PC is on"
 const NO_TEXT = 'No text in this PDF – it needs OCR (see docs/AUDIOBOOKS.md)'
 const UNREADABLE = 'This PDF could not be read'
 const EBOOK_UNREADABLE = 'This e-book could not be read – Kindle books with DRM cannot be'
@@ -70,6 +80,7 @@ const formatOf = (book: Book): BookFormat => book.format ?? 'pdf'
 const sourceName = (format: BookFormat): string => `${SOURCE}.${format}`
 interface RenderedPart { readonly file: string; readonly pause: boolean }
 const SILENCE_FILE = 'pause.mp3'
+const MONO = '1'
 const STEREO_CHANNELS = 2
 const pad = (n: number): string => String(n).padStart(C.CHAPTER_FILE_DIGITS, '0')
 const chapterText = (root: string, id: string, i: number): string => join(bookDir(root, id), CHAPTERS, `${pad(i)}.txt`)
@@ -123,14 +134,29 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     return ttsWithRetry(text, triesLeft - 1)
   }
 
-  /** Parts of one chapter into work files; null if Kokoro failed */
+  /** One part's audio as an MP3 work file: Kokoro's MP3 as it is, Chatterbox's WAV encoded (mono, 64k); null if encoding failed */
+  const saveMp3 = async (audio: Buffer, work: string, i: number): Promise<string | null> => {
+    const file = join(work, `${pad(i)}.mp3`)
+    if (!isWav(audio)) {
+      writeFileSync(file, audio)
+      return file
+    }
+    const wav = join(work, `${pad(i)}.wav`)
+    writeFileSync(wav, audio)
+    const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, file],
+      C.FFMPEG_TIMEOUT_MS)
+    rmSync(wav, { force: true })
+    return made.ok && existsSync(file) ? file : null
+  }
+
+  /** Parts of one chapter into work files; null if the voice failed */
   const renderParts = async (parts: readonly SpeechPart[], i: number, work: string, files: RenderedPart[]): Promise<RenderedPart[] | null> => {
     const part = parts[i]
     if (part === undefined) return files
     const audio = await ttsWithRetry(part.text, C.BOOK_TTS_RETRIES)
     if (!audio) return null
-    const file = join(work, `${pad(i)}.mp3`)
-    writeFileSync(file, audio)
+    const file = await saveMp3(audio, work, i)
+    if (!file) return null
     return renderParts(parts, i + 1, work, [...files, { file, pause: part.pause }])
   }
 
@@ -143,7 +169,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const sampleRate = Number.isInteger(rate) && rate! > 0 ? rate! : C.KOKORO_SAMPLE_RATE
     const out = join(work, SILENCE_FILE)
     const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `anullsrc=r=${sampleRate}:cl=${layout}`,
-      '-t', String(C.BOOK_PARAGRAPH_PAUSE_S), '-c:a', 'libmp3lame', '-b:a', C.SILENCE_BITRATE, out], C.FFMPEG_TIMEOUT_MS)
+      '-t', String(C.BOOK_PARAGRAPH_PAUSE_S), '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, out], C.FFMPEG_TIMEOUT_MS)
     return made.ok && existsSync(out) ? out : null
   }
 
@@ -181,7 +207,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     if (book.chapters[n]!.audio !== undefined) return renderFrom(book, n + 1)
     const next = await renderChapter(book, n)
     if (!next) {
-      fail(book, `Kokoro stopped at chapter ${n + 1}`, n)
+      const offline = deps.voiceOffline?.() ?? false
+      fail(book, offline ? VOICE_OFFLINE : `${deps.voiceLabel?.() ?? 'Kokoro'} stopped at chapter ${n + 1}`, n)
       return
     }
     return renderFrom(save(n === 0 ? { ...next, narrator: deps.narrator() } : next, n === 0), n + 1)
@@ -291,6 +318,11 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       if (!book || book.status !== 'failed') return false
       enqueue(id)
       return true
+    },
+    retryWaiting() {
+      const waiting = allBooks(root).filter(b => b.status === 'failed' && b.error === VOICE_OFFLINE)
+      waiting.forEach(b => enqueue(b.id))
+      return waiting.length
     },
     resume() {
       allBooks(root).filter(b => IN_PROGRESS.includes(b.status)).forEach(b => enqueue(b.id))

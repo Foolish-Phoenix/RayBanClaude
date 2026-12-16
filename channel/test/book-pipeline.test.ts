@@ -6,7 +6,7 @@ import { describe, expect, test } from 'bun:test'
 import { mkdtempSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { createPipeline, type PipelineDeps } from '../lib/book-pipeline.ts'
+import { createPipeline, VOICE_OFFLINE, type PipelineDeps } from '../lib/book-pipeline.ts'
 import { listBooks, readBook, type Book } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
 
@@ -169,6 +169,56 @@ describe('book pipeline', () => {
     await p.idle()
     expect(readBook(f.deps.root, id)?.status).toBe('ready')
     expect(f.ran.filter(c => c === 'claude').length).toBe(claudeRuns)
+  })
+
+  test("Chatterbox's WAV is encoded to MP3 before the chapter is joined", async () => {
+    const f = fake()
+    const wav = Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVEfmt '), Buffer.alloc(16)])
+    const encodes: string[][] = []
+    const run = f.deps.run
+    f.deps = {
+      ...f.deps,
+      tts: async () => wav,
+      run: async (cmd, ms, stdin, cwd) => {
+        if (cmd[0] === 'ffmpeg' && cmd.some(a => a.endsWith('.wav'))) encodes.push([...cmd])
+        return run(cmd, ms, stdin, cwd)
+      },
+    }
+    const p = createPipeline(f.deps)
+    const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+    await p.idle()
+    expect(readBook(f.deps.root, id)?.status).toBe('ready')
+    expect(encodes.length).toBeGreaterThan(0)
+    expect(encodes[0]).toContain('libmp3lame')
+    expect(encodes[0]![encodes[0]!.length - 1]!.endsWith('.mp3')).toBe(true)
+  })
+
+  test('with the PC off a book waits and carries on when retryWaiting finds it on', async () => {
+    let pcOn = false
+    const f = fake()
+    f.deps = { ...f.deps, tts: async () => (pcOn ? Buffer.from('mp3') : null), voiceOffline: () => !pcOn, voiceLabel: () => 'Chatterbox' }
+    const p = createPipeline(f.deps)
+    const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+    await p.idle()
+    const waiting = readBook(f.deps.root, id)!
+    expect(waiting.status).toBe('failed')
+    expect(waiting.error).toBe(VOICE_OFFLINE)
+    expect(waiting.failedAt).toBe(0)
+    pcOn = true
+    expect(p.retryWaiting()).toBe(1)
+    await p.idle()
+    expect(readBook(f.deps.root, id)?.status).toBe('ready')
+    expect(p.retryWaiting()).toBe(0)
+  })
+
+  test('a voice error with the PC on names the voice and is not retried by itself', async () => {
+    const f = fake()
+    f.deps = { ...f.deps, tts: async () => null, voiceOffline: () => false, voiceLabel: () => 'Chatterbox' }
+    const p = createPipeline(f.deps)
+    const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+    await p.idle()
+    expect(readBook(f.deps.root, id)?.error).toBe('Chatterbox stopped at chapter 1')
+    expect(p.retryWaiting()).toBe(0)
   })
 
   test('the same PDF twice is skipped', async () => {

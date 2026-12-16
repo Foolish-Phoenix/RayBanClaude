@@ -375,3 +375,9 @@ export const NEW_SENTENCE_AHEAD = /^\s+\p{Lu}/u
 // "(Not) Your Land’s"; rejects: "Not", "Land".
 // https://regex101.com/?flavor=javascript&regex=%5B%5E%5Cp%7BL%7D%5Cp%7BN%7D%5D%2B&flags=gu&testString=%28Not%29%20Your%20Average%20Adventure%0ALand%E2%80%99s%20End
 export const NOT_LETTER_OR_DIGIT = /[^\p{L}\p{N}]+/gu
+
+// A fetch error that means the voice server cannot be reached (PC off, asleep or off the network). Matches:
+// "Unable to connect. Is the computer able to access the url?", "connect ECONNREFUSED 192.168.1.85:4123", "The operation timed out.",
+// "EHOSTUNREACH"; rejects: "HTTP 422", "Invalid JSON".
+// https://regex101.com/?flavor=javascript&regex=Unable%20to%20connect%7CECONNREFUSED%7CECONNRESET%7CEHOSTUNREACH%7CENETUNREACH%7CETIMEDOUT%7Ctimed%20out%7Ctimeout&flags=im&testString=Unable%20to%20connect.%20Is%20the%20computer%20able%20to%20access%20the%20url%3F%0Aconnect%20ECONNREFUSED%20192.168.1.85%3A4123%0AThe%20operation%20timed%20out.%0AEHOSTUNREACH%0AHTTP%20422%0AInvalid%20JSON
+export const VOICE_SERVER_UNREACHABLE = /Unable to connect|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|timed out|timeout/i

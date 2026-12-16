@@ -1,0 +1,69 @@
+import { describe, expect, test } from 'bun:test'
+import { chatterboxBody, chatterboxConfig, isWav, voiceServerDown } from '../lib/book-voice.ts'
+
+const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
+
+describe('chatterboxConfig', () => {
+  test('off without BOOK_TTS_URL', () => {
+    expect(chatterboxConfig({})).toBeNull()
+  })
+
+  test('off with an unsafe address', () => {
+    expect(chatterboxConfig({ BOOK_TTS_URL: 'file:///etc/passwd' })).toBeNull()
+    expect(chatterboxConfig({ BOOK_TTS_URL: 'http://user:pw@pc:4123/v1/audio/speech' })).toBeNull()
+  })
+
+  test('defaults: no voice name, lively but steady reading', () => {
+    expect(chatterboxConfig({ BOOK_TTS_URL: URL_ON_PC })).toEqual({ url: URL_ON_PC, exaggeration: 0.6, cfgWeight: 0.4 })
+  })
+
+  test('takes a voice name and expression settings in range', () => {
+    expect(chatterboxConfig({ BOOK_TTS_URL: URL_ON_PC, BOOK_TTS_VOICE: 'lyra', BOOK_EXPRESSION: '0.8', BOOK_PACE: '0.3' }))
+      .toEqual({ url: URL_ON_PC, voice: 'lyra', exaggeration: 0.8, cfgWeight: 0.3 })
+  })
+
+  test('ignores values out of range or malformed', () => {
+    expect(chatterboxConfig({ BOOK_TTS_URL: URL_ON_PC, BOOK_TTS_VOICE: 'a/b', BOOK_EXPRESSION: '5', BOOK_PACE: '-1' }))
+      .toEqual({ url: URL_ON_PC, exaggeration: 0.6, cfgWeight: 0.4 })
+  })
+})
+
+describe('chatterboxBody', () => {
+  test('sends text, voice and expression', () => {
+    const body = JSON.parse(chatterboxBody('Whoa! Look at that.', { url: URL_ON_PC, voice: 'lyra', exaggeration: 0.7, cfgWeight: 0.3 }))
+    expect(body).toEqual({ input: 'Whoa! Look at that.', voice: 'lyra', exaggeration: 0.7, cfg_weight: 0.3 })
+  })
+
+  test('leaves the voice out when none is named (the server default sample reads)', () => {
+    const body = JSON.parse(chatterboxBody('Hello.', { url: URL_ON_PC, exaggeration: 0.6, cfgWeight: 0.4 }))
+    expect(body.voice).toBeUndefined()
+  })
+
+  test('cuts text to Chatterbox limit of 3000 characters', () => {
+    const body = JSON.parse(chatterboxBody('a'.repeat(4000), { url: URL_ON_PC, exaggeration: 0.6, cfgWeight: 0.4 }))
+    expect(body.input).toHaveLength(3000)
+  })
+})
+
+describe('isWav', () => {
+  test('recognises a RIFF/WAVE header', () => {
+    expect(isWav(Buffer.from('RIFF\0\0\0\0WAVEfmt '))).toBe(true)
+  })
+
+  test('mp3 and short data are not WAV', () => {
+    expect(isWav(Buffer.from('ID3\x04\0\0\0\0\0\0\0\0'))).toBe(false)
+    expect(isWav(Buffer.from('RIFF'))).toBe(false)
+  })
+})
+
+describe('voiceServerDown', () => {
+  test('connection errors mean the PC is off or unreachable', () => {
+    expect(voiceServerDown('Unable to connect. Is the computer able to access the url?')).toBe(true)
+    expect(voiceServerDown('connect ECONNREFUSED 192.168.1.85:4123')).toBe(true)
+    expect(voiceServerDown('The operation timed out.')).toBe(true)
+  })
+
+  test('other errors are not', () => {
+    expect(voiceServerDown('HTTP 422')).toBe(false)
+  })
+})

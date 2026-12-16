@@ -67,6 +67,7 @@ import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/ins
 import type { HeadId, HeadVoice } from './lib/heads.ts'
 import { createPipeline } from './lib/book-pipeline.ts'
 import { webDownload } from './lib/book-cover.ts'
+import { chatterboxBody, chatterboxConfig, voiceServerDown, type ChatterboxConfig } from './lib/book-voice.ts'
 import { bookVoice, cleanNarratorUpdate } from './lib/books.ts'
 import { createBookService, type BooksWire } from './lib/book-service.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
@@ -206,7 +207,7 @@ function ttsStatus(): Record<string, unknown> {
     openai_url: tts.openaiUrl,
     heads: tts.heads,
     head_profiles: heads,
-    narrator: { name: C.BOOK_NARRATOR_NAME, ...tts.narrator },
+    narrator: { name: C.BOOK_NARRATOR_NAME, ...tts.narrator, engine: BOOK_CHATTERBOX ? 'chatterbox' : 'kokoro' },
     openai_model: tts.openaiModel,
   }
 }
@@ -612,8 +613,33 @@ async function voiceReply(text: string, head: HeadId): Promise<string | undefine
 const BOOKS_ROOT = join(STATE_DIR, C.BOOKS_DIR_NAME)
 const BOOKS_PREFIX = '/books/'
 
-/** Book audio always comes from the local voice server (Kokoro – free), read by Lyra (tts.narrator), never a head */
+/** Lyra's Chatterbox voice on the PC (BOOK_TTS_URL); null → books use Kokoro */
+const BOOK_CHATTERBOX = chatterboxConfig(process.env)
+/** The last book voice request could not reach the PC – the book waits for it (retryWaiting) */
+let bookVoiceOffline = false
+
+/** One chunk from Chatterbox on the PC (WAV – the pipeline encodes it to MP3) */
+async function chatterboxTts(config: ChatterboxConfig, text: string): Promise<Buffer | null> {
+  try {
+    const resp = await fetch(config.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'audio/wav' },
+      body: chatterboxBody(text, config),
+      signal: AbortSignal.timeout(C.CHATTERBOX_TIMEOUT_MS),
+    })
+    bookVoiceOffline = false
+    if (!resp.ok) log(`Book voice (Chatterbox): HTTP ${resp.status}`)
+    return resp.ok ? Buffer.from(await resp.arrayBuffer()) : null
+  } catch (e) {
+    bookVoiceOffline = voiceServerDown(errorText(e))
+    log(`Book voice (Chatterbox): ${errorText(e)}`)
+    return null
+  }
+}
+
+/** Book audio, read by Lyra (never a head): Chatterbox on the PC when BOOK_TTS_URL is set, else the local Kokoro (tts.narrator) */
 async function bookTts(text: string): Promise<Buffer | null> {
+  if (BOOK_CHATTERBOX) return chatterboxTts(BOOK_CHATTERBOX, text)
   if (!tts.openaiUrl) return null
   const { voice, speed } = tts.narrator
   try {
@@ -641,8 +667,10 @@ const bookPipeline = createPipeline({
   tts: bookTts,
   voiceBusy: () => voiceInFlight > 0,
   download: webDownload,
-  ttsReady: () => !!tts.openaiUrl,
+  ttsReady: () => !!BOOK_CHATTERBOX || !!tts.openaiUrl,
   narrator: () => C.BOOK_NARRATOR_NAME,
+  voiceLabel: () => (BOOK_CHATTERBOX ? 'Chatterbox' : 'Kokoro'),
+  voiceOffline: () => bookVoiceOffline,
   ebookReady: () => Bun.which('ebook-convert') !== null && Bun.which('ebook-meta') !== null,
   onUpdate: (book, firstPlayable) => {
     if (firstPlayable) log(`📚 "${book.title}" can be played`)
@@ -661,6 +689,14 @@ const BOOKS = createBookService({
   run: spawnRunner,
   broadcast: m => { broadcast(m) },
 })
+
+/** Books that stopped because the PC (Chatterbox) was off carry on by themselves once it answers again */
+if (BOOK_CHATTERBOX && PLATFORM === 'linux') {
+  setInterval(() => {
+    const n = bookPipeline.retryWaiting()
+    if (n > 0) log(`📚 Trying Lyra's voice on the PC again for ${n} book(s)`)
+  }, C.VOICE_SERVER_RETRY_MS)
+}
 
 /** POST /books/upload?upload=<id>&part=<n>[&last=1] – one part of a book (PDF, EPUB, MOBI) from the phone */
 async function handleBookUpload({ req, url }: Ctx): Promise<Response> {

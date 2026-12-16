@@ -42,6 +42,45 @@ their own – a soft, close female voice (`af_nicole` at 0.95) that none of the 
 dashboard (Voice → Lyra, with a Test button) or with `BOOK_VOICE` / `BOOK_SPEED` (Kokoro blends work, e.g.
 `af_sky+af_nicole`); a change applies to chapters voiced after it. The player shows "Read by Lyra".
 
+### Lyra with Chatterbox on the PC (expressive, needs an NVIDIA graphics card)
+
+Chatterbox reads with far more feeling than Kokoro ("Whoa!" sounds like "Whoa!"). It runs on the Windows PC's graphics
+card; the server only sends it the text, one chunk at a time, and keeps hosting the books for the app. Kokoro stays the
+heads' voice. Without `BOOK_TTS_URL` books use Kokoro as before.
+
+1. On the PC: install Docker Desktop (WSL 2 backend; NVIDIA GPU support comes with a current NVIDIA driver). Then in
+   PowerShell:
+   ```
+   git clone https://github.com/travisvn/chatterbox-tts-api
+   cd chatterbox-tts-api
+   copy .env.example .env
+   docker compose -f docker/docker-compose.uv.gpu.yml up -d
+   ```
+   It listens on port 4123 and downloads the model on first start (a few GB). In `.env` there, `USE_MULTILINGUAL_MODEL=false`
+   keeps the English model.
+2. Let only the server in (PowerShell as administrator):
+   ```
+   New-NetFirewallRule -DisplayName "Chatterbox for Balaur" -Direction Inbound -Protocol TCP -LocalPort 4123 -RemoteAddress 192.168.1.190 -Action Allow
+   ```
+3. Give Lyra her voice – a 10–30 s sample. To keep her sounding like the Kokoro Lyra, make it on the server from Kokoro:
+   ```
+   set -a; . ~/.claude/channels/raybanclaude/.env; set +a
+   curl -s "$OPENAI_TTS_URL" -H 'Content-Type: application/json' -o /tmp/lyra.mp3 -d '{"model":"kokoro","voice":"af_nicole","speed":0.95,"response_format":"mp3","input":"Settle in, and get comfortable. Tonight we are going somewhere far away, to a little town at the edge of the woods, where the lights stay on late and nobody is quite who they seem. Whoa, you might say, that sounds like trouble. And you would be right. Let us begin."}'
+   curl -s -F voice_file=@/tmp/lyra.mp3 -F voice_name=lyra http://192.168.1.85:4123/voices
+   ```
+   Any clear recording of a voice you like works the same way (MP3, WAV, FLAC, M4A or OGG, up to 10 MB).
+4. Add to the server's `.env`, then restart the channel:
+   ```
+   BOOK_TTS_URL=http://192.168.1.85:4123/v1/audio/speech
+   BOOK_TTS_VOICE=lyra
+   # optional: BOOK_EXPRESSION=0.6 (0.25–2, livelier above 0.5) · BOOK_PACE=0.4 (0–1, lower is slower and more deliberate)
+   ```
+   Dashboard → Voice → Lyra → Test plays her Chatterbox voice.
+
+If the PC is off or asleep, a book stops with "Lyra's voice on the PC can't be reached" and carries on by itself within
+10 minutes of the PC answering again (chapters already voiced stay). Chapters voiced before the switch keep the Kokoro
+voice; a book in progress changes voice at its next chapter.
+
 Add to `~/.claude/channels/raybanclaude/.env`:
 
 ```
@@ -51,6 +90,8 @@ BOOKS_SMB_PASSWORD=<its password – not the Windows PIN>
 # optional:
 # BOOK_VOICE=af_nicole
 # BOOK_SPEED=0.95
+# BOOK_TTS_URL=http://192.168.1.85:4123/v1/audio/speech   (Chatterbox on the PC, see above)
+# BOOK_TTS_VOICE=lyra
 # RAYBANCLAUDE_BOOK_MODEL=sonnet
 ```
 
