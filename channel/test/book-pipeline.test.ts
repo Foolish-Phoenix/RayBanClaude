@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { createPipeline, VOICE_OFFLINE, type PipelineDeps } from '../lib/book-pipeline.ts'
-import { listBooks, readBook, type Book } from '../lib/books.ts'
+import { listBooks, readBook, writeBook, type Book } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
 
 const PAGES = 8
@@ -87,6 +87,36 @@ describe('book pipeline', () => {
     expect(f.asked.some(u => u.includes('openlibrary.org') && u.includes('Hobbit'))).toBe(true)
     expect(book.narrator).toBe('Lyra')
     expect(f.pauses).toBeGreaterThan(0)
+  })
+
+  test('the voiced share climbs while chapters are read and is gone once the book is ready', async () => {
+    const f = fake()
+    const p = createPipeline(f.deps)
+    const added = await p.add(pdf(), 'hobbit.pdf')
+    await p.idle()
+    const shares = f.updates.flatMap(([b]) => (b.progress === undefined ? [] : [b.progress]))
+    expect(shares.length).toBeGreaterThan(1)
+    expect(shares).toEqual([...shares].sort((a, b) => a - b))
+    expect(shares.at(-1)).toBe(100)
+    expect(readBook(f.deps.root, (added as { id: string }).id)!.progress).toBeUndefined()
+  })
+
+  test('a listening position the app saves while a chapter is voiced is kept', async () => {
+    const at = { root: '', id: '' }
+    const later = { chapter: 1, seconds: 30, updated: '2099-01-01T00:00:00.000Z' }
+    const f = fake({
+      tts: async () => {
+        const book = at.id ? readBook(at.root, at.id) : null
+        if (book && !book.position) writeBook(at.root, { ...book, position: later })
+        return Buffer.from('mp3')
+      },
+    })
+    at.root = f.deps.root
+    const p = createPipeline(f.deps)
+    const added = await p.add(pdf(), 'hobbit.pdf')
+    at.id = (added as { id: string }).id
+    await p.idle()
+    expect(readBook(f.deps.root, at.id)!.position).toEqual(later)
   })
 
   test('a MOBI book is read by Calibre, with its own title and author', async () => {

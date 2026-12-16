@@ -18,7 +18,8 @@ import { spokenForm } from './speech.ts'
 import { findCover, type Download } from './book-cover.ts'
 import { ebookFields, withoutBookExt, type BookFormat } from './book-format.ts'
 import {
-  allBooks, bookDir, bookIdFor, isBookId, knownFingerprints, readBook, rememberFingerprint, writeBook, type Book, type BookChapter,
+  allBooks, bookDir, bookIdFor, isBookId, knownFingerprints, readBook, rememberFingerprint, voicedPercent, writeBook, type Book,
+  type BookChapter,
 } from './books.ts'
 import { PDFINFO_FIELD, WHITESPACE_RUN } from './patterns.ts'
 import type { Runner } from './photo-edit-run.ts'
@@ -113,10 +114,13 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   let chain: Promise<void> = Promise.resolve()
   const queued = new Set<string>()
 
+  /** Writes the book, keeping a listening position the app saved meanwhile (the pipeline's copy may be older) */
   const save = (book: Book, firstPlayable = false): Book => {
-    writeBook(root, book)
-    deps.onUpdate(book, firstPlayable)
-    return book
+    const stored = readBook(root, book.id)?.position
+    const kept = stored && (!book.position || stored.updated > book.position.updated) ? { ...book, position: stored } : book
+    writeBook(root, kept)
+    deps.onUpdate(kept, firstPlayable)
+    return kept
   }
   const fail = (book: Book, error: string, failedAt?: number): Book =>
     save({ ...book, status: 'failed', error, ...(failedAt === undefined ? {} : { failedAt }) })
@@ -167,14 +171,27 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   }
 
   /** Parts of one chapter into work files; null if the voice failed */
-  const renderParts = async (parts: readonly VoicePiece[], i: number, work: string, files: RenderedPart[]): Promise<RenderedPart[] | null> => {
+  const renderParts = async (parts: readonly VoicePiece[], i: number, work: string, files: RenderedPart[],
+    onPart: (done: number) => void): Promise<RenderedPart[] | null> => {
     const part = parts[i]
     if (part === undefined) return files
     const audio = await ttsWithRetry(part, C.BOOK_TTS_RETRIES)
     if (!audio) return null
     const file = await saveMp3(audio, work, i)
     if (!file) return null
-    return renderParts(parts, i + 1, work, [...files, { file, pause: part.pause, beat: part.beat }])
+    onPart(i + 1)
+    return renderParts(parts, i + 1, work, [...files, { file, pause: part.pause, beat: part.beat }], onPart)
+  }
+
+  /** Saves the book's voiced share whenever it reaches a new whole percent (the app shows it) */
+  const progressSaver = (book: Book, chapter: number, total: number): ((done: number) => void) => {
+    const shown = { percent: book.progress ?? -1 }
+    return done => {
+      const percent = voicedPercent(book, { chapter, done, total })
+      if (percent <= shown.percent) return
+      shown.percent = percent
+      save({ ...(readBook(root, book.id) ?? book), progress: percent })
+    }
   }
 
   /** A short silence in the same format as the voice's audio (so the files join without re-encoding); null → no pauses */
@@ -201,7 +218,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     mkdirSync(join(dir, AUDIO), { recursive: true })
     const marked = markChapter(spokenForm(spoken({ title: chapter.title, text })))
     const labels = await chapterLabels(book.id, n, marked)
-    const files = await renderParts(voicePieces(marked, labels, C.BOOK_CHUNK_CHARS), 0, work, [])
+    const pieces = voicePieces(marked, labels, C.BOOK_CHUNK_CHARS)
+    const files = await renderParts(pieces, 0, work, [], progressSaver(book, n, pieces.length))
     if (!files) return null
     const silence = files.some(f => f.pause) && files[0]
       ? await silenceLike(files[0].file, work, C.BOOK_PARAGRAPH_PAUSE_S, SILENCE_FILE) : null
@@ -217,12 +235,13 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const seconds = Number.parseFloat(probe.stdout)
     rmSync(work, { recursive: true, force: true })
     const done: BookChapter = { ...chapter, audio: audioName, ...(Number.isFinite(seconds) ? { seconds } : {}) }
-    return { ...book, chapters: book.chapters.map((c, i) => (i === n ? done : c)) }
+    const voiced = { ...book, chapters: book.chapters.map((c, i) => (i === n ? done : c)) }
+    return { ...voiced, progress: voicedPercent(voiced) }
   }
 
   const renderFrom = async (book: Book, n: number): Promise<void> => {
     if (n >= book.chapters.length) {
-      const { failedAt: _f, error: _e, ...rest } = book
+      const { failedAt: _f, error: _e, progress: _p, ...rest } = book
       save({ ...rest, status: 'ready' })
       return
     }

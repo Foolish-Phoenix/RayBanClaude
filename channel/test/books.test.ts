@@ -8,7 +8,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import {
   bookIdFor, bookVoice, cleanNarratorUpdate, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
-  readBook, rememberFingerprint, shareConfig, shareError, writeBook, type Book,
+  readBook, rememberFingerprint, shareConfig, shareError, voicedPercent, writeBook, type Book,
 } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
 
@@ -137,5 +137,21 @@ describe('the narrator', () => {
     expect(cleanNarratorUpdate({ voice: 'x;rm' })).toBeNull()
     expect(cleanNarratorUpdate({ speed: 7 })).toBeNull()
     expect(cleanNarratorUpdate('af_sky')).toBeNull()
+  })
+})
+
+describe('how much is voiced', () => {
+  const three = book({ chapters: [{ title: 'One', chars: 100, audio: '000.mp3' }, { title: 'Two', chars: 300 }, { title: 'Three', chars: 600 }] })
+
+  test('finished chapters by their length, plus the done share of the current one', () => {
+    expect(voicedPercent(three)).toBe(10)
+    expect(voicedPercent(three, { chapter: 1, done: 1, total: 2 })).toBe(25)
+    expect(voicedPercent(three, { chapter: 1, done: 2, total: 2 })).toBe(40)
+  })
+
+  test('nothing voiced, no text, or every chapter done', () => {
+    expect(voicedPercent(book())).toBe(0)
+    expect(voicedPercent(book({ chapters: [] }))).toBe(0)
+    expect(voicedPercent(book({ chapters: [{ title: 'One', chars: 100, audio: '000.mp3' }] }))).toBe(100)
   })
 })

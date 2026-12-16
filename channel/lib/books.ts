@@ -41,6 +41,21 @@ export interface Book {
   readonly failedAt?: number
   readonly error?: string
   readonly position?: BookPosition
+  /** While chapters are voiced: how much of the book is done, 0–100 (by text length); gone once it is ready */
+  readonly progress?: number
+}
+
+/**
+ * How much of a book is voiced, 0–100: finished chapters by their text length, plus the share of `current`'s pieces
+ * done. Example: chapters of 100, 300 and 600 chars, the first done, the second half voiced → (100 + 150) / 1000 = 25.
+ */
+export function voicedPercent(book: Book, current?: { readonly chapter: number; readonly done: number; readonly total: number }): number {
+  const total = book.chapters.reduce((sum, c) => sum + c.chars, 0)
+  if (total <= 0) return 0
+  const finished = book.chapters.reduce((sum, c, i) => sum + (c.audio !== undefined && i !== current?.chapter ? c.chars : 0), 0)
+  const chapter = current ? book.chapters[current.chapter] : undefined
+  const partial = chapter && current && current.total > 0 ? chapter.chars * Math.min(current.done, current.total) / current.total : 0
+  return Math.min(C.PERCENT, Math.floor(((finished + partial) / total) * C.PERCENT))
 }
 
 export interface ShareConfig { readonly share: string; readonly user: string; readonly password: string }
