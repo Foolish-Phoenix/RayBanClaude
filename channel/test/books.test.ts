@@ -88,11 +88,15 @@ describe('the Windows books folder', () => {
       '  Old Books                           D        0  Sun Dec 14 22:00:00 2026',
       '  notes.txt                           A       12  Sun Dec 14 22:00:00 2026',
       '  My Book.pdf                         A  1234567  Sun Dec 14 22:10:00 2026',
+      '  Trailer Park Elves 1.mobi           A   535000  Sun Dec 14 22:11:00 2026',
+      '  Dune.epub                           A   900000  Sun Dec 14 22:12:00 2026',
       '  ._hidden.pdf                        A      100  Sun Dec  7 22:10:00 2026',
       '',
       '\t\t61017087 blocks of size 4096. 1000 blocks available',
     ].join('\n')
-    expect(parseShareListing(out)).toEqual([{ name: 'My Book.pdf', size: 1234567 }])
+    expect(parseShareListing(out)).toEqual([
+      { name: 'My Book.pdf', size: 1234567 }, { name: 'Trailer Park Elves 1.mobi', size: 535000 }, { name: 'Dune.epub', size: 900000 },
+    ])
   })
 
   test('share errors become a plain message', async () => {

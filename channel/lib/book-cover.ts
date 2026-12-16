@@ -1,14 +1,15 @@
 /**
- * Audiobooks: the book's cover. Page 1 of the PDF is used only when a picture fills most of it (a real cover);
- * otherwise the cover is looked up on Open Library by the title and author Claude read from the title page. Open
+ * Audiobooks: the book's cover. An e-book's built-in cover comes first; page 1 of a PDF is used only when a picture
+ * fills most of it (a real cover); otherwise the cover is looked up on Open Library by the title and author Claude read from the title page. Open
  * Library only learns the title and author. Nothing found → no cover.jpg, and the app shows its book icon.
  */
 
-import { rmSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import * as C from './constants.ts'
 import { PDFINFO_PAGE_SIZE, WHITESPACE_RUN } from './patterns.ts'
 import type { BookInfo } from './book-text.ts'
+import type { BookFormat } from './book-format.ts'
 import type { Runner } from './photo-edit-run.ts'
 
 const SEARCH_URL = 'https://openlibrary.org/search.json'
@@ -18,6 +19,7 @@ const COVER_BASE = 'cover'
 const IMAGE_TYPE = 'image'
 const FIRST_PAGE = '1'
 const JPEG_START: readonly number[] = [0xff, 0xd8, 0xff]
+const PNG_START: readonly number[] = [0x89, 0x50, 0x4e, 0x47]
 // Columns of a `pdfimages -list` row: page num type width height color comp bpc enc interp object ID x-ppi y-ppi …
 const COL = { page: 0, type: 2, width: 3, height: 4, xPpi: 12, yPpi: 13 } as const
 
@@ -36,7 +38,8 @@ export const webDownload: Download = async url => {
   }
 }
 
-export type CoverSource = 'pdf' | 'online' | 'none'
+/** 'book': the PDF's page 1 or the e-book's own cover */
+export type CoverSource = 'book' | 'online' | 'none'
 
 /** Page 1's area in square inches from `pdfinfo` output, or null */
 function pageArea(pdfinfo: string): number | null {
@@ -73,7 +76,10 @@ export function coverIdFrom(json: unknown): number | null {
   return id === undefined ? null : id as number
 }
 
-export const isJpeg = (b: Buffer): boolean => JPEG_START.every((byte, i) => b[i] === byte)
+const startsWith = (b: Buffer, start: readonly number[]): boolean => start.every((byte, i) => b[i] === byte)
+export const isJpeg = (b: Buffer): boolean => startsWith(b, JPEG_START)
+/** What an e-book may carry as its cover (the app reads either) */
+export const isCoverImage = (b: Buffer): boolean => isJpeg(b) || startsWith(b, PNG_START)
 
 function parsed(body: Buffer | null): unknown {
   try {
@@ -94,23 +100,39 @@ async function onlineCover(download: Download, info: BookInfo): Promise<Buffer |
 export interface CoverJob extends BookInfo {
   readonly run: Runner
   readonly download: Download
-  readonly pdf: string
+  /** source.pdf, source.epub or source.mobi */
+  readonly source: string
+  readonly format: BookFormat
   /** Where cover.jpg goes */
   readonly out: string
 }
 
 /** Writes the cover to `out` (or removes an old one) and says where it came from */
-export async function findCover(job: CoverJob): Promise<CoverSource> {
-  const { run, pdf, out } = job
+/** The PDF's page 1 when it is a cover; true once written */
+async function pdfCover(run: Runner, pdf: string, out: string): Promise<boolean> {
   const [info, images] = await Promise.all([
     run(['pdfinfo', pdf], C.PDF_TOOL_TIMEOUT_MS),
     run(['pdfimages', '-list', '-f', FIRST_PAGE, '-l', FIRST_PAGE, pdf], C.PDF_TOOL_TIMEOUT_MS),
   ])
-  if (info.ok && images.ok && firstPageIsCover(images.stdout, info.stdout)) {
-    const page = await run(['pdftoppm', '-f', FIRST_PAGE, '-l', FIRST_PAGE, '-jpeg', '-scale-to', String(C.BOOK_COVER_PX),
-      '-singlefile', pdf, join(dirname(out), COVER_BASE)], C.PDF_TOOL_TIMEOUT_MS)
-    if (page.ok) return 'pdf'
-  }
+  if (!info.ok || !images.ok || !firstPageIsCover(images.stdout, info.stdout)) return false
+  const page = await run(['pdftoppm', '-f', FIRST_PAGE, '-l', FIRST_PAGE, '-jpeg', '-scale-to', String(C.BOOK_COVER_PX),
+    '-singlefile', pdf, join(dirname(out), COVER_BASE)], C.PDF_TOOL_TIMEOUT_MS)
+  return page.ok
+}
+
+/** An e-book's own cover via Calibre; true once written (an empty or odd file is removed) */
+async function ebookCover(run: Runner, source: string, out: string): Promise<boolean> {
+  const got = await run(['ebook-meta', source, `--get-cover=${out}`], C.PDF_TOOL_TIMEOUT_MS)
+  const ok = got.ok && existsSync(out) && isCoverImage(readFileSync(out))
+  if (!ok) rmSync(out, { force: true })
+  return ok
+}
+
+/** Writes the cover to `out` (or removes an old one) and says where it came from */
+export async function findCover(job: CoverJob): Promise<CoverSource> {
+  const { run, source, out } = job
+  const own = job.format === 'pdf' ? await pdfCover(run, source, out) : await ebookCover(run, source, out)
+  if (own) return 'book'
   const image = await onlineCover(job.download, job).catch(() => null)
   if (image) {
     writeFileSync(out, image)

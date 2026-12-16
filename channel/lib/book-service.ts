@@ -13,6 +13,7 @@ import {
   writeBook, type Book, type ShareFile,
 } from './books.ts'
 import type { Pipeline } from './book-pipeline.ts'
+import { bookFormat, FORMAT_HEAD_BYTES, isBookName, type BookFormat } from './book-format.ts'
 import { BOOK_AUDIO_FILE, BOOK_NAME_JUNK, BYTE_RANGE, UPLOAD_ID, UPLOAD_PART } from './patterns.ts'
 import type { Runner } from './photo-edit-run.ts'
 import { HttpError } from './validate.ts'
@@ -53,12 +54,11 @@ const INVALID_UPLOAD = 'Invalid upload'
 const OUT_OF_ORDER = 'Upload out of order – start again'
 const TOO_BIG = `Books up to ${C.MAX_BOOK_PDF_MB} MB`
 const PART_TOO_BIG = 'Upload part too large'
-const ONLY_PDF = 'Only PDF books'
+const ONLY_BOOKS = 'Only PDF, EPUB or MOBI books'
 const UPLOADS = '.uploads'
 const AUTH_FILE = '.smb-auth'
 const PART_EXT = '.part'
-const PDF_EXT = '.pdf'
-const PDF_MAGIC = '%PDF'
+const BOOK_EXT = '.book'
 const LAST = '1'
 const COVER = 'cover.jpg'
 const AUDIO = 'audio'
@@ -85,10 +85,11 @@ function decodedName(raw: string): string {
   }
 }
 
-/** A book's file name for display: no paths or control characters, at most 120 characters, must end in .pdf */
+/** A book's file name for display: no paths or control characters, at most 120 characters, must end in .pdf, .epub,
+ * .mobi, .azw or .azw3 */
 function cleanName(raw: string | null): string | null {
   const name = decodedName(raw ?? '').replace(BOOK_NAME_JUNK, '').trim().slice(-C.MAX_BOOK_NAME_CHARS)
-  return name.toLowerCase().endsWith(PDF_EXT) && name.length > PDF_EXT.length ? name : null
+  return isBookName(name) ? name : null
 }
 
 export function createBookService(deps: BookServiceDeps) {
@@ -103,13 +104,15 @@ export function createBookService(deps: BookServiceDeps) {
     ? { type: 'books', available: true, books: listBooks(root) }
     : { type: 'books', available: false, reason: NOT_LINUX, books: [] })
 
-  const readStart = async (path: string): Promise<string> => Bun.file(path).slice(0, PDF_MAGIC.length).text()
+  const formatOf = async (path: string): Promise<BookFormat | null> =>
+    bookFormat(Buffer.from(await Bun.file(path).slice(0, FORMAT_HEAD_BYTES).arrayBuffer()))
 
   /** Takes a finished upload or folder download as a book, then removes the temporary file */
   const take = async (path: string, name: string): Promise<{ id: string } | { skipped: 'known' } | { error: string }> => {
     try {
-      if ((await readStart(path)) !== PDF_MAGIC) return { error: ONLY_PDF }
-      return await pipeline.add(path, name)
+      const format = await formatOf(path)
+      if (!format) return { error: ONLY_BOOKS }
+      return await pipeline.add(path, name, format)
     } finally {
       rmSync(path, { force: true })
     }
@@ -135,13 +138,13 @@ export function createBookService(deps: BookServiceDeps) {
     if (q.last !== LAST) return { ok: true }
     nextPart.delete(id)
     const name = cleanName(q.name)
-    const pdf = join(uploads, id + PDF_EXT)
-    renameSync(file, pdf)
-    if (!name || (await readStart(pdf)) !== PDF_MAGIC) {
-      rmSync(pdf, { force: true })
-      refuse(C.HTTP_UNSUPPORTED_MEDIA, ONLY_PDF)
+    const book = join(uploads, id + BOOK_EXT)
+    renameSync(file, book)
+    if (!name || !(await formatOf(book))) {
+      rmSync(book, { force: true })
+      refuse(C.HTTP_UNSUPPORTED_MEDIA, ONLY_BOOKS)
     }
-    return take(pdf, name as string)
+    return take(book, name as string)
   }
 
   /** GET /books/<id>/cover.jpg or /books/<id>/audio/NNN.mp3 – nothing else in the book's folder */
@@ -172,14 +175,14 @@ export function createBookService(deps: BookServiceDeps) {
   const fetchAll = async (files: readonly ShareFile[], cfg: NonNullable<ReturnType<typeof shareConfig>>, auth: string, added: string[]): Promise<string[]> => {
     const [f, ...rest] = files
     if (!f) return added
-    const dest = join(uploads, `share-${randomBytes(C.RANDOM_SUFFIX_BYTES).toString('hex')}${PDF_EXT}`)
+    const dest = join(uploads, `share-${randomBytes(C.RANDOM_SUFFIX_BYTES).toString('hex')}${BOOK_EXT}`)
     const got = f.size <= C.MAX_BOOK_PDF_BYTES && await fetchFromShare(cfg, deps.run, auth, f.name, dest)
     const result = got && existsSync(dest) ? await take(dest, f.name) : null
     rmSync(dest, { force: true })
     return fetchAll(rest, cfg, auth, result && 'id' in result ? [...added, result.id] : added)
   }
 
-  /** "Check for new books": new PDFs in the Windows folder (by name) are copied and added */
+  /** "Check for new books": new books (PDF, EPUB, MOBI) in the Windows folder (by name) are copied and added */
   async function check(): Promise<BooksCheckResult> {
     const answer = (added: readonly string[], skipped: number, error?: string): BooksCheckResult =>
       ({ type: 'books_check_result', added, skipped, ...(error ? { error } : {}) })

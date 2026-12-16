@@ -636,6 +636,7 @@ const bookPipeline = createPipeline({
   voiceBusy: () => voiceInFlight > 0,
   download: webDownload,
   ttsReady: () => !!tts.openaiUrl,
+  ebookReady: () => Bun.which('ebook-convert') !== null && Bun.which('ebook-meta') !== null,
   onUpdate: (book, firstPlayable) => {
     if (firstPlayable) log(`📚 "${book.title}" can be played`)
     if (book.status === 'failed') log(`📚 "${book.title}" stopped: ${book.error ?? ''}`)
@@ -654,7 +655,7 @@ const BOOKS = createBookService({
   broadcast: m => { broadcast(m) },
 })
 
-/** POST /books/upload?upload=<id>&part=<n>[&last=1] – one part of a PDF from the phone */
+/** POST /books/upload?upload=<id>&part=<n>[&last=1] – one part of a book (PDF, EPUB, MOBI) from the phone */
 async function handleBookUpload({ req, url }: Ctx): Promise<Response> {
   const q = url.searchParams
   const body = new Uint8Array(await req.arrayBuffer())

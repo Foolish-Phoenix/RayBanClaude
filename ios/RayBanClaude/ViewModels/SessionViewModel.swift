@@ -915,7 +915,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Links into the app: pairing (`raybanclaude://pair?…`) or callback from the Meta AI app.
     func handleIncomingURL(_ url: URL) {
-        // "Open in Balaur" on a PDF: into the upload queue, then up to the server
+        // "Open in Balaur" on a PDF, EPUB or MOBI book: into the upload queue, then up to the server
         if url.isFileURL {
             do {
                 try audiobookStore.queueUpload(from: url)

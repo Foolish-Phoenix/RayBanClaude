@@ -1,9 +1,10 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// The phone's side of the audiobooks: the server's list, listening positions (newest wins against the server's),
-/// downloaded books for offline listening, and PDFs waiting to go up ("Open in Balaur" without a connection).
+/// downloaded books for offline listening, and books waiting to go up ("Open in Balaur" without a connection).
 ///
-/// Documents/.audiobooks/positions.json and uploads/ (PDFs + names.json); Documents/Audiobooks/<id>/NNN.mp3 + cover.jpg.
+/// Documents/.audiobooks/positions.json and uploads/ (books + names.json); Documents/Audiobooks/<id>/NNN.mp3 + cover.jpg.
 @MainActor
 final class AudiobookStore: ObservableObject {
     @Published private(set) var books: [Audiobook] = []
@@ -18,7 +19,7 @@ final class AudiobookStore: ObservableObject {
     @Published private(set) var downloading: Set<String> = []
     /// File names waiting to go up, in order
     @Published private(set) var pendingUploads: [String] = []
-    /// "Uploading Dune.pdf…" while a PDF goes up
+    /// "Uploading Dune.pdf…" while a book goes up
     @Published private(set) var uploadNote: String?
     /// The book last played – "play my book" resumes it
     @Published private(set) var lastPlayed: String?
@@ -187,30 +188,37 @@ final class AudiobookStore: ObservableObject {
     // MARK: Uploads ("Open in Balaur")
 
     enum UploadError: LocalizedError {
-        case notPDF, tooLarge, unreadable
+        case notBook, tooLarge, unreadable
 
         var errorDescription: String? {
             switch self {
-            case .notPDF: return "Only PDF books can be added"
+            case .notBook: return "Only PDF, EPUB or MOBI books can be added"
             case .tooLarge: return "Books up to 300 MB"
-            case .unreadable: return "The PDF could not be read"
+            case .unreadable: return "The book could not be read"
             }
         }
     }
 
+    /// File endings the server takes (it checks the bytes too); AZW and AZW3 are Kindle's MOBI without DRM
+    nonisolated static let bookExtensions: Set<String> = ["pdf", "epub", "mobi", "azw", "azw3"]
+
+    /// What the "+" picker and "Open in Balaur" offer: PDF, EPUB and MOBI/AZW3 (declared in Info.plist)
+    nonisolated static let bookContentTypes: [UTType] = [.pdf, .epub, UTType(importedAs: "com.raybanclaude.mobi")]
+
     nonisolated static func isAcceptable(name: String, size: Int) -> UploadError? {
-        guard name.lowercased().hasSuffix(".pdf"), name.count > 4 else { return .notPDF }
+        let ext = (name as NSString).pathExtension.lowercased()
+        guard bookExtensions.contains(ext), name.count > ext.count + 1 else { return .notBook }
         return size > maxUploadBytes ? .tooLarge : nil
     }
 
-    /// Copies a PDF into the upload queue (the original stays where it is)
+    /// Copies a book into the upload queue (the original stays where it is)
     func queueUpload(from url: URL) throws {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let name = url.lastPathComponent
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         if let problem = Self.isAcceptable(name: name, size: size) { throw problem }
-        let file = "\(UUID().uuidString).pdf"
+        let file = "\(UUID().uuidString).\((name as NSString).pathExtension.lowercased())"
         do {
             try fileManager.copyItem(at: url, to: uploadsDir.appendingPathComponent(file))
         } catch {
@@ -223,7 +231,7 @@ final class AudiobookStore: ObservableObject {
         uploadNote = "Waiting to upload \(name)"
     }
 
-    /// Sends every waiting PDF, oldest first; one that fails stays for the next connection
+    /// Sends every waiting book, oldest first; one that fails stays for the next connection
     func uploadPending(bridge: ClaudeBridge) async {
         guard !uploading, bridge.isConnected, available else { return }
         uploading = true
@@ -281,7 +289,10 @@ final class AudiobookStore: ObservableObject {
         assert(newer(old, new) == new)
         assert(newer(new, old) == new)
         assert(newer(nil, old) == old)
-        assert(isAcceptable(name: "notes.txt", size: 10) == .notPDF)
+        assert(isAcceptable(name: "notes.txt", size: 10) == .notBook)
+        assert(isAcceptable(name: ".mobi", size: 10) == .notBook)
+        assert(isAcceptable(name: "Trailer Park Elves 1.mobi", size: 10) == nil)
+        assert(isAcceptable(name: "Dune.EPUB", size: 10) == nil)
         assert(isAcceptable(name: "Dune.pdf", size: maxUploadBytes + 1) == .tooLarge)
         assert(isAcceptable(name: "Dune.PDF", size: 10) == nil)
         assert(Audiobook.isSafe(id: "b-abababababab"))

@@ -283,10 +283,10 @@ export const FOOTNOTE_MARKER = /(?<=\p{Ll}[.,;:!?"”’)]?)\d{1,3}(?=\s|$)/gu
 // https://regex101.com/?flavor=javascript&regex=%5Eb-%5B0-9a-f%5D%7B12%7D%24&flags=gm&testString=b-abababababab%0A..%2Fx%0Ab-ABC%0Ab-abababababab0
 export const BOOK_ID = /^b-[0-9a-f]{12}$/
 
-// A PDF in `smbclient -c ls` output: two spaces, the name (may contain spaces), attributes, size, date.
-// Matches: "  My Book.pdf    A  1234567  Sun Dec 14 22:10:00 2026"; rejects: "  Old Books   D  0  Sun Dec 14 22:00:00 2026", "  notes.txt  A  12  Sun Dec 14 22:00:00 2026".
-// https://regex101.com/?flavor=javascript&regex=%5E%20%20%28.%2B%3F%5C.pdf%29%5Cs%2B%5BA-Z%5D*%5Cs%2B%28%5Cd%2B%29%5Cs%2B%5Cw%7B3%7D%20%5Cw%7B3%7D%20%2B%5Cd%7B1%2C2%7D%20%5Cd%5Cd%3A%5Cd%5Cd%3A%5Cd%5Cd%20%5Cd%7B4%7D%5Cs*%24&flags=gmi&testString=%20%20My%20Book.pdf%20%20%20%20A%20%201234567%20%20Sun%20Dec%2014%2022%3A10%3A00%202026%0A%20%20Old%20Books%20%20%20D%20%200%20%20Sun%20Dec%2014%2022%3A00%3A00%202026%0A%20%20notes.txt%20%20A%20%2012%20%20Sun%20Dec%2014%2022%3A00%3A00%202026
-export const SMB_PDF_LINE = /^ {2}(.+?\.pdf)\s+[A-Z]*\s+(\d+)\s+\w{3} \w{3} +\d{1,2} \d\d:\d\d:\d\d \d{4}\s*$/i
+// A book (PDF, EPUB, MOBI, AZW/AZW3) in `smbclient -c ls` output: two spaces, the name (may contain spaces), attributes, size, date.
+// Matches: "  My Book.pdf    A  1234567  Sun Dec 14 22:10:00 2026", "  Elves 1.mobi   A  535000  Sun Dec 14 22:10:00 2026"; rejects: "  Old Books   D  0  Sun Dec 14 22:00:00 2026", "  notes.txt  A  12  Sun Dec 14 22:00:00 2026".
+// https://regex101.com/?flavor=javascript&regex=%5E%20%7B2%7D%28.%2B%3F%5C.%28%3F%3Apdf%7Cepub%7Cmobi%7Cazw3%3F%29%29%5Cs%2B%5BA-Z%5D%2A%5Cs%2B%28%5Cd%2B%29%5Cs%2B%5Cw%7B3%7D%20%5Cw%7B3%7D%20%2B%5Cd%7B1%2C2%7D%20%5Cd%5Cd%3A%5Cd%5Cd%3A%5Cd%5Cd%20%5Cd%7B4%7D%5Cs%2A%24&flags=gmi&testString=%20%20My%20Book.pdf%20%20%20%20A%20%201234567%20%20Sun%20Dec%2014%2022%3A10%3A00%202026%0A%20%20Elves%201.mobi%20%20%20A%20%20535000%20%20Sun%20Dec%2014%2022%3A10%3A00%202026%0A%20%20Old%20Books%20%20%20D%20%200%20%20Sun%20Dec%2014%2022%3A00%3A00%202026%0A%20%20notes.txt%20%20A%20%2012%20%20Sun%20Dec%2014%2022%3A00%3A00%202026
+export const SMB_BOOK_LINE = /^ {2}(.+?\.(?:pdf|epub|mobi|azw3?))\s+[A-Z]*\s+(\d+)\s+\w{3} \w{3} +\d{1,2} \d\d:\d\d:\d\d \d{4}\s*$/i
 
 // What smbclient says when the PC can't be reached (off, wrong address, timeout). Matches: "Connection to DESKTOP failed",
 // "NT_STATUS_HOST_UNREACHABLE", "NT_STATUS_IO_TIMEOUT", "NT_STATUS_INVALID_PARAMETER" (an unresolved name); rejects: "NT_STATUS_LOGON_FAILURE".
@@ -330,13 +330,29 @@ export const MODEL_NAME = /^[a-z][a-z0-9.-]{1,63}$/
 // https://regex101.com/?flavor=javascript&regex=%5Cn%5Cs*%5Cn&flags=gu&testString=one%0A%0Atwo%0Athree%0A%20%20%0Afour
 export const PARAGRAPH_GAP = /\n\s*\n/u
 
-// A PDF name the books-folder check may fetch: no quote, semicolon, backslash, slash or control character (smbclient's
-// -c splits commands on ";" and does not honour quotes there). Matches: "Dune (1965).pdf", "Müller – Roman.pdf";
-// rejects: "a;get x.pdf server.ts;.pdf", "b\".pdf".
-// https://regex101.com/?flavor=javascript&regex=%5E%5B%5E%22%3B%5C%5C%2F%5Cu0000-%5Cu001f%5Cu007f%5D%2B%5C.pdf%24&flags=gmiu&testString=Dune%20%281965%29.pdf%0Aa%3Bget%20x.pdf%20server.ts%3B.pdf%0Ab%22.pdf
-export const SHARE_PDF_NAME = /^[^";\\/\u0000-\u001f\u007f]+\.pdf$/iu
+// A book name the books-folder check may fetch: no quote, semicolon, backslash, slash or control character (smbclient's
+// -c splits commands on ";" and does not honour quotes there). Matches: "Dune (1965).pdf", "Müller – Roman.epub", "Elves 1.mobi";
+// rejects: "a;get x.pdf server.ts;.pdf", "b\".pdf", "notes.txt".
+// https://regex101.com/?flavor=javascript&regex=%5E%5B%5E%22%3B%5C%5C%2F%5Cu0000-%5Cu001f%5Cu007f%5D%2B%5C.%28%3F%3Apdf%7Cepub%7Cmobi%7Cazw3%3F%29%24&flags=gmiu&testString=Dune%20%281965%29.pdf%0AM%C3%BCller%20%E2%80%93%20Roman.epub%0AElves%201.mobi%0Aa%3Bget%20x.pdf%20server.ts%3B.pdf%0Ab%22.pdf%0Anotes.txt
+export const SHARE_BOOK_NAME = /^[^";\\/\u0000-\u001f\u007f]+\.(?:pdf|epub|mobi|azw3?)$/iu
 
 // The page size line of `pdfinfo` output (width and height in points). Matches: "Page size:      612 x 792 pts (letter)"
 // (612, 792), "Page size: 595.276 x 841.89 pts (A4)"; rejects: "Pages: 300", "Page size: 612 x 792 in".
 // https://regex101.com/?flavor=javascript&regex=%5EPage%20size%3A%5Cs%2B%28%5Cd%2B%28%3F%3A%5C.%5Cd%2B%29%3F%29%20x%20%28%5Cd%2B%28%3F%3A%5C.%5Cd%2B%29%3F%29%20pts&flags=gm&testString=Page%20size%3A%20%20%20%20%20%20612%20x%20792%20pts%20%28letter%29%0APage%20size%3A%20595.276%20x%20841.89%20pts%20%28A4%29%0APages%3A%20300%0APage%20size%3A%20612%20x%20792%20in
 export const PDFINFO_PAGE_SIZE = /^Page size:\s+(\d+(?:\.\d+)?) x (\d+(?:\.\d+)?) pts/m
+
+// A book file name: something, then .pdf, .epub, .mobi, .azw or .azw3. Matches: "Dune.pdf", "Elves 1.MOBI", "x.azw3"; rejects: ".pdf", "Dune.docx", "a.pdf.exe".
+// https://regex101.com/?flavor=javascript&regex=%5E.%2B%5C.%28pdf%7Cepub%7Cmobi%7Cazw3%3F%29%24&flags=gmi&testString=Dune.pdf%0AElves%201.MOBI%0Ax.azw3%0A.pdf%0ADune.docx%0Aa.pdf.exe
+export const BOOK_FILE_NAME = /^.+\.(pdf|epub|mobi|azw3?)$/i
+
+// The extension of a book file name, to strip it. Matches: ".mobi" in "Elves.mobi"; rejects: "notes.txt", "Dune.pdf.exe".
+// https://regex101.com/?flavor=javascript&regex=%5C.%28pdf%7Cepub%7Cmobi%7Cazw3%3F%29%24&flags=gmi&testString=Elves.mobi%0Anotes.txt%0ADune.pdf.exe
+export const BOOK_FILE_EXT = /\.(pdf|epub|mobi|azw3?)$/i
+
+// A "Title" or "Author(s)" line of Calibre's `ebook-meta` output. Matches: "Title               : Dune" (Title, Dune), "Author(s)  : Frank Herbert"; rejects: "Languages : eng", "Title :".
+// https://regex101.com/?flavor=javascript&regex=%5E%28Title%7CAuthor%5C%28s%5C%29%29%5Cs%2A%3A%5Cs%2A%28%5CS.%2A%3F%29%5Cs%2A%24&flags=gm&testString=Title%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3A%20Dune%0AAuthor%28s%29%20%20%3A%20Frank%20Herbert%0ALanguages%20%3A%20eng%0ATitle%20%3A
+export const EBOOK_META_FIELD = /^(Title|Author\(s\))\s*:\s*(\S.*?)\s*$/gm
+
+// The sort form Calibre adds after authors. Matches: " [Dalton, Michael]" in "Michael Dalton [Dalton, Michael]"; rejects: "Michael Dalton", "[Draft] Notes".
+// https://regex101.com/?flavor=javascript&regex=%5Cs%2A%5C%5B%5B%5E%5C%5D%5D%2A%5C%5D%5Cs%2A%24&flags=gm&testString=Michael%20Dalton%20%5BDalton%2C%20Michael%5D%0AMichael%20Dalton%0A%5BDraft%5D%20Notes
+export const AUTHOR_SORT = /\s*\[[^\]]*\]\s*$/

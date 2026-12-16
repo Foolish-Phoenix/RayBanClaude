@@ -1,6 +1,6 @@
 # Audiobooks
 
-The **Books** tab plays your PDF books as audiobooks, read by the server's Kokoro voice. No Claude is needed to listen:
+The **Books** tab plays your PDF, EPUB and MOBI books (also Kindle AZW/AZW3 without DRM) as audiobooks, read by the server's Kokoro voice. No Claude is needed to listen:
 Claude reads each new book **once** to find where the chapters start and which pages to leave out, then code cuts the text
 (Claude never rewrites the author's words) and Kokoro voices it chapter by chapter.
 
@@ -8,10 +8,10 @@ Runs on the **Linux server** only. On Windows or a Mac the tab says "Audiobooks 
 
 ## Adding books
 
-- **From the iPhone:** open a PDF anywhere (Files, Mail, Safari) → Share → **Open in Balaur**. The app sends it to the
+- **From the iPhone:** tap **+** in the Books tab, or open a book anywhere (Files, Mail, Safari) → Share → **Open in Balaur**. The app sends it to the
   server; without a connection it waits in the app's upload queue and goes up later.
-- **From the PC:** save PDFs in the books folder (`E:\Balaur Books`), then tap **Check for new books** in the Books tab or
-  say "Hey Balaur, check for new books". The server copies new PDFs (by name) and remembers every book it took by its
+- **From the PC:** save books in the books folder (`E:\Balaur Books`), then tap **Check for new books** in the Books tab or
+  say "Hey Balaur, check for new books". The server copies new books (by name) and remembers every book it took by its
   fingerprint (sha256), so a renamed copy or the same book uploaded from the phone is not processed twice. The PC has to
   be on for the check; it is only read, never written.
 
@@ -30,7 +30,12 @@ a 300-page novel can take hours. Chapter 1 is ready long before that.
 
 ```bash
 sudo apt install poppler-utils smbclient ffmpeg
+sudo apt install calibre     # only for EPUB and MOBI books (ebook-convert, ebook-meta)
 ```
+
+EPUB and MOBI books are turned into plain text by Calibre, so they need no page clean-up; their built-in cover is used.
+A Kindle book with DRM cannot be read and stops with "This e-book could not be read". Without Calibre an e-book stops
+with "E-books need Calibre on the server" – install it and tap Retry.
 
 Kokoro must be set up as the server voice (dashboard → Voice → local voice server). The book voice is the default head's
 voice unless you set `BOOK_VOICE`.

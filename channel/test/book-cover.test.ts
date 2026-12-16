@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync } from 'fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { coverIdFrom, coverSearchUrl, findCover, firstPageIsCover, isJpeg } from '../lib/book-cover.ts'
@@ -69,13 +69,13 @@ function setup(images: string, answers: Record<string, Buffer | null>): Setup & 
     const key = Object.keys(answers).find(k => url.includes(k))
     return key === undefined ? null : answers[key]!
   }
-  return { out, ran, asked, cover: () => findCover({ run, download, pdf: '/books/x/source.pdf', out, title: 'Dune', author: 'Frank Herbert' }) }
+  return { out, ran, asked, cover: () => findCover({ run, download, source: '/books/x/source.pdf', format: 'pdf', out, title: 'Dune', author: 'Frank Herbert' }) }
 }
 
 describe('finding the cover', () => {
   test('page 1 is used when it is the cover, without going online', async () => {
     const s = setup(FULL, {})
-    expect(await s.cover()).toBe('pdf')
+    expect(await s.cover()).toBe('book')
     expect(s.ran.some(c => c[0] === 'pdftoppm')).toBe(true)
     expect(s.asked).toEqual([])
   })
@@ -95,5 +95,40 @@ describe('finding the cover', () => {
     expect(existsSync(html.out)).toBe(false)
     const offline = setup(SMALL, {})
     expect(await offline.cover()).toBe('none')
+  })
+})
+
+describe('e-book covers', () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2])
+
+  const ebook = (written: Buffer | null, answers: Record<string, Buffer | null> = {}) => {
+    const out = join(mkdtempSync(join(tmpdir(), 'cover-')), 'cover.jpg')
+    const ran: string[][] = []
+    const asked: string[] = []
+    const run: Runner = async cmd => {
+      ran.push([...cmd])
+      if (cmd[0] === 'ebook-meta' && written) writeFileSync(out, written)
+      return { ok: true, stdout: '' }
+    }
+    const download = async (url: string): Promise<Buffer | null> => {
+      asked.push(url)
+      const key = Object.keys(answers).find(k => url.includes(k))
+      return key === undefined ? null : answers[key]!
+    }
+    return { out, ran, asked, cover: () => findCover({ run, download, source: '/b/source.mobi', format: 'mobi', out, title: 'Trailer Park Elves' }) }
+  }
+
+  test("the e-book's own cover is used (JPEG or PNG), without going online", async () => {
+    const e = ebook(PNG)
+    expect(await e.cover()).toBe('book')
+    expect(e.ran[0]).toEqual(['ebook-meta', '/b/source.mobi', `--get-cover=${e.out}`])
+    expect(e.asked).toEqual([])
+  })
+
+  test('no cover inside: Open Library, and a junk file is not kept', async () => {
+    const e = ebook(Buffer.from('junk'), { 'search.json': Buffer.from('{"docs":[{"cover_i":8}]}'), '/b/id/8-L.jpg': JPEG })
+    expect(await e.cover()).toBe('online')
+    expect(readFileSync(e.out)).toEqual(JPEG)
+    expect(e.ran.some(c => c[0] === 'pdfimages')).toBe(false)
   })
 })

@@ -298,6 +298,7 @@ export const MIN_TEXT_CHARS_PER_PAGE = 100    // less on average: a scanned PDF 
 export const VOICE_WAIT_MS = 500              // book rendering checks this often whether Balaur is speaking
 export const PDF_TOOL_TIMEOUT_MS = 120_000
 export const FFMPEG_TIMEOUT_MS = 120_000
+export const EBOOK_CONVERT_TIMEOUT_MS = 300_000  // Calibre on a long e-book
 export const BOOK_COVER_PX = 600
 export const COVER_PAGE_SHARE = 0.6           // a picture covering this share of page 1 makes page 1 the cover
 export const POINTS_PER_INCH = 72

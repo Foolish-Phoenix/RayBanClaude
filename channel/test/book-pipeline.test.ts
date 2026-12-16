@@ -39,6 +39,8 @@ function fake(over: Partial<PipelineDeps> = {}, pdftotext = PAGE_TEXT): Fake {
       pdftotext: () => pdftotext,
       claude: () => STRUCTURE(stdin ?? ''),
       pdftoppm: () => '',
+      'ebook-meta': () => cmd.length === 2 ? 'Title               : Trailer Park Elves\nAuthor(s)           : Michael Dalton & Adam Lance [Dalton, Michael]\n' : '',
+      'ebook-convert': () => { writeFileSync(cmd[2]!, pdftotext.split('\f').join('\n\n')); return '' },
       ffmpeg: () => { writeFileSync(cmd[cmd.length - 1]!, 'mp3'); return '' },
       ffprobe: () => '12.5\n',
     }
@@ -50,6 +52,7 @@ function fake(over: Partial<PipelineDeps> = {}, pdftotext = PAGE_TEXT): Fake {
     voiceBusy: () => false,
     download: async url => { asked.push(url); return null },
     ttsReady: () => true,
+    ebookReady: () => true,
     onUpdate: (book, first) => { updates.push([book, first]) },
     sleep: async ms => { sleeps.push(ms) },
     ...over,
@@ -80,6 +83,31 @@ describe('book pipeline', () => {
     expect(listBooks(f.deps.root).length).toBe(1)
     expect(f.ttsCalls[0]?.startsWith('Chapter One.')).toBe(true)
     expect(f.asked.some(u => u.includes('openlibrary.org') && u.includes('Hobbit'))).toBe(true)
+  })
+
+  test('a MOBI book is read by Calibre, with its own title and author', async () => {
+    const f = fake()
+    const p = createPipeline(f.deps)
+    const added = await p.add(pdf('mobi bytes'), 'Trailer Park Elves 1.mobi', 'mobi')
+    await p.idle()
+    const book = readBook(f.deps.root, (added as { id: string }).id)!
+    expect(book.status).toBe('ready')
+    expect(book.format).toBe('mobi')
+    expect(book.chapters.map(c => c.title)).toEqual(['Chapter One', 'Chapter Two'])
+    expect(f.ran).toContain('ebook-convert')
+    expect(f.ran).not.toContain('pdftotext')
+  })
+
+  test('an e-book without Calibre on the server stops with a clear reason', async () => {
+    const f = fake({ ebookReady: () => false })
+    const p = createPipeline(f.deps)
+    const added = await p.add(pdf('epub bytes'), 'Dune.epub', 'epub')
+    await p.idle()
+    const book = readBook(f.deps.root, (added as { id: string }).id)!
+    expect(book.status).toBe('failed')
+    expect(book.title).toBe('Dune')
+    expect(book.error).toContain('Calibre')
+    expect(f.ran).not.toContain('claude')
   })
 
   test('scanned PDF fails before Claude is asked', async () => {

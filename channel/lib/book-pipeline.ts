@@ -1,6 +1,6 @@
 /**
- * Audiobooks: from a PDF to chapter audio, one book at a time. Steps: fingerprint → copy → pdfinfo (title, author) →
- * pdftotext → code cleanup → Claude's structure pass (also the title and author) → chapters/NNN.txt → cover (page 1 if it
+ * Audiobooks: from a PDF, EPUB or MOBI to chapter audio, one book at a time. Steps: fingerprint → copy → pdfinfo or
+ * ebook-meta (title, author) → pdftotext or Calibre's ebook-convert → code cleanup → Claude's structure pass (also the title and author) → chapters/NNN.txt → cover (page 1 if it
  * is one, else Open Library – lib/book-cover.ts) → Kokoro chunk by chunk (waiting while
  * Balaur speaks) → ffmpeg joins a chapter into audio/NNN.mp3 → ffprobe reads its length. A book is listed once its first
  * chapter plays; a failure keeps the chapters already done, and Retry continues where it stopped.
@@ -13,6 +13,7 @@ import * as C from './constants.ts'
 import { applyStructure, cleanLines, speechChunks, splitPages, type Chapter } from './book-text.ts'
 import { runStructurePass } from './book-claude.ts'
 import { findCover, type Download } from './book-cover.ts'
+import { ebookFields, withoutBookExt, type BookFormat } from './book-format.ts'
 import {
   allBooks, bookDir, bookIdFor, isBookId, knownFingerprints, readBook, rememberFingerprint, writeBook, type Book, type BookChapter,
 } from './books.ts'
@@ -28,35 +29,42 @@ export interface PipelineDeps {
   readonly download: Download
   /** A server voice (Kokoro) is set up – without it a book would fail after Claude's pass */
   readonly ttsReady: () => boolean
+  /** Calibre's ebook-convert is installed – EPUB and MOBI books need it */
+  readonly ebookReady: () => boolean
   readonly onUpdate: (book: Book, firstPlayable: boolean) => void
   readonly model: string
   readonly sleep: (ms: number) => Promise<void>
 }
 
 export interface Pipeline {
-  add(pdfPath: string, name: string): Promise<{ id: string } | { skipped: 'known' } | { error: string }>
+  add(path: string, name: string, format?: BookFormat): Promise<{ id: string } | { skipped: 'known' } | { error: string }>
   retry(id: string): boolean
   resume(): void
   /** Resolves once every queued book is done (or failed) */
   idle(): Promise<void>
 }
 
-const SOURCE = 'source.pdf'
+const SOURCE = 'source'
+const EBOOK_TEXT = 'book.txt'
 const CHAPTERS = 'chapters'
 const AUDIO = 'audio'
 const WORK = 'work'
 const COVER = 'cover.jpg'
-const PDF_EXT = '.pdf'
 const PAGE_BREAK = '\f'
 const SENTENCE_ENDS: readonly string[] = ['.', '!', '?', ':']
 const OPENING_TITLE = 'Opening'
 const NO_VOICE = 'The server voice (Kokoro) is not set up – see docs/AUDIOBOOKS.md'
 const NO_TEXT = 'No text in this PDF – it needs OCR (see docs/AUDIOBOOKS.md)'
 const UNREADABLE = 'This PDF could not be read'
+const EBOOK_UNREADABLE = 'This e-book could not be read – Kindle books with DRM cannot be'
+const NO_CALIBRE = 'E-books need Calibre on the server – see docs/AUDIOBOOKS.md'
 const COPY_FAILED = 'The book could not be saved'
 const PASS_FAILED = "Claude's chapter pass failed"
 const IN_PROGRESS: readonly Book['status'][] = ['queued', 'cleaning', 'rendering']
 
+const formatOf = (book: Book): BookFormat => book.format ?? 'pdf'
+/** source.pdf, source.epub or source.mobi – the extension tells Calibre what it reads */
+const sourceName = (format: BookFormat): string => `${SOURCE}.${format}`
 const pad = (n: number): string => String(n).padStart(C.CHAPTER_FILE_DIGITS, '0')
 const chapterText = (root: string, id: string, i: number): string => join(bookDir(root, id), CHAPTERS, `${pad(i)}.txt`)
 const sha256Of = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
@@ -159,14 +167,34 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     return renderFrom(save(next, n === 0), n + 1)
   }
 
+  /** pdftotext's pages (form feeds between them), or null */
+  const pdfText = async (source: string): Promise<string | null> => {
+    const text = await run(['pdftotext', '-layout', source, '-'], C.PDF_TOOL_TIMEOUT_MS)
+    if (!text.ok) return null
+    return text.stdout.endsWith(PAGE_BREAK) ? text.stdout.slice(0, -PAGE_BREAK.length) : text.stdout
+  }
+
+  /** Calibre's plain text of an e-book (one "page", no page furniture to clean), or null */
+  const ebookText = async (source: string, dir: string): Promise<string | null> => {
+    const work = join(dir, WORK)
+    const out = join(work, EBOOK_TEXT)
+    mkdirSync(work, { recursive: true })
+    const done = await run(['ebook-convert', source, out, '--txt-output-formatting=plain'], C.EBOOK_CONVERT_TIMEOUT_MS)
+    const text = done.ok && existsSync(out) ? readFileSync(out, 'utf8') : null
+    rmSync(work, { recursive: true, force: true })
+    return text
+  }
+
   /** pdftotext → cleanup → Claude → chapter files. The book in `rendering`, or null if it failed */
   const clean = async (book: Book): Promise<Book | null> => {
     const dir = bookDir(root, book.id)
     if (!deps.ttsReady()) return failed(book, NO_VOICE)
     save({ ...book, status: 'cleaning' })
-    const text = await run(['pdftotext', '-layout', join(dir, SOURCE), '-'], C.PDF_TOOL_TIMEOUT_MS)
-    if (!text.ok) return failed(book, UNREADABLE)
-    const raw = text.stdout.endsWith(PAGE_BREAK) ? text.stdout.slice(0, -PAGE_BREAK.length) : text.stdout
+    const format = formatOf(book)
+    const source = join(dir, sourceName(format))
+    if (format !== 'pdf' && !deps.ebookReady()) return failed(book, NO_CALIBRE)
+    const raw = format === 'pdf' ? await pdfText(source) : await ebookText(source, dir)
+    if (raw === null) return failed(book, format === 'pdf' ? UNREADABLE : EBOOK_UNREADABLE)
     const pages = splitPages(raw)
     const chars = pages.join('').split(WHITESPACE_RUN).join('').length
     if (chars < pages.length * C.MIN_TEXT_CHARS_PER_PAGE) return failed(book, NO_TEXT)
@@ -180,9 +208,22 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     chapters.forEach((c, i) => writeFileSync(chapterText(root, book.id, i), c.text))
     const title = structure?.book?.title ?? book.title
     const author = structure?.book?.author ?? book.author
-    await findCover({ run, download: deps.download, pdf: join(dir, SOURCE), out: join(dir, COVER), title, ...(author ? { author } : {}) })
+    await findCover({ run, download: deps.download, source, format, out: join(dir, COVER), title, ...(author ? { author } : {}) })
     const { failedAt: _f, error: _e, ...rest } = { ...book, title, ...(author ? { author } : {}) }
     return save({ ...rest, status: 'rendering', chapters: chapters.map(c => ({ title: c.title, chars: c.text.length })) })
+  }
+
+  const pdfMeta = async (source: string): Promise<{ title?: string; author?: string }> => {
+    const info = await run(['pdfinfo', source], C.PDF_TOOL_TIMEOUT_MS)
+    const f = info.ok ? pdfFields(info.stdout) : {}
+    return { ...(f.Title ? { title: f.Title } : {}), ...(f.Author ? { author: f.Author } : {}) }
+  }
+
+  /** ebook-meta's title and author; nothing when Calibre is missing (the book then fails with NO_CALIBRE) */
+  const ebookMeta = async (source: string): Promise<{ title?: string; author?: string }> => {
+    if (!deps.ebookReady()) return {}
+    const meta = await run(['ebook-meta', source], C.PDF_TOOL_TIMEOUT_MS)
+    return meta.ok ? ebookFields(meta.stdout) : {}
   }
 
   const hasChapterFiles = (book: Book): boolean =>
@@ -205,23 +246,22 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   }
 
   return {
-    async add(pdfPath, name) {
-      const sha = sha256Of(pdfPath)
+    async add(path, name, format = 'pdf') {
+      const sha = sha256Of(path)
       if (knownFingerprints(root).has(sha)) return { skipped: 'known' }
       const id = bookIdFor(sha)
+      const source = join(bookDir(root, id), sourceName(format))
       try {
         mkdirSync(bookDir(root, id), { recursive: true })
-        copyFileSync(pdfPath, join(bookDir(root, id), SOURCE))
+        copyFileSync(path, source)
       } catch {
         return { error: COPY_FAILED }
       }
       rememberFingerprint(root, sha, name)
-      const info = await run(['pdfinfo', join(bookDir(root, id), SOURCE)], C.PDF_TOOL_TIMEOUT_MS)
-      const fields = info.ok ? pdfFields(info.stdout) : {}
-      const fallback = name.toLowerCase().endsWith(PDF_EXT) ? name.slice(0, -PDF_EXT.length) : name
+      const fields = format === 'pdf' ? await pdfMeta(source) : await ebookMeta(source)
       save({
-        id, sha256: sha, title: fields.Title || fallback, ...(fields.Author ? { author: fields.Author } : {}),
-        added: new Date().toISOString(), status: 'queued', chapters: [],
+        id, sha256: sha, title: fields.title || withoutBookExt(name), ...(fields.author ? { author: fields.author } : {}),
+        ...(format === 'pdf' ? {} : { format }), added: new Date().toISOString(), status: 'queued', chapters: [],
       })
       enqueue(id)
       return { id }

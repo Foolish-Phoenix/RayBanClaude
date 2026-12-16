@@ -31,7 +31,7 @@ struct AudiobooksTab: View {
                         statusSection
                         Section {
                             if store.books.isEmpty {
-                                Text("No books yet. Open a PDF and choose “Open in Balaur”, or save it in the books folder on your PC and check for new books.")
+                                Text("No books yet. Open a PDF, EPUB or MOBI book and choose “Open in Balaur”, or save it in the books folder on your PC and check for new books.")
                                     .foregroundStyle(Color.hudMuted)
                             }
                             ForEach(store.books) { book in
@@ -75,12 +75,12 @@ struct AudiobooksTab: View {
                     .disabled(!store.available || !viewModel.bridge.isConnected)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { picking = true } label: { Label("Add a PDF", systemImage: "plus") }
+                    Button { picking = true } label: { Label("Add a book", systemImage: "plus") }
                         .disabled(!store.available)
                 }
             }
             .refreshable { try? await viewModel.bridge.requestBooks() }
-            .fileImporter(isPresented: $picking, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
+            .fileImporter(isPresented: $picking, allowedContentTypes: AudiobookStore.bookContentTypes, allowsMultipleSelection: true) { result in
                 guard case .success(let urls) = result else { return }
                 urls.forEach { url in
                     do {
@@ -102,8 +102,8 @@ struct AudiobooksTab: View {
                 }
             } message: { book in
                 Text(book.playableChapters > 0
-                     ? "“\(book.title)” is removed from this iPhone and the server. Its PDF stays in the books folder and is not added again."
-                     : "“\(book.title)” is removed. You can add the same PDF again.")
+                     ? "“\(book.title)” is removed from this iPhone and the server. Its file stays in the books folder and is not added again."
+                     : "“\(book.title)” is removed. You can add the same book again.")
             }
         }
     }
@@ -263,7 +263,7 @@ struct BookPlayerView: View {
                         dismiss()
                     }
                 } message: {
-                    Text("“\(book.title)” is removed from this iPhone and the server. Its PDF stays in the books folder and is not added again.")
+                    Text("“\(book.title)” is removed from this iPhone and the server. Its file stays in the books folder and is not added again.")
                 }
             } else {
                 Text("No book loaded").foregroundStyle(Color.hudMuted)

@@ -8,8 +8,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import * as C from './constants.ts'
-import { BOOK_ID, ISO_TIME, SHARE_PDF_NAME, SMB_PDF_LINE, SMB_UNREACHABLE } from './patterns.ts'
+import { BOOK_ID, ISO_TIME, SHARE_BOOK_NAME, SMB_BOOK_LINE, SMB_UNREACHABLE } from './patterns.ts'
 import type { Runner } from './photo-edit-run.ts'
+import type { BookFormat } from './book-format.ts'
 
 export type BookStatus = 'queued' | 'cleaning' | 'rendering' | 'ready' | 'failed'
 
@@ -27,6 +28,8 @@ export interface Book {
   readonly id: string
   readonly title: string
   readonly author?: string
+  /** The source file's kind; missing on books made before EPUB/MOBI support (= pdf) */
+  readonly format?: BookFormat
   readonly sha256: string
   readonly added: string
   readonly status: BookStatus
@@ -147,10 +150,10 @@ export function shareConfig(env: Readonly<Record<string, string | undefined>>): 
 /** The contents of the `-A` file smbclient reads the sign-in from (the caller writes it with mode 600) */
 export const authFileText = (cfg: ShareConfig): string => `username=${cfg.user}\npassword=${cfg.password}\n`
 
-/** PDFs in `smbclient -c ls` output; hidden files ignored */
+/** Books (PDF, EPUB, MOBI) in `smbclient -c ls` output; hidden files ignored */
 export function parseShareListing(stdout: string): ShareFile[] {
   return stdout.split('\n').flatMap(line => {
-    const m = line.match(SMB_PDF_LINE)
+    const m = line.match(SMB_BOOK_LINE)
     return m && !m[1]!.startsWith(HIDDEN_PREFIX) ? [{ name: m[1]!, size: Number(m[2]) }] : []
   })
 }
@@ -169,9 +172,9 @@ export async function listShare(cfg: ShareConfig, run: Runner, authFile: string)
   return r.ok ? { files: parseShareListing(r.stdout) } : { error: shareError(`${r.detail ?? ''}\n${r.stdout}`) }
 }
 
-/** Copies one PDF from the share; names with a quote are refused (they would break the smbclient command) */
+/** Copies one book from the share; names with a quote are refused (they would break the smbclient command) */
 export async function fetchFromShare(cfg: ShareConfig, run: Runner, authFile: string, name: string, dest: string): Promise<boolean> {
-  if (!SHARE_PDF_NAME.test(name) || dest.includes(QUOTE)) return false
+  if (!SHARE_BOOK_NAME.test(name) || dest.includes(QUOTE)) return false
   const r = await run(smb(cfg, authFile, `get "${name}" "${dest}"`), C.SHARE_TIMEOUT_MS, undefined, dirname(dest))
   return r.ok
 }

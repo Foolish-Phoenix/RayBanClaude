@@ -686,7 +686,7 @@ final class ClaudeBridge: NSObject, ObservableObject {
             var request = authorizedRequest(url)
             request.httpMethod = "POST"
             request.timeoutInterval = 120
-            request.setValue("application/pdf", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             // Header values must be ASCII-safe: the name is percent-encoded if it is not
             let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-_()")
             let safeName = name.unicodeScalars.allSatisfy { $0.isASCII && $0.value >= 32 && $0 != "%" } ? name

@@ -22,16 +22,17 @@ const listed = (): Book => ({
 function setup(over: Partial<BookServiceDeps> = {}) {
   const root = mkdtempSync(join(tmpdir(), 'svc-'))
   const added: string[] = []
+  const formats: string[] = []
   const sent: unknown[] = []
   const pipeline: Pipeline = {
-    add: async (path, name) => { added.push(name); return existsSync(path) ? { id: ID } : { error: 'gone' } },
+    add: async (path, name, format) => { added.push(name); formats.push(format ?? 'pdf'); return existsSync(path) ? { id: ID } : { error: 'gone' } },
     retry: id => id === ID, resume: () => {}, idle: async () => {},
   }
   const deps: BookServiceDeps = {
     root, available: true, pipeline, env: () => ({}), run: async () => ({ ok: true, stdout: '' }),
     broadcast: m => { sent.push(m) }, ...over,
   }
-  return { root, added, sent, svc: createBookService(deps) }
+  return { root, added, formats, sent, svc: createBookService(deps) }
 }
 
 const pdfPart = (text: string): Uint8Array => new TextEncoder().encode(text)
@@ -43,6 +44,17 @@ describe('uploads', () => {
     expect(await svc.upload({ upload: UPLOAD, part: '1', last: '1', name: 'Dune.pdf' }, pdfPart('second'))).toEqual({ id: ID })
     expect(added).toEqual(['Dune.pdf'])
     expect(readdirSync(join(root, '.uploads'))).toEqual([])
+  })
+
+  test('an EPUB is taken as an e-book; its bytes decide, not its name', async () => {
+    const { svc, added, formats } = setup()
+    const epub = new Uint8Array([0x50, 0x4b, 0x03, 0x04, ...new Array(26).fill(0x20), ...new TextEncoder().encode('mimetypeapplication/epub+zip')])
+    await svc.upload({ upload: UPLOAD, part: '0', last: null, name: null }, epub)
+    expect(await svc.upload({ upload: UPLOAD, part: '1', last: '1', name: 'Dune.epub' }, pdfPart('!'))).toEqual({ id: ID })
+    expect(added).toEqual(['Dune.epub'])
+    expect(formats).toEqual(['epub'])
+    await svc.upload({ upload: UPLOAD, part: '0', last: null, name: null }, pdfPart('%PDF-1.7'))
+    await expect(svc.upload({ upload: UPLOAD, part: '1', last: '1', name: 'Dune.docx' }, pdfPart('!'))).rejects.toThrow('Only PDF, EPUB or MOBI books')
   })
 
   test('a percent-encoded name (non-ASCII from the app) is decoded', async () => {
@@ -57,9 +69,9 @@ describe('uploads', () => {
     await expect(svc.upload({ upload: '../x', part: '0', last: null, name: null }, pdfPart('%PDF'))).rejects.toThrow('Invalid upload')
     await expect(svc.upload({ upload: UPLOAD, part: '3', last: null, name: null }, pdfPart('%PDF'))).rejects.toThrow('Upload out of order')
     await svc.upload({ upload: UPLOAD, part: '0', last: null, name: null }, pdfPart('not a pdf'))
-    await expect(svc.upload({ upload: UPLOAD, part: '1', last: '1', name: 'x.pdf' }, pdfPart('!'))).rejects.toThrow('Only PDF books')
+    await expect(svc.upload({ upload: UPLOAD, part: '1', last: '1', name: 'x.pdf' }, pdfPart('!'))).rejects.toThrow('Only PDF, EPUB or MOBI books')
     await svc.upload({ upload: UPLOAD, part: '0', last: null, name: null }, pdfPart('%PDF-1.7'))
-    await expect(svc.upload({ upload: UPLOAD, part: '1', last: '1', name: 'notes.txt' }, pdfPart('!'))).rejects.toThrow('Only PDF books')
+    await expect(svc.upload({ upload: UPLOAD, part: '1', last: '1', name: 'notes.txt' }, pdfPart('!'))).rejects.toThrow('Only PDF, EPUB or MOBI books')
   })
 
   test('not on Linux everything is refused', async () => {
