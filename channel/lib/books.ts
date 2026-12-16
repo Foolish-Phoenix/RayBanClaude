@@ -11,6 +11,8 @@ import * as C from './constants.ts'
 import { BOOK_ID, ISO_TIME, SHARE_BOOK_NAME, SMB_BOOK_LINE, SMB_UNREACHABLE } from './patterns.ts'
 import type { Runner } from './photo-edit-run.ts'
 import type { BookFormat } from './book-format.ts'
+import { cleanTtsVoice } from './tts.ts'
+import { cleanHeadSpeed } from './heads.ts'
 
 export type BookStatus = 'queued' | 'cleaning' | 'rendering' | 'ready' | 'failed'
 
@@ -177,4 +179,13 @@ export async function fetchFromShare(cfg: ShareConfig, run: Runner, authFile: st
   if (!SHARE_BOOK_NAME.test(name) || dest.includes(QUOTE)) return false
   const r = await run(smb(cfg, authFile, `get "${name}" "${dest}"`), C.SHARE_TIMEOUT_MS, undefined, dirname(dest))
   return r.ok
+}
+
+/** The narrator: a female voice of its own (no head's), soft and close; BOOK_VOICE / BOOK_SPEED in the .env override it.
+ * Kokoro blends work too, e.g. BOOK_VOICE=af_sky+af_nicole */
+export function bookVoice(env: Readonly<Record<string, string | undefined>>): { voice: string; speed: number } {
+  return {
+    voice: cleanTtsVoice(env.BOOK_VOICE) ?? C.BOOK_DEFAULT_VOICE,
+    speed: cleanHeadSpeed(env.BOOK_SPEED) ?? C.BOOK_DEFAULT_SPEED,
+  }
 }

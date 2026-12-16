@@ -37,8 +37,9 @@ EPUB and MOBI books are turned into plain text by Calibre, so they need no page 
 A Kindle book with DRM cannot be read and stops with "This e-book could not be read". Without Calibre an e-book stops
 with "E-books need Calibre on the server" – install it and tap Retry.
 
-Kokoro must be set up as the server voice (dashboard → Voice → local voice server). The book voice is the default head's
-voice unless you set `BOOK_VOICE`.
+Kokoro must be set up as the server voice (dashboard → Voice → local voice server). Books are read by a narrator of their
+own – a soft, close female voice (`af_nicole` at 0.95) that none of the heads uses. `BOOK_VOICE` and `BOOK_SPEED` change
+it (Kokoro blends work, e.g. `af_sky+af_nicole`); a change applies to chapters voiced after it.
 
 Add to `~/.claude/channels/raybanclaude/.env`:
 
@@ -47,7 +48,8 @@ BOOKS_SHARE=//192.168.1.85/Balaur Books
 BOOKS_SMB_USER=<the Microsoft account email you sign in to Windows with>
 BOOKS_SMB_PASSWORD=<its password – not the Windows PIN>
 # optional:
-# BOOK_VOICE=af_heart
+# BOOK_VOICE=af_nicole
+# BOOK_SPEED=0.95
 # RAYBANCLAUDE_BOOK_MODEL=sonnet
 ```
 

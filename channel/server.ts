@@ -67,6 +67,7 @@ import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/ins
 import type { HeadId, HeadVoice } from './lib/heads.ts'
 import { createPipeline } from './lib/book-pipeline.ts'
 import { webDownload } from './lib/book-cover.ts'
+import { bookVoice } from './lib/books.ts'
 import { createBookService, type BooksWire } from './lib/book-service.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
 
@@ -605,16 +606,15 @@ async function voiceReply(text: string, head: HeadId): Promise<string | undefine
 const BOOKS_ROOT = join(STATE_DIR, C.BOOKS_DIR_NAME)
 const BOOKS_PREFIX = '/books/'
 
-/** Book audio always comes from the local voice server (Kokoro – free); BOOK_VOICE picks its voice, else the default head's */
+/** Book audio always comes from the local voice server (Kokoro – free), read by the narrator (bookVoice), never a head */
 async function bookTts(text: string): Promise<Buffer | null> {
   if (!tts.openaiUrl) return null
-  const head = tts.heads[DEFAULT_HEAD]
-  const voice = cleanTtsVoice(process.env.BOOK_VOICE) ?? head.voice
+  const { voice, speed } = bookVoice(process.env)
   try {
     const resp = await fetch(tts.openaiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-      body: openAiSpeechBody(text, { url: tts.openaiUrl, voice, model: tts.openaiModel, speed: head.speed }),
+      body: openAiSpeechBody(text, { url: tts.openaiUrl, voice, model: tts.openaiModel, speed }),
       signal: AbortSignal.timeout(C.BOOK_TTS_TIMEOUT_MS),
     })
     return resp.ok ? Buffer.from(await resp.arrayBuffer()) : null

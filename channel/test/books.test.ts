@@ -7,7 +7,7 @@ import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
-  bookIdFor, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
+  bookIdFor, bookVoice, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
   readBook, rememberFingerprint, shareConfig, shareError, writeBook, type Book,
 } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
@@ -120,5 +120,13 @@ describe('the Windows books folder', () => {
     expect(seen.flat().join(' ')).not.toContain('pw')
     expect(seen[0]).toEqual(['smbclient', CFG.share, '-A', '/auth', '-c', 'ls'])
     expect(seen[1]).toEqual(['smbclient', CFG.share, '-A', '/auth', '-c', 'get "a.pdf" "/tmp/a.pdf"'])
+  })
+})
+
+describe('the narrator', () => {
+  test('a voice of its own, not a head\'s: af_nicole at 0.95 unless BOOK_VOICE / BOOK_SPEED say otherwise', () => {
+    expect(bookVoice({})).toEqual({ voice: 'af_nicole', speed: 0.95 })
+    expect(bookVoice({ BOOK_VOICE: 'af_sky+af_nicole', BOOK_SPEED: '0.9' })).toEqual({ voice: 'af_sky+af_nicole', speed: 0.9 })
+    expect(bookVoice({ BOOK_VOICE: 'bad voice;rm', BOOK_SPEED: '9' })).toEqual({ voice: 'af_nicole', speed: 0.95 })
   })
 })
