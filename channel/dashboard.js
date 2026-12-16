@@ -81,6 +81,9 @@ function renderBadges(status) {
     $('head-' + head + '-speed').value = voice.speed || ''
   })
   $('openai-model').value = status.openai_model || ''
+  const narrator = status.narrator || {}
+  $('narrator-voice').value = narrator.voice || ''
+  $('narrator-speed').value = narrator.speed || ''
   HEADS.forEach(head => {
     const profile = (status.head_profiles || {})[head] || {}
     $('head-' + head + '-name').value = profile.name || ''
@@ -199,6 +202,10 @@ async function init() {
         const speed = optional('head-' + head + '-speed')
         return [head, { voice: optional('head-' + head + '-voice'), speed: speed === undefined ? undefined : Number(speed) }]
       })),
+      narrator: (() => {
+        const speed = optional('narrator-speed')
+        return { voice: optional('narrator-voice'), speed: speed === undefined ? undefined : Number(speed) }
+      })(),
       openai_model: optional('openai-model'),
     })
   })
@@ -227,7 +234,7 @@ async function init() {
         })
         if (!res.ok) throw new Error((await res.json()).error || 'HTTP ' + res.status)
         await new Audio(URL.createObjectURL(await res.blob())).play()
-        setStatus(status, 'Playing ' + button.dataset.testHead + ' ✓', 'ok')
+        setStatus(status, 'Playing ' + (button.dataset.testName || button.dataset.testHead) + ' ✓', 'ok')
       } catch (e) { setStatus(status, e.message, 'bad') }
     })
   })

@@ -32,6 +32,11 @@ struct Audiobook: Codable, Identifiable, Equatable {
     var failedAt: Int?
     var error: String?
     var position: BookPosition?
+    /// Who reads it ("Lyra"); nil for books voiced before the narrator existed (a head's voice)
+    var narrator: String?
+
+    /// "Read by Lyra" for the player, or nil
+    var narratorLine: String? { narrator.map { "Read by \($0)" } }
 
     /// Chapters that can be played right now
     var playableChapters: Int { chapters.filter(\.isPlayable).count }

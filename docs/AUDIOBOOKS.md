@@ -37,9 +37,10 @@ EPUB and MOBI books are turned into plain text by Calibre, so they need no page 
 A Kindle book with DRM cannot be read and stops with "This e-book could not be read". Without Calibre an e-book stops
 with "E-books need Calibre on the server" – install it and tap Retry.
 
-Kokoro must be set up as the server voice (dashboard → Voice → local voice server). Books are read by a narrator of their
-own – a soft, close female voice (`af_nicole` at 0.95) that none of the heads uses. `BOOK_VOICE` and `BOOK_SPEED` change
-it (Kokoro blends work, e.g. `af_sky+af_nicole`); a change applies to chapters voiced after it.
+Kokoro must be set up as the server voice (dashboard → Voice → local voice server). Books are read by **Lyra**, a narrator of
+their own – a soft, close female voice (`af_nicole` at 0.95) that none of the heads uses. Change her voice and speed in the
+dashboard (Voice → Lyra, with a Test button) or with `BOOK_VOICE` / `BOOK_SPEED` (Kokoro blends work, e.g.
+`af_sky+af_nicole`); a change applies to chapters voiced after it. The player shows "Read by Lyra".
 
 Add to `~/.claude/channels/raybanclaude/.env`:
 

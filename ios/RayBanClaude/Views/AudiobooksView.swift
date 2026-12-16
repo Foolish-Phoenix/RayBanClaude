@@ -221,6 +221,9 @@ struct BookPlayerView: View {
                         VStack(spacing: 4) {
                             Text(player.chapterTitle).font(.headline).foregroundStyle(Color.hudInk).multilineTextAlignment(.center)
                             Text(book.title).font(.subheadline).foregroundStyle(Color.hudMuted)
+                            if let line = book.narratorLine {
+                                Text(line).font(.caption).foregroundStyle(Color.hudMuted)
+                            }
                             if let note = player.note {
                                 Text(note).font(.caption.weight(.semibold)).foregroundStyle(Color.hudGold)
                             }

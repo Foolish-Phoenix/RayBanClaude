@@ -67,7 +67,7 @@ import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/ins
 import type { HeadId, HeadVoice } from './lib/heads.ts'
 import { createPipeline } from './lib/book-pipeline.ts'
 import { webDownload } from './lib/book-cover.ts'
-import { bookVoice } from './lib/books.ts'
+import { bookVoice, cleanNarratorUpdate } from './lib/books.ts'
 import { createBookService, type BooksWire } from './lib/book-service.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
 
@@ -160,7 +160,10 @@ function gitBuild(): string | undefined {
     return undefined
   }
 }
-const tts: { backend: TtsBackend; key: string; voice: string; openaiUrl: string; openaiModel: string; heads: Record<HeadId, HeadVoice> } = {
+const tts: {
+  backend: TtsBackend; key: string; voice: string; openaiUrl: string; openaiModel: string; heads: Record<HeadId, HeadVoice>
+  narrator: { voice: string; speed: number }
+} = {
   backend: resolveBackend(process.env.TTS_BACKEND, process.env.ELEVENLABS_API_KEY ?? ''),
   key: process.env.ELEVENLABS_API_KEY ?? '',
   voice: process.env.ELEVENLABS_VOICE_ID ?? C.ELEVENLABS_DEFAULT_VOICE,
@@ -168,6 +171,8 @@ const tts: { backend: TtsBackend; key: string; voice: string; openaiUrl: string;
   openaiModel: cleanTtsModel(process.env.OPENAI_TTS_MODEL) ?? DEFAULT_OPENAI_TTS.model,
   /** Kokoro voice and speed of each of Balaur's heads */
   heads: headVoices(process.env),
+  /** Lyra, who reads the books: Kokoro voice and speed (BOOK_VOICE / BOOK_SPEED) */
+  narrator: bookVoice(process.env),
 }
 /** Names and personalities of the heads (editable in the dashboard; Claude learns changes at the next start) */
 let heads = headProfiles(process.env)
@@ -201,6 +206,7 @@ function ttsStatus(): Record<string, unknown> {
     openai_url: tts.openaiUrl,
     heads: tts.heads,
     head_profiles: heads,
+    narrator: { name: C.BOOK_NARRATOR_NAME, ...tts.narrator },
     openai_model: tts.openaiModel,
   }
 }
@@ -606,10 +612,10 @@ async function voiceReply(text: string, head: HeadId): Promise<string | undefine
 const BOOKS_ROOT = join(STATE_DIR, C.BOOKS_DIR_NAME)
 const BOOKS_PREFIX = '/books/'
 
-/** Book audio always comes from the local voice server (Kokoro – free), read by the narrator (bookVoice), never a head */
+/** Book audio always comes from the local voice server (Kokoro – free), read by Lyra (tts.narrator), never a head */
 async function bookTts(text: string): Promise<Buffer | null> {
   if (!tts.openaiUrl) return null
-  const { voice, speed } = bookVoice(process.env)
+  const { voice, speed } = tts.narrator
   try {
     const resp = await fetch(tts.openaiUrl, {
       method: 'POST',
@@ -636,6 +642,7 @@ const bookPipeline = createPipeline({
   voiceBusy: () => voiceInFlight > 0,
   download: webDownload,
   ttsReady: () => !!tts.openaiUrl,
+  narrator: () => C.BOOK_NARRATOR_NAME,
   ebookReady: () => Bun.which('ebook-convert') !== null && Bun.which('ebook-meta') !== null,
   onUpdate: (book, firstPlayable) => {
     if (firstPlayable) log(`📚 "${book.title}" can be played`)
@@ -1382,9 +1389,12 @@ async function handleTtsConfig({ req }: Ctx): Promise<Response> {
   const openaiModel = optionalField(body, 'openai_model', cleanTtsModel, 'Invalid model name')
   const headUpdates = body.heads === undefined ? {} : cleanHeadUpdates(body.heads)
   if (headUpdates === null) throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid head voice – use a voice name like af_heart and a speed from 0.5 to 2')
+  const narratorUpdates = body.narrator === undefined ? {} : cleanNarratorUpdate(body.narrator)
+  if (narratorUpdates === null) throw new HttpError(C.HTTP_BAD_REQUEST, `Invalid voice for ${C.BOOK_NARRATOR_NAME} – use a voice name like af_nicole and a speed from 0.5 to 2`)
   const nextBackend = backend ?? backendAfterKeyChange(key)
   const updates: Record<string, string | undefined> = {
     ...headUpdates,
+    ...narratorUpdates,
     TTS_BACKEND: nextBackend,
     ELEVENLABS_API_KEY: key,
     ELEVENLABS_VOICE_ID: voice,
@@ -1405,20 +1415,31 @@ async function handleTtsConfig({ req }: Ctx): Promise<Response> {
   tts.openaiModel = openaiModel ?? tts.openaiModel
   tts.heads = headVoices({ ...Object.fromEntries(readEnvFile()), ...headUpdates })
   heads = headProfiles({ ...Object.fromEntries(readEnvFile()), ...headUpdates })
+  tts.narrator = bookVoice({ ...Object.fromEntries(readEnvFile()), ...narratorUpdates })
   log(`🎙 Voice output: ${TTS_BACKEND_LABELS[tts.backend]} (active immediately)`)
   void warmUpVoice()
   return json({ ok: true, ...ttsStatus() })
 }
 
-/** Dashboard Test button: speaks a sample line in a head's voice */
+/** Dashboard Test button: speaks a sample line in a head's voice, or Lyra's */
 async function handleTtsTest({ req }: Ctx): Promise<Response> {
   const body = await readJson(req)
+  if (body.head === NARRATOR_TEST) return narratorTest()
   const head = cleanHead(body.head)
   if (!head) throw new HttpError(C.HTTP_BAD_REQUEST, 'Unknown head')
   if (!serverVoiceActive()) throw new HttpError(C.HTTP_BAD_REQUEST, 'Turn on a server voice first – the iPhone voice can only be heard on the phone')
   const audioUrl = await generateTTS(headSampleLine(head, heads), head)
   if (!audioUrl) throw new HttpError(C.HTTP_BAD_GATEWAY, 'The voice server did not answer – is it running?')
   const audio = readFileSync(join(OUTBOX_DIR, audioUrl.slice(FILES_PREFIX.length)))
+  return new Response(audio, { headers: secHeaders({ 'Content-Type': 'audio/mpeg' }) })
+}
+
+const NARRATOR_TEST = 'narrator'
+
+async function narratorTest(): Promise<Response> {
+  if (!tts.openaiUrl) throw new HttpError(C.HTTP_BAD_REQUEST, `${C.BOOK_NARRATOR_NAME} needs the local voice server – save its URL first`)
+  const audio = await bookTts(`Hello, I'm ${C.BOOK_NARRATOR_NAME}. Settle in, and I'll read you the next chapter.`)
+  if (!audio) throw new HttpError(C.HTTP_BAD_GATEWAY, 'The voice server did not answer – is it running?')
   return new Response(audio, { headers: secHeaders({ 'Content-Type': 'audio/mpeg' }) })
 }
 

@@ -721,9 +721,9 @@ final class SessionViewModel: ObservableObject {
         audiobookPlayer.play(book, store: audiobookStore, bridge: bridge, chapter: chapter)
     }
 
-    /// "<title> is ready to listen." – a chime and the iPhone voice; only a notice while another book plays
+    /// "<title> is ready. Lyra will read it to you." – a chime and the iPhone voice; only a notice while another book plays
     private func announceBookReady(_ book: Audiobook) {
-        let line = "\(book.title) is ready to listen."
+        let line = book.narrator.map { "\(book.title) is ready. \($0) will read it to you." } ?? "\(book.title) is ready to listen."
         transcript.append(TranscriptMessage(role: .system, text: "📚 \(line)"))
         // Never over a playing book or in the middle of a question
         guard !audiobookPlayer.isPlaying, state == .idle || state == .standby else {

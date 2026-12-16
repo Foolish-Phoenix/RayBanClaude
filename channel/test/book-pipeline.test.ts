@@ -53,6 +53,7 @@ function fake(over: Partial<PipelineDeps> = {}, pdftotext = PAGE_TEXT): Fake {
     download: async url => { asked.push(url); return null },
     ttsReady: () => true,
     ebookReady: () => true,
+    narrator: () => 'Lyra',
     onUpdate: (book, first) => { updates.push([book, first]) },
     sleep: async ms => { sleeps.push(ms) },
     ...over,
@@ -83,6 +84,7 @@ describe('book pipeline', () => {
     expect(listBooks(f.deps.root).length).toBe(1)
     expect(f.ttsCalls[0]?.startsWith('Chapter One.')).toBe(true)
     expect(f.asked.some(u => u.includes('openlibrary.org') && u.includes('Hobbit'))).toBe(true)
+    expect(book.narrator).toBe('Lyra')
   })
 
   test('a MOBI book is read by Calibre, with its own title and author', async () => {

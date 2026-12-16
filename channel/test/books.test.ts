@@ -7,7 +7,7 @@ import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
-  bookIdFor, bookVoice, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
+  bookIdFor, bookVoice, cleanNarratorUpdate, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
   readBook, rememberFingerprint, shareConfig, shareError, writeBook, type Book,
 } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
@@ -128,5 +128,14 @@ describe('the narrator', () => {
     expect(bookVoice({})).toEqual({ voice: 'af_nicole', speed: 0.95 })
     expect(bookVoice({ BOOK_VOICE: 'af_sky+af_nicole', BOOK_SPEED: '0.9' })).toEqual({ voice: 'af_sky+af_nicole', speed: 0.9 })
     expect(bookVoice({ BOOK_VOICE: 'bad voice;rm', BOOK_SPEED: '9' })).toEqual({ voice: 'af_nicole', speed: 0.95 })
+  })
+
+  test('the dashboard changes Lyra\'s voice and speed through BOOK_VOICE / BOOK_SPEED; bad values are refused', () => {
+    expect(cleanNarratorUpdate({ voice: 'af_sky+af_nicole', speed: 0.9 })).toEqual({ BOOK_VOICE: 'af_sky+af_nicole', BOOK_SPEED: '0.9' })
+    expect(cleanNarratorUpdate({ voice: 'af_sky' })).toEqual({ BOOK_VOICE: 'af_sky' })
+    expect(cleanNarratorUpdate({})).toEqual({})
+    expect(cleanNarratorUpdate({ voice: 'x;rm' })).toBeNull()
+    expect(cleanNarratorUpdate({ speed: 7 })).toBeNull()
+    expect(cleanNarratorUpdate('af_sky')).toBeNull()
   })
 })

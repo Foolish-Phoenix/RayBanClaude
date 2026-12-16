@@ -32,6 +32,8 @@ export interface Book {
   readonly author?: string
   /** The source file's kind; missing on books made before EPUB/MOBI support (= pdf) */
   readonly format?: BookFormat
+  /** Who reads it ("Lyra"), set when its first chapter is voiced; missing on books read in a head's voice */
+  readonly narrator?: string
   readonly sha256: string
   readonly added: string
   readonly status: BookStatus
@@ -181,11 +183,24 @@ export async function fetchFromShare(cfg: ShareConfig, run: Runner, authFile: st
   return r.ok
 }
 
-/** The narrator: a female voice of its own (no head's), soft and close; BOOK_VOICE / BOOK_SPEED in the .env override it.
+/** The narrator (Lyra, BOOK_NARRATOR_NAME): a female voice of her own (no head's), soft and close; BOOK_VOICE / BOOK_SPEED in the .env override it.
  * Kokoro blends work too, e.g. BOOK_VOICE=af_sky+af_nicole */
 export function bookVoice(env: Readonly<Record<string, string | undefined>>): { voice: string; speed: number } {
   return {
     voice: cleanTtsVoice(env.BOOK_VOICE) ?? C.BOOK_DEFAULT_VOICE,
     speed: cleanHeadSpeed(env.BOOK_SPEED) ?? C.BOOK_DEFAULT_SPEED,
+  }
+}
+
+/** The dashboard's `narrator: { voice?, speed? }` as .env updates; null when a value is invalid */
+export function cleanNarratorUpdate(raw: unknown): Record<string, string> | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const { voice, speed } = raw as { voice?: unknown; speed?: unknown }
+  const cleanVoice = voice === undefined ? undefined : cleanTtsVoice(voice)
+  const cleanSpeed = speed === undefined ? undefined : cleanHeadSpeed(speed)
+  if (cleanVoice === null || cleanSpeed === null) return null
+  return {
+    ...(cleanVoice === undefined ? {} : { BOOK_VOICE: cleanVoice }),
+    ...(cleanSpeed === undefined ? {} : { BOOK_SPEED: String(cleanSpeed) }),
   }
 }

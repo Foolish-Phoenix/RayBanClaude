@@ -32,6 +32,8 @@ export interface PipelineDeps {
   readonly ttsReady: () => boolean
   /** Calibre's ebook-convert is installed – EPUB and MOBI books need it */
   readonly ebookReady: () => boolean
+  /** The narrator's name, stored on a book when its first chapter is voiced */
+  readonly narrator: () => string
   readonly onUpdate: (book: Book, firstPlayable: boolean) => void
   readonly model: string
   readonly sleep: (ms: number) => Promise<void>
@@ -165,7 +167,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       fail(book, `Kokoro stopped at chapter ${n + 1}`, n)
       return
     }
-    return renderFrom(save(next, n === 0), n + 1)
+    return renderFrom(save(n === 0 ? { ...next, narrator: deps.narrator() } : next, n === 0), n + 1)
   }
 
   /** pdftotext's pages (form feeds between them), or null */
