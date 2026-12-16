@@ -737,7 +737,7 @@ final class SessionViewModel: ObservableObject {
     /// "Play my book" → the last one; "resume Dune" → that book, or false so Claude takes "resume …" if no book matches
     private func playBookByVoice(title: String?, said: String) -> Bool {
         let store = audiobookStore
-        let book = title.map { store.book(matching: $0) } ?? (store.lastPlayed.flatMap(store.book) ?? store.books.first)
+        let book = title.map { store.book(matching: $0) } ?? (store.lastPlayed.flatMap { store.book($0) } ?? store.books.first)
         guard let book else {
             if title != nil { return false }
             answerLocally(said, store.available ? "You have no audiobooks yet." : (store.unavailableReason ?? "Audiobooks need the Linux server."))
