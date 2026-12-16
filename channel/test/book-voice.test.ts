@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
+import { blastFrames, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
 
 const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 
@@ -128,10 +128,11 @@ describe('hiss in a take', () => {
    * 16-bit mono WAV from parts: "voice" = syllables of a 200 Hz tone (0.15 s on, 0.1 s off, as words rise and fall),
    * "hum" = the tone swelling and fading smoothly, "hiss" = noise flipping sign almost every sample, "quiet" = silence
    */
-  const take = (...parts: Array<[ 'voice' | 'hum' | 'hiss' | 'quiet', number ]>): Buffer => {
+  const take = (...parts: Array<[ 'voice' | 'hum' | 'hiss' | 'quiet' | 'blast', number ]>): Buffer => {
     const samples = parts.flatMap(([kind, seconds]) => Array.from({ length: Math.round(seconds * RATE) }, (_, i) => {
       const tone = Math.sin(2 * Math.PI * 200 * i / RATE)
       if (kind === 'voice') return (i / RATE) % 0.25 < 0.15 ? Math.round(8000 * tone) : 0
+      if (kind === 'blast') return Math.round(30000 * Math.sin(2 * Math.PI * 90 * i / RATE))
       if (kind === 'hum') return Math.round(3000 * Math.sin(Math.PI * i / (seconds * RATE)) * tone + 300 * tone)
       return kind === 'hiss' ? (i % 3 === 0 ? 1500 : -1500) * (i % 7 === 0 ? 0.5 : 1) : 0
     }))
@@ -150,6 +151,12 @@ describe('hiss in a take', () => {
     expect(longestRun(humFrames(take(['voice', 3])))).toBeLessThan(0.8)
     expect(longestRun(humFrames(take(['voice', 1.25], ['hum', 2])))).toBeGreaterThan(1.5)
     expect(takeFault('“He likes me better.”', take(['voice', 1.25], ['hum', 2]))).toBeGreaterThan(1.5)
+  })
+
+  test('a burst far louder than the voice is a blast; the voice alone is not', () => {
+    expect(longestRun(blastFrames(take(['voice', 3])))).toBe(0)
+    expect(longestRun(blastFrames(take(['voice', 2], ['blast', 0.4])))).toBeCloseTo(0.4, 1)
+    expect(takeFault('“What, trying to rob a bunch of troll gangsters?”', take(['voice', 2], ['blast', 0.4]))).toBeGreaterThan(0.3)
   })
 
   test('only hiss at the edges counts: faint noise in a pause inside a sentence is room tone', () => {

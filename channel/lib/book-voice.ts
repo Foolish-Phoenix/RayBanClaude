@@ -125,6 +125,19 @@ export function humFrames(audio: Uint8Array): boolean[] {
     && Math.abs(decibels(f.level) - decibels(frames[i - 1].level)) < C.HUM_STEP_DB)
 }
 
+/**
+ * One flag per frame: is it a blast? Chatterbox sometimes ends a line with a burst of noise far louder than the voice –
+ * heard as a fart. A frame is a blast when it is more than 10 dB above the take's usual voice (the median of its audible
+ * frames); stressed words reach that for a frame or three (up to 0.12 s), the burst for a quarter second or more.
+ */
+export function blastFrames(audio: Uint8Array): boolean[] {
+  const levels = takeFrames(audio).map(f => f.level)
+  const audible = levels.filter(l => l > C.BLAST_VOICE_FLOOR).sort((a, b) => a - b)
+  if (audible.length === 0) return levels.map(() => false)
+  const usual = audible[Math.floor(audible.length / 2)]
+  return levels.map(l => decibels(l) - decibels(usual) > C.BLAST_ABOVE_DB)
+}
+
 /** Seconds of the longest run of flagged frames */
 export function longestRun(frames: boolean[]): number {
   const runs = frames.reduce((acc, on) => {
@@ -179,14 +192,15 @@ export function hasTail(text: string, seconds: number, pace: Pace = new Pace()):
   return seconds > pace.limit(text)
 }
 
-/** Seconds of sound in a take that are not the text: a tail past its length, a long hiss at its edges, a hum. 0 = clean. */
+/** Seconds of sound in a take that are not the text: a tail past its length, a long hiss at its edges, a hum, a blast. 0 = clean. */
 export function takeFault(text: string, audio: Uint8Array, pace: Pace = new Pace()): number {
   const seconds = wavSeconds(audio)
   if (seconds === null) return 0
   const tail = hasTail(text, seconds, pace) ? seconds - pace.limit(text) : 0
   const hiss = edgeHiss(hissFrames(audio))
   const hum = longestRun(humFrames(audio))
-  return tail + (hiss >= C.HISS_RUN_S ? hiss : 0) + (hum >= C.HUM_RUN_S ? hum : 0)
+  const blast = longestRun(blastFrames(audio))
+  return tail + (hiss >= C.HISS_RUN_S ? hiss : 0) + (hum >= C.HUM_RUN_S ? hum : 0) + (blast >= C.BLAST_RUN_S ? blast : 0)
 }
 
 /** The take with hiss cut off its start and end (a voice never starts or ends on a hiss); other takes as they are */
@@ -208,7 +222,7 @@ export function trimEdgeHiss(audio: Buffer): Buffer {
 }
 
 /**
- * Up to `takes` Chatterbox takes of `text`: the first clean one (no tail, no long hiss, no hum), else the least faulty
+ * Up to `takes` Chatterbox takes of `text`: the first clean one (no tail, long hiss, hum or blast), else the least faulty
  * with hiss cut off its edges. A clean take teaches `pace` how fast Lyra reads. Null when the voice failed.
  */
 export async function cleanTake(generate: () => Promise<Buffer | null>, text: string, takes: number, pace: Pace = new Pace(), best: { audio: Buffer, fault: number } | null = null): Promise<Buffer | null> {
