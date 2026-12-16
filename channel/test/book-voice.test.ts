@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chatterboxBody, chatterboxConfig, isWav, levelStyle, voiceServerDown } from '../lib/book-voice.ts'
+import { chatterboxBody, chatterboxConfig, cleanTake, hasTail, isWav, levelStyle, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
 
 const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 
@@ -75,7 +75,49 @@ describe('levelStyle', () => {
   })
   test('quiet lines are calmer, shouted lines livelier, the voice stays', () => {
     expect(levelStyle(base, 0)).toEqual({ ...base, exaggeration: 0.4, cfgWeight: 0.5 })
-    expect(levelStyle(base, 2)).toEqual({ ...base, exaggeration: 0.9, cfgWeight: 0.35 })
-    expect(levelStyle(base, 3)).toEqual({ ...base, exaggeration: 1.2, cfgWeight: 0.3 })
+    expect(levelStyle(base, 2)).toEqual({ ...base, exaggeration: 0.8, cfgWeight: 0.4 })
+    expect(levelStyle(base, 3)).toEqual({ ...base, exaggeration: 1.0, cfgWeight: 0.35 })
+  })
+})
+
+describe('Chatterbox takes that run on past the text', () => {
+  /** A 24 kHz 16-bit mono WAV of `seconds` (byte rate 48000) */
+  const wav = (seconds: number): Buffer => {
+    const data = Math.round(seconds * 48000)
+    const head = Buffer.alloc(44)
+    head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(36 + data, 4); head.write('WAVE', 8, 'latin1')
+    head.write('fmt ', 12, 'latin1'); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22)
+    head.writeUInt32LE(24000, 24); head.writeUInt32LE(48000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34)
+    head.write('data', 36, 'latin1'); head.writeUInt32LE(data, 40)
+    return Buffer.concat([head, Buffer.alloc(data)])
+  }
+  const LINE = '“What, trying to rob a bunch of troll gangsters?”'
+
+  test('a WAV knows its length; other audio does not', () => {
+    expect(wavSeconds(wav(3.5))).toBeCloseTo(3.5, 3)
+    expect(wavSeconds(Buffer.from('ID3 mp3 bytes'))).toBeNull()
+  })
+
+  test('a line of 49 characters has a tail past about 6.1 seconds', () => {
+    expect(LINE.length).toBe(49)
+    expect(hasTail(LINE, 3.5)).toBe(false)
+    expect(hasTail(LINE, 8)).toBe(true)
+  })
+
+  test('a take with a tail is asked again; a clean one is kept', async () => {
+    const takes = [wav(9), wav(3.4)]
+    const calls = { n: 0 }
+    const got = await cleanTake(async () => takes[calls.n++] ?? null, LINE, 3)
+    expect(calls.n).toBe(2)
+    expect(wavSeconds(got!)).toBeCloseTo(3.4, 3)
+  })
+
+  test('when every take has a tail the shortest is kept; a failed voice gives null', async () => {
+    const takes = [wav(9), wav(7), wav(10)]
+    const calls = { n: 0 }
+    const got = await cleanTake(async () => takes[calls.n++] ?? null, LINE, 3)
+    expect(calls.n).toBe(3)
+    expect(wavSeconds(got!)).toBeCloseTo(7, 3)
+    expect(await cleanTake(async () => null, LINE, 3)).toBeNull()
   })
 })

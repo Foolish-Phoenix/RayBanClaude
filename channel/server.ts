@@ -67,7 +67,7 @@ import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/ins
 import type { HeadId, HeadVoice } from './lib/heads.ts'
 import { createPipeline } from './lib/book-pipeline.ts'
 import { webDownload } from './lib/book-cover.ts'
-import { chatterboxBody, chatterboxConfig, levelStyle, voiceServerDown, type ChatterboxConfig } from './lib/book-voice.ts'
+import { chatterboxBody, chatterboxConfig, cleanTake, levelStyle, voiceServerDown, type ChatterboxConfig } from './lib/book-voice.ts'
 import { runLabelPass } from './lib/book-labels.ts'
 import { bookVoice, cleanNarratorUpdate } from './lib/books.ts'
 import { createBookService, type BooksWire } from './lib/book-service.ts'
@@ -640,7 +640,10 @@ async function chatterboxTts(config: ChatterboxConfig, text: string): Promise<Bu
 
 /** Book audio, read by Lyra (never a head): Chatterbox on the PC when BOOK_TTS_URL is set, else the local Kokoro (tts.narrator) */
 async function bookTts(text: string, level: number = C.NARRATION_LEVEL): Promise<Buffer | null> {
-  if (BOOK_CHATTERBOX) return chatterboxTts(levelStyle(BOOK_CHATTERBOX, level), text)
+  if (BOOK_CHATTERBOX) {
+    const style = levelStyle(BOOK_CHATTERBOX, level)
+    return cleanTake(() => chatterboxTts(style, text), text, C.CHATTERBOX_TAKES)
+  }
   if (!tts.openaiUrl) return null
   const { voice, speed } = tts.narrator
   try {

@@ -66,6 +66,42 @@ export function isWav(audio: Uint8Array): boolean {
   return head.startsWith(RIFF) && head.slice(C.WAV_FORMAT_OFFSET) === WAVE
 }
 
+const DATA_CHUNK = 'data'
+const CHUNK_HEADER_BYTES = 8
+
+/** Seconds of speech in a WAV (from its byte rate and the bytes after the data chunk header); null if it is not a WAV */
+export function wavSeconds(audio: Uint8Array): number | null {
+  if (!isWav(audio) || audio.length < C.WAV_HEADER_BYTES) return null
+  const buf = Buffer.from(audio.buffer, audio.byteOffset, audio.byteLength)
+  const byteRate = buf.readUInt32LE(C.WAV_BYTE_RATE_OFFSET)
+  const data = buf.indexOf(DATA_CHUNK, C.WAV_FORMAT_OFFSET, 'latin1')
+  if (byteRate <= 0 || data < 0) return null
+  return Math.max(0, audio.length - data - CHUNK_HEADER_BYTES) / byteRate
+}
+
+/**
+ * Did Chatterbox run on past the text? It sometimes keeps making sound after the last word (its log says
+ * "forcing EOS token, long_tail=True") – heard as a burp or babble. Lyra reads about 12–17 characters a second, so a
+ * take longer than the text at a slow 10 a second plus a little room has a tail. "Troll gangsters?" (50 chars): 6.2 s.
+ */
+export function hasTail(text: string, seconds: number): boolean {
+  return seconds > text.length / C.CHATTERBOX_SLOW_CHARS_PER_SECOND + C.CHATTERBOX_TAIL_ROOM_S
+}
+
+/**
+ * Up to `takes` Chatterbox takes of `text`: the first one without a tail, else the shortest (a tail only adds time).
+ * Null when the voice failed.
+ */
+export async function cleanTake(generate: () => Promise<Buffer | null>, text: string, takes: number, best: Buffer | null = null): Promise<Buffer | null> {
+  if (takes <= 0) return best
+  const audio = await generate()
+  if (!audio) return best
+  const seconds = wavSeconds(audio)
+  if (seconds === null || !hasTail(text, seconds)) return audio
+  const bestSeconds = best ? wavSeconds(best) ?? Infinity : Infinity
+  return cleanTake(generate, text, takes - 1, seconds < bestSeconds ? audio : best)
+}
+
 /** Does this error say the voice server could not be reached (the PC is off or asleep)? */
 export function voiceServerDown(error: string): boolean {
   return VOICE_SERVER_UNREACHABLE.test(error)
