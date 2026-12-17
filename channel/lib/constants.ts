@@ -399,6 +399,7 @@ export const QUIET_FLOOR = 0.004                 // below about −48 dBFS no wo
 export const QUIET_RUN_S = 0.2                   // a pause this long is silenced (gaps between words are shorter)
 export const QUIET_ISLAND_MAX_S = 0.5           // a sound this short alone between pauses…
 export const QUIET_ISLAND_BELOW_DB = 15          // …and this far under the usual voice is noise (blips left at −30…−43 dBFS; words −10…−18)
+export const JOIN_EDGE_S = 0.06                  // silence kept where a sentence runs on from one piece into the next (both sides: ~0.12 s)
 export const QUIET_FADE_S = 0.01                 // fade into and out of a silenced pause, so it does not click
 export const PACE_SAMPLES = 200                  // clean takes kept to learn Lyra's pace
 export const PACE_MIN_SAMPLES = 20               // learnt pace used from this many on

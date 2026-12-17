@@ -320,6 +320,48 @@ describe('book pipeline', () => {
     expect(p.retryWaiting()).toBe(0)
   })
 
+  test('where a rated quote is cut out of its sentence, the join loses its silence (heard as odd pauses mid-sentence)', async () => {
+    const quoted = PAGE_TEXT.replace('Page 1 begins.', '“Chastity restored it,” Crystal said. Page 1 begins.')
+    const f = fake({}, quoted)
+    const rate = 24000
+    /** 0.4 s of silence, a second of tone, 0.4 s of silence */
+    const padded = (): Buffer => {
+      const samples = Array.from({ length: Math.round(rate * 1.8) }, (_, i) =>
+        (i >= rate * 0.4 && i < rate * 1.4 ? Math.round(8000 * Math.sin(2 * Math.PI * 200 * i / rate)) : 0))
+      const data = Buffer.alloc(samples.length * 2)
+      samples.forEach((v, i) => data.writeInt16LE(v, i * 2))
+      const head = Buffer.alloc(44)
+      head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8, 'latin1')
+      head.write('fmt ', 12, 'latin1'); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22)
+      head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34)
+      head.write('data', 36, 'latin1'); head.writeUInt32LE(data.length, 40)
+      return Buffer.concat([head, data])
+    }
+    const texts: string[] = []
+    const seconds: number[] = []
+    const run = f.deps.run
+    f.deps = {
+      ...f.deps,
+      tts: async text => { texts.push(text); return padded() },
+      label: async () => ({ quotes: { 1: 3 }, words: {} }),
+      run: async (cmd, ms, stdin, cwd) => {
+        const wav = cmd[0] === 'ffmpeg' ? cmd.find(a => a.endsWith('.wav')) : undefined
+        if (wav) seconds.push((readFileSync(wav).length - 44) / (rate * 2))
+        return run(cmd, ms, stdin, cwd)
+      },
+    }
+    const p = createPipeline(f.deps)
+    await p.add(pdf(), 'hobbit.pdf')
+    await p.idle()
+    const quote = texts.findIndex(t => t.startsWith('“Chastity'))
+    expect(quote).toBeGreaterThanOrEqual(0)
+    expect(seconds[quote]).toBeLessThan(1.6) // its trail-off cut down
+    expect(seconds[quote]).toBeGreaterThan(1.4)
+    expect(texts[quote + 1]).toStartWith('Crystal said.')
+    expect(seconds[quote + 1]).toBeLessThan(1.6) // its lead-in cut down
+    expect(seconds[0]).toBeCloseTo(1.8, 2) // the chapter title ends its sentence: left as it is
+  })
+
   test("Claude's labels set each piece's level; a retried chapter does not ask again", async () => {
     const quoted = PAGE_TEXT.replace('Page 1 begins.', '“Whoa!” Page 1 begins.')
     const f = fake({}, quoted)

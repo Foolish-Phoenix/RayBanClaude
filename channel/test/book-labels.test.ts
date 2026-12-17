@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
-  labelPrompt, markChapter, parseLabels, promptText, runLabelPass, voicePieces, type Labels,
+  labelPrompt, markChapter, parseLabels, promptText, runLabelPass, runsOn, voicePieces, type Labels,
 } from '../lib/book-labels.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
 
@@ -135,5 +135,15 @@ describe('runLabelPass', () => {
   test('a chapter with nothing to rate asks nothing', async () => {
     const run: Runner = async () => { throw new Error('should not run') }
     expect(await runLabelPass(markChapter('Plain narration only.'), run, 'haiku', 900)).toEqual(NONE)
+  })
+})
+
+describe('runsOn', () => {
+  test('a piece that stops mid-sentence runs on into the next (a rated quote cut out of its sentence)', () => {
+    expect(runsOn('“Chastity restored it,”')).toBe(true)
+    expect(runsOn('she said, turning')).toBe(true)
+    expect(runsOn('Crystal said.')).toBe(false)
+    expect(runsOn('“Look right here!”')).toBe(false)
+    expect(runsOn('Is it? ')).toBe(false)
   })
 })

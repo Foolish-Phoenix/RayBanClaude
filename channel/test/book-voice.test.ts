@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { blastFrames, keepOnly, snapKeep, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
+import { blastFrames, keepOnly, snapKeep, tightEdges, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
 
 const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 
@@ -241,6 +241,20 @@ describe('hiss in a take', () => {
     expect(from).toBeGreaterThan(0.35)
     expect(to).toBeGreaterThanOrEqual(2.4)
     expect(to).toBeLessThan(2.55)
+  })
+
+  test('where a sentence runs on into the next piece, the silence at that edge shrinks to a breath (heard as odd pauses mid-sentence)', () => {
+    const audio = take(['quiet', 0.4], ['voice', 1], ['quiet', 0.35])
+    // the last syllable ends 0.9 s into the voice; up to a frame and a half of silence is kept at a tightened edge
+    const both = tightEdges(audio, true, true)
+    expect(wavSeconds(both)!).toBeGreaterThan(0.9)
+    expect(wavSeconds(both)!).toBeLessThan(0.9 + 2 * 0.1)
+    expect(level(both, 0.1, 0.8)).toBeGreaterThan(1000)
+    const end = wavSeconds(tightEdges(audio, false, true))!
+    expect(end).toBeGreaterThan(1.3)
+    expect(end).toBeLessThan(1.4 + 0.01)
+    expect(tightEdges(audio, false, false)).toBe(audio)
+    expect(tightEdges(take(['quiet', 1]), true, true)).toEqual(take(['quiet', 1])) // nothing to say: left as it is
   })
 
   test('a noise after a real pause stays outside; a voice going on and on is cut off at half a second', () => {

@@ -12,7 +12,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, 
 import { join } from 'path'
 import * as C from './constants.ts'
 import { applyStructure, cleanLines, splitPages, withoutRepeatedTitle, type Chapter } from './book-text.ts'
-import { labelsFromFile, markChapter, voicePieces, type Labels, type Level, type MarkedChapter, type VoicePiece } from './book-labels.ts'
+import { labelsFromFile, markChapter, runsOn, voicePieces, type Labels, type Level, type MarkedChapter, type VoicePiece } from './book-labels.ts'
 import { runStructurePass } from './book-claude.ts'
 import { spokenForm } from './speech.ts'
 import { findCover, type Download } from './book-cover.ts'
@@ -23,7 +23,7 @@ import {
 } from './books.ts'
 import { PDFINFO_FIELD, WHITESPACE_RUN } from './patterns.ts'
 import type { Runner } from './photo-edit-run.ts'
-import { isWav, quietPauses } from './book-voice.ts'
+import { isWav, quietPauses, tightEdges } from './book-voice.ts'
 
 export interface PipelineDeps {
   readonly root: string
@@ -199,9 +199,13 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     onPart: (done: number) => void): Promise<RenderedPart[] | null> => {
     const part = parts[i]
     if (part === undefined) return files
-    const audio = await ttsWithRetry(part, C.BOOK_TTS_RETRIES)
-    if (!audio) return null
-    const file = await saveMp3(audio, work, i)
+    const voiced = await ttsWithRetry(part, C.BOOK_TTS_RETRIES)
+    if (!voiced) return null
+    // where a sentence runs on from one piece into the next, both sides of the join lose their silence
+    const before = parts[i - 1]
+    const joinsBefore = !!before && !before.pause && !before.beat && runsOn(before.text)
+    const joinsAfter = i + 1 < parts.length && !part.pause && !part.beat && runsOn(part.text)
+    const file = await saveMp3(tightEdges(voiced, joinsBefore, joinsAfter), work, i)
     if (!file) return null
     onPart(i + 1)
     return renderParts(parts, i + 1, work, [...files, { file, pause: part.pause, beat: part.beat }], onPart)

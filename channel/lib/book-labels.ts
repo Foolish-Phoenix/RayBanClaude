@@ -11,7 +11,7 @@ import { tmpdir } from 'os'
 import * as C from './constants.ts'
 import { claudeCommand, objectIn } from './book-claude.ts'
 import { speechChunks } from './book-text.ts'
-import { ELLIPSIS_BREAK, HETERONYM, QUOTED_SPEECH, SPEAKABLE, TRAILING_ELLIPSIS } from './patterns.ts'
+import { CLOSES_SENTENCE, ELLIPSIS_BREAK, HETERONYM, QUOTED_SPEECH, SPEAKABLE, TRAILING_ELLIPSIS } from './patterns.ts'
 import type { Runner } from './photo-edit-run.ts'
 
 /** 0 flat/whispered/sad · 1 normal (and narration) · 2 raised/emphatic · 3 shouting/shocked/delighted */
@@ -121,6 +121,10 @@ function spokenBit(b: Bit, labels: Labels): string {
   if (!choice || !meanings) return b.word
   return withCase(b.word, meanings[CHOICES.indexOf(choice)]!.say)
 }
+
+/** The piece stops mid-sentence, so the next piece carries on its sentence (a rated quote cut out of its sentence, or
+ * a sentence too long for one piece) – the two should join without a pause */
+export const runsOn = (text: string): boolean => !CLOSES_SENTENCE.test(text)
 
 const joinPieces = (a: string, b: string): string => (CLOSING_PUNCTUATION.includes(b.charAt(0)) ? `${a}${b}` : `${a} ${b}`)
 

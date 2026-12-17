@@ -228,6 +228,29 @@ export function trimEdgeHiss(audio: Buffer): Buffer {
 }
 
 /**
+ * The take with the silence at its start and/or end cut down to a breath (JOIN_EDGE_S): where a sentence runs on from
+ * one piece into the next, each piece's own lead-in and trail-off silence (about 0.4 s together) sounded like an odd
+ * pause mid-sentence. A take with no voice at all is left as it is.
+ */
+export function tightEdges(audio: Buffer, start: boolean, end: boolean): Buffer {
+  const pcm = pcmOf(audio)
+  if (!pcm || (!start && !end)) return audio
+  const levels = takeFrames(audio).map(f => f.level)
+  const first = levels.findIndex(l => l >= C.QUIET_FLOOR)
+  const last = levels.findLastIndex(l => l >= C.QUIET_FLOOR)
+  if (first < 0) return audio
+  const frameBytes = Math.max(1, Math.round(pcm.rate * C.TAKE_FRAME_S)) * C.PCM16_BYTES
+  const edgeFrames = Math.round(C.JOIN_EDGE_S / C.TAKE_FRAME_S)
+  const from = start ? pcm.data + Math.max(0, first - edgeFrames) * frameBytes : pcm.data
+  const to = end ? Math.min(pcm.buf.length, pcm.data + (last + 1 + edgeFrames) * frameBytes) : pcm.buf.length
+  if (from === pcm.data && to === pcm.buf.length) return audio
+  const head = Buffer.from(pcm.buf.subarray(0, pcm.data))
+  head.writeUInt32LE(to - from, pcm.data - CHUNK_SIZE_BYTES)
+  head.writeUInt32LE(pcm.data - CHUNK_HEADER_BYTES + (to - from), C.WAV_RIFF_SIZE_OFFSET)
+  return Buffer.concat([head, pcm.buf.subarray(from, to)])
+}
+
+/**
  * Pauses joined across the faint sounds between them: a blip of up to 0.5 s that is 15 dB or more under the take's
  * usual voice, alone between two pauses (or a pause and the take's edge), is noise – once the whisper around it is
  * silenced it would stick out on its own (heard at 0:30 of tab 17). Words that short are as loud as the rest.

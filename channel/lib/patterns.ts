@@ -417,3 +417,9 @@ export const WORD_TOKEN = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu
 // rejects: ",” she", ", ", "— ", "”".
 // https://regex101.com/?flavor=javascript&regex=%5B.%21%3F%E2%80%A6%5D&flags=&testString=%2C%E2%80%9D%20she%0A.%E2%80%9D%20%0A%21%20%0A%3F%0A%E2%80%A6%20%0A%2C%20%0A%E2%80%94%20%0A%E2%80%9D
 export const SENTENCE_END = /[.!?…]/
+
+// A piece of text that closes a sentence: ".", "!", "?" or "…" at its end, maybe followed by closing quotes or brackets
+// and spaces. Matches: "Crystal said.", "“Look right here!”", "Is it? "; rejects: "“Chastity restored it,”",
+// "she said, turning".
+// https://regex101.com/?flavor=javascript&regex=%5B.%21%3F%E2%80%A6%5D%5B%22%E2%80%9D%E2%80%99%27%29%5C%5D%5Cs%5D*%24&flags=m&testString=Crystal%20said.%0A%E2%80%9CLook%20right%20here%21%E2%80%9D%0AIs%20it%3F%20%0A%E2%80%9CChastity%20restored%20it%2C%E2%80%9D%0Ashe%20said%2C%20turning
+export const CLOSES_SENTENCE = /[.!?…]["”’')\]\s]*$/
