@@ -157,7 +157,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     return labels
   }
 
-  /** One part's audio as an MP3 work file: Kokoro's MP3 as it is, Chatterbox's WAV encoded (mono, 64k); null if encoding failed */
+  /** One part's audio as an MP3 work file: Kokoro's MP3 as it is, Chatterbox's WAV with silent pauses, polished and encoded (mono, 64k); null if encoding failed */
   const saveMp3 = async (audio: Buffer, work: string, i: number): Promise<string | null> => {
     const file = join(work, `${pad(i)}.mp3`)
     if (!isWav(audio)) {
@@ -166,13 +166,13 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     }
     const wav = join(work, `${pad(i)}.wav`)
     writeFileSync(wav, quietPauses(audio))
-    const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, file],
+    const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-af', C.BOOK_VOICE_POLISH, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, file],
       C.FFMPEG_TIMEOUT_MS)
     rmSync(wav, { force: true })
     return made.ok && existsSync(file) ? file : null
   }
 
-  /** A finished chapter's MP3 with its pauses silenced (decoded, silenced, encoded again, then swapped in); false if it failed */
+  /** A finished chapter's MP3 with its pauses silenced and the voice polished (decoded, silenced, encoded again, then swapped in); false if it failed */
   const quietChapter = async (file: string): Promise<boolean> => {
     if (!existsSync(file)) return false
     const wav = `${file}.quiet.wav`
@@ -180,7 +180,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const decoded = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', file, '-ac', MONO, '-c:a', 'pcm_s16le', wav], C.FFMPEG_TIMEOUT_MS)
     const ok = decoded.ok && existsSync(wav)
     if (ok) writeFileSync(wav, quietPauses(readFileSync(wav)))
-    const encoded = ok && (await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, mp3],
+    const encoded = ok && (await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-af', C.BOOK_VOICE_POLISH, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, mp3],
       C.FFMPEG_TIMEOUT_MS)).ok && existsSync(mp3)
     rmSync(wav, { force: true })
     if (encoded) renameSync(mp3, file)

@@ -372,6 +372,11 @@ export const REDO_ID_MAX = 200                   // longest id or title in a boo
 export const BLAST_VOICE_FLOOR = 0.01            // frames above −40 dBFS make up a take's usual voice
 export const BLAST_ABOVE_DB = 10                 // this far above the usual voice is a blast…
 export const BLAST_RUN_S = 0.2                   // …when it lasts this long (stressed words: up to 0.12 s; the fart: 0.28 s)
+/**
+ * Light polish on Lyra's voice before it is encoded (the user chose it from a before/after clip): low rumble cut at 80 Hz,
+ * +2.5 dB presence at 3.5 kHz, gentle 2:1 compression with makeup gain back to about −18 LUFS, peaks held at −3 dBFS
+ */
+export const BOOK_VOICE_POLISH = 'highpass=f=80,equalizer=f=3500:t=q:w=1.2:g=2.5,acompressor=threshold=-24dB:ratio=2:attack=10:release=150:makeup=2.15,alimiter=limit=0.708:level=disabled'
 export const QUIET_FLOOR = 0.004                 // below about −48 dBFS no word is spoken: Chatterbox's whispers in pauses sit at −53…−65
 export const QUIET_RUN_S = 0.2                   // a pause this long is silenced (gaps between words are shorter)
 export const QUIET_FADE_S = 0.01                 // fade into and out of a silenced pause, so it does not click

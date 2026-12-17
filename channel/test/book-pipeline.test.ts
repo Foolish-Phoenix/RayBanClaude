@@ -9,6 +9,7 @@ import { join } from 'path'
 import { createPipeline, VOICE_OFFLINE, type PipelineDeps } from '../lib/book-pipeline.ts'
 import { listBooks, readBook, writeBook, type Book } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
+import { BOOK_VOICE_POLISH } from '../lib/constants.ts'
 
 const PAGES = 8
 const body = (n: number): string => `Page ${n} begins. ` + 'This is a sentence of the book that goes on for a while so the page has real text in it. '.repeat(3)
@@ -220,6 +221,7 @@ describe('book pipeline', () => {
     expect(readBook(f.deps.root, id)?.status).toBe('ready')
     expect(encodes.length).toBeGreaterThan(0)
     expect(encodes[0]).toContain('libmp3lame')
+    expect(encodes[0]![encodes[0]!.indexOf('-af') + 1]).toBe(BOOK_VOICE_POLISH)
     expect(encodes[0]![encodes[0]!.length - 1]!.endsWith('.mp3')).toBe(true)
   })
 
@@ -266,12 +268,14 @@ describe('book pipeline', () => {
     const chapter = join(dir, '016.mp3')
     writeFileSync(chapter, 'old mp3')
     const encoded: Buffer[] = []
+    const polished: string[] = []
     f.deps = {
       ...f.deps,
       run: async cmd => {
         const out = cmd[cmd.length - 1]!
         if (out.endsWith('.wav')) writeFileSync(out, whisperingTake())
         else {
+          polished.push(cmd[cmd.indexOf('-af') + 1] ?? '')
           encoded.push(readFileSync(cmd[cmd.indexOf('-i') + 1]!))
           writeFileSync(out, 'new mp3')
         }
@@ -282,6 +286,7 @@ describe('book pipeline', () => {
     expect(await p.quiet([chapter, join(dir, 'missing.mp3')])).toBe(1)
     expect(readFileSync(chapter, 'utf8')).toBe('new mp3')
     expect(whisperAt(encoded[0]!, 1.5)).toBe(0)
+    expect(polished).toEqual([BOOK_VOICE_POLISH])
   })
 
   test('with the PC off a book waits and carries on when retryWaiting finds it on', async () => {
