@@ -70,6 +70,18 @@ moment of the switch changes voice partway; re-voice it with a request in `book-
 - Both models fit on one card only if it has enough memory (the setup script shows it); if not, stop Chatterbox in Docker
   Desktop.
 
+**Without the PC – OmniVoice on the Balaur server:** `omnivoice/server-setup.sh` installs it into `~/omnivoice` (no sudo;
+PyTorch for Intel GPUs when the server has Intel graphics, else for the processor), measures how fast Lyra reads there and
+restarts the channel. The channel then starts OmniVoice beside itself on 127.0.0.1:4124 (restarted if it stops; log in
+`books/omnivoice.log`, voices in `books/.omnivoice-voices`) and prefers it over the PC. On a processor it is slow: on a
+4-core cloud machine about 7 s of work per second of speech (a 30-minute chapter in about 3½ hours), so books are ready
+later, but nothing needs the PC. Over SSH:
+```
+bash ~/raybanclaude/omnivoice/server-setup.sh
+```
+or ask Balaur to run `nohup bash ~/raybanclaude/omnivoice/server-setup.sh > ~/omnivoice-setup.log 2>&1 &` (it takes a
+while and restarts Balaur at the end). To undo: `rm -rf ~/omnivoice` and restart the channel.
+
 ### Lyra with Chatterbox on the PC (expressive, needs an NVIDIA graphics card)
 
 Chatterbox reads with far more feeling than Kokoro ("Whoa!" sounds like "Whoa!"). It runs on the Windows PC's graphics

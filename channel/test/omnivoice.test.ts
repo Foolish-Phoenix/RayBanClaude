@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { bookEngine, omnivoiceBody, omnivoiceConfig } from '../lib/book-voice.ts'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { bookEngine, localOmnivoiceCommand, omnivoiceBody, omnivoiceConfig } from '../lib/book-voice.ts'
 
 const CHATTERBOX_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 const OMNIVOICE_ON_PC = 'http://192.168.1.85:4124/v1/audio/speech'
@@ -53,5 +56,41 @@ describe('bookEngine', () => {
   test('OmniVoice switched off: Chatterbox, else Kokoro', () => {
     expect(bookEngine({ omnivoice: false, omnivoiceSeen: true, chatterbox: true })).toBe('chatterbox')
     expect(bookEngine({ omnivoice: false, omnivoiceSeen: false, chatterbox: false })).toBe('kokoro')
+  })
+})
+
+describe('OmniVoice on this server (omnivoice/server-setup.sh)', () => {
+  const LOCAL = 'http://127.0.0.1:4124/v1/audio/speech'
+
+  test('a local OmniVoice wins over the PC', () => {
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC }, LOCAL)).toEqual({ url: LOCAL })
+    expect(omnivoiceConfig({}, LOCAL)).toEqual({ url: LOCAL })
+  })
+
+  test('BOOK_OMNIVOICE_URL still wins, and off is off', () => {
+    expect(omnivoiceConfig({ BOOK_OMNIVOICE_URL: 'http://10.0.0.5:9000/v1/audio/speech' }, LOCAL)).toEqual({ url: 'http://10.0.0.5:9000/v1/audio/speech' })
+    expect(omnivoiceConfig({ BOOK_OMNIVOICE: 'off' }, LOCAL)).toBeNull()
+  })
+})
+
+describe('localOmnivoiceCommand', () => {
+  const home = mkdtempSync(join(tmpdir(), 'home-'))
+
+  test('none until server-setup.sh has made ~/omnivoice', () => {
+    expect(localOmnivoiceCommand({}, home, '/repo')).toBeNull()
+  })
+
+  test('uvicorn on this machine only, port 4124, with the repo\'s server', () => {
+    mkdirSync(join(home, 'omnivoice', 'bin'), { recursive: true })
+    writeFileSync(join(home, 'omnivoice', 'bin', 'python'), '')
+    expect(localOmnivoiceCommand({}, home, '/repo')).toEqual([
+      join(home, 'omnivoice', 'bin', 'python'), '-m', 'uvicorn', '--app-dir', '/repo/omnivoice', 'server:app',
+      '--host', '127.0.0.1', '--port', '4124',
+    ])
+  })
+
+  test('not with BOOK_OMNIVOICE=off or an address of its own', () => {
+    expect(localOmnivoiceCommand({ BOOK_OMNIVOICE: 'off' }, home, '/repo')).toBeNull()
+    expect(localOmnivoiceCommand({ BOOK_OMNIVOICE_URL: 'http://10.0.0.5:9000/v1/audio/speech' }, home, '/repo')).toBeNull()
   })
 })

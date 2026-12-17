@@ -39,10 +39,21 @@ prompts: dict = {}              # voice name → VoiceClonePrompt, loaded once
 gpu = threading.Lock()          # one generation at a time on the graphics card
 
 
+def pick_device() -> str:
+    """OMNIVOICE_DEVICE, else an NVIDIA card (the PC), an Intel GPU (the Balaur server), else the processor"""
+    wanted = os.environ.get("OMNIVOICE_DEVICE", "").strip()
+    if wanted in ("cpu", "cuda:0", "xpu"):
+        return wanted
+    if torch.cuda.is_available():
+        return "cuda:0"
+    xpu = getattr(torch, "xpu", None)
+    return "xpu" if xpu is not None and xpu.is_available() else "cpu"
+
+
 def load_model() -> None:
     try:
         from omnivoice import OmniVoice
-        device = "cuda:0" if torch.cuda.is_available() else "cpu"
+        device = pick_device()
         dtype = torch.float16 if device != "cpu" else torch.float32
         state["model"] = OmniVoice.from_pretrained(MODEL_ID, device_map=device, dtype=dtype)
         state["status"] = "ready"

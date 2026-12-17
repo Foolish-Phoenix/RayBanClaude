@@ -69,7 +69,7 @@ import { createPipeline } from './lib/book-pipeline.ts'
 import { webDownload } from './lib/book-cover.ts'
 import { earCommand, startEar } from './lib/book-ear.ts'
 import { installNarratorClip, LYRA_CLIP, LYRA_OMNI_CLIP } from './lib/narrator-clip.ts'
-import { bookEngine, chatterboxBody, chatterboxConfig, cleanTake, levelStyle, omnivoiceBody, omnivoiceConfig, Pace, voiceServerDown, type BookEngine, type ChatterboxConfig, type OmniVoiceConfig } from './lib/book-voice.ts'
+import { bookEngine, LOCAL_OMNIVOICE_URL, localOmnivoiceCommand, chatterboxBody, chatterboxConfig, cleanTake, levelStyle, omnivoiceBody, omnivoiceConfig, Pace, voiceServerDown, type BookEngine, type ChatterboxConfig, type OmniVoiceConfig } from './lib/book-voice.ts'
 import { runLabelPass } from './lib/book-labels.ts'
 import { bookVoice, cleanNarratorUpdate } from './lib/books.ts'
 import { createBookService, type BooksWire } from './lib/book-service.ts'
@@ -618,8 +618,30 @@ const BOOKS_PREFIX = '/books/'
 
 /** Lyra's Chatterbox voice on the PC (BOOK_TTS_URL); null → no Chatterbox */
 const BOOK_CHATTERBOX = chatterboxConfig(process.env)
-/** Lyra's OmniVoice on the PC (omnivoice/ – port 4124 next to Chatterbox, or BOOK_OMNIVOICE_URL; BOOK_OMNIVOICE=off) */
-const BOOK_OMNIVOICE = omnivoiceConfig(process.env)
+/** OmniVoice installed on this server (omnivoice/server-setup.sh): the channel keeps it running beside itself */
+const LOCAL_OMNIVOICE = PLATFORM === 'linux' ? localOmnivoiceCommand(process.env, homedir(), join(import.meta.dir, '..')) : null
+/** Lyra's OmniVoice: on this server when installed, else on the PC (port 4124 next to Chatterbox), or BOOK_OMNIVOICE_URL;
+ * BOOK_OMNIVOICE=off → none */
+const BOOK_OMNIVOICE = omnivoiceConfig(process.env, LOCAL_OMNIVOICE ? LOCAL_OMNIVOICE_URL : null)
+if (LOCAL_OMNIVOICE) startLocalOmnivoice(LOCAL_OMNIVOICE, C.OMNIVOICE_RESTARTS)
+
+/** Runs OmniVoice on this server; started again (after a minute) if it stops, up to `restarts` times */
+function startLocalOmnivoice(command: string[], restarts: number): void {
+  const voices = join(STATE_DIR, 'books', '.omnivoice-voices')
+  mkdirSync(voices, { recursive: true, mode: C.PRIVATE_DIR_MODE })
+  const proc = Bun.spawn(command, {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: Bun.file(join(STATE_DIR, 'books', 'omnivoice.log')),
+    env: { ...process.env, OMNIVOICE_VOICES: voices },
+  })
+  log('📚 OmniVoice starting on this server (log: books/omnivoice.log)')
+  process.on('exit', () => proc.kill())
+  void proc.exited.then(code => {
+    log(`📚 OmniVoice on this server stopped (exit ${code})${restarts > 0 ? ' – starting it again in a minute' : ''}`)
+    if (restarts > 0) setTimeout(() => startLocalOmnivoice(command, restarts - 1), C.OMNIVOICE_RESTART_DELAY_MS)
+  })
+}
 /** Written once OmniVoice has Lyra's clip: from then on she reads only with OmniVoice (waiting for the PC if need be) */
 const OMNIVOICE_SEEN_FILE = join(BOOKS_ROOT, '.omnivoice-seen')
 const bookEngineNow = (): BookEngine =>
@@ -661,13 +683,13 @@ async function prepareOmniVoice(): Promise<void> {
 }
 
 /** One chunk from a voice server on the PC (WAV – the pipeline encodes it to MP3) */
-async function pcVoice(label: string, url: string, body: string): Promise<Buffer | null> {
+async function pcVoice(label: string, url: string, body: string, timeoutMs: number = C.CHATTERBOX_TIMEOUT_MS): Promise<Buffer | null> {
   try {
     const resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'audio/wav' },
       body,
-      signal: AbortSignal.timeout(C.CHATTERBOX_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     })
     bookVoiceOffline = false
     if (!resp.ok) log(`Book voice (${label}): HTTP ${resp.status}`)
@@ -683,7 +705,7 @@ const chatterboxTts = (config: ChatterboxConfig, text: string): Promise<Buffer |
   pcVoice('Chatterbox', config.url, chatterboxBody(text, narratorClipReady ? { ...config, voice: LYRA_CLIP.name } : config))
 
 const omnivoiceTts = (config: OmniVoiceConfig, text: string): Promise<Buffer | null> =>
-  pcVoice('OmniVoice', config.url, omnivoiceBody(text, config, LYRA_OMNI_CLIP.name))
+  pcVoice('OmniVoice', config.url, omnivoiceBody(text, config, LYRA_OMNI_CLIP.name), C.OMNIVOICE_TIMEOUT_MS)
 
 /** Book audio, read by Lyra (never a head): OmniVoice or Chatterbox on the PC (bookEngine), else the local Kokoro (tts.narrator) */
 const bookPace = new Pace() // Lyra's pace, learnt from her clean takes

@@ -3,6 +3,8 @@
  * one chunk of text at a time and keeps hosting the books. Kokoro stays the heads' voice. Without BOOK_TTS_URL books use
  * Kokoro as before.
  */
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import * as C from './constants.ts'
 import { wordCheck, type Heard } from './book-words.ts'
 import { VOICE_SERVER_UNREACHABLE } from './patterns.ts'
@@ -67,9 +69,9 @@ export interface OmniVoiceConfig {
   readonly speed?: number
 }
 
-/** OmniVoice settings from the .env: BOOK_OMNIVOICE_URL, else BOOK_TTS_URL's PC on port 4124; null with
- * BOOK_OMNIVOICE=off or no address */
-export function omnivoiceConfig(env: Readonly<Record<string, string | undefined>>): OmniVoiceConfig | null {
+/** OmniVoice settings from the .env: BOOK_OMNIVOICE_URL, else OmniVoice on this server (`local`, when
+ * omnivoice/server-setup.sh installed it), else BOOK_TTS_URL's PC on port 4124; null with BOOK_OMNIVOICE=off or no address */
+export function omnivoiceConfig(env: Readonly<Record<string, string | undefined>>, local: string | null = null): OmniVoiceConfig | null {
   if (env.BOOK_OMNIVOICE?.trim().toLowerCase() === 'off') return null
   const own = cleanTtsUrl(env.BOOK_OMNIVOICE_URL)
   const chatterbox = cleanTtsUrl(env.BOOK_TTS_URL)
@@ -79,7 +81,7 @@ export function omnivoiceConfig(env: Readonly<Record<string, string | undefined>
     nextDoor.pathname = C.OMNIVOICE_SPEECH_PATH
     nextDoor.search = ''
   }
-  const url = own ?? nextDoor?.toString() ?? null
+  const url = own ?? local ?? nextDoor?.toString() ?? null
   if (!url) return null
   const speed = numberIn(env.BOOK_OMNIVOICE_SPEED, C.OMNIVOICE_MIN_SPEED, C.OMNIVOICE_MAX_SPEED)
   return { url, ...(speed !== null ? { speed } : {}) }
@@ -92,6 +94,19 @@ export function omnivoiceBody(text: string, config: OmniVoiceConfig, voice: stri
     voice,
     ...(config.speed !== undefined ? { speed: config.speed } : {}),
   })
+}
+
+/** OmniVoice on this server: the address the channel starts it on */
+export const LOCAL_OMNIVOICE_URL = `http://${C.LOCAL_HOST}:${C.OMNIVOICE_PORT}${C.OMNIVOICE_SPEECH_PATH}`
+
+/** The command that starts OmniVoice on this server (omnivoice/server.py with ~/omnivoice's Python, this machine
+ * only); null when it is not installed, switched off or BOOK_OMNIVOICE_URL points elsewhere */
+export function localOmnivoiceCommand(env: Readonly<Record<string, string | undefined>>, home: string, repo: string): string[] | null {
+  if (env.BOOK_OMNIVOICE?.trim().toLowerCase() === 'off' || cleanTtsUrl(env.BOOK_OMNIVOICE_URL)) return null
+  const python = join(home, C.OMNIVOICE_VENV, 'bin', 'python')
+  return existsSync(python)
+    ? [python, '-m', 'uvicorn', '--app-dir', join(repo, 'omnivoice'), 'server:app', '--host', C.LOCAL_HOST, '--port', String(C.OMNIVOICE_PORT)]
+    : null
 }
 
 export type BookEngine = 'omnivoice' | 'chatterbox' | 'kokoro'
