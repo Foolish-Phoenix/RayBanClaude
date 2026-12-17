@@ -320,6 +320,24 @@ describe('book pipeline', () => {
     expect(p.retryWaiting()).toBe(0)
   })
 
+  test('a voice without levels (OmniVoice) reads a rated quote in one piece with its sentence, in longer pieces', async () => {
+    const quoted = PAGE_TEXT.replace('Page 1 begins.', '“Chastity restored it,” Crystal said. Page 1 begins.')
+    const f = fake({}, quoted)
+    const texts: string[] = []
+    const tts = f.deps.tts
+    f.deps = {
+      ...f.deps,
+      tts: async (text, level) => { texts.push(text); return tts(text, level) },
+      label: async () => ({ quotes: { 1: 3 }, words: {} }),
+      voiceStyle: () => ({ chunkChars: 450, levels: false }),
+    }
+    const p = createPipeline(f.deps)
+    await p.add(pdf(), 'hobbit.pdf')
+    await p.idle()
+    expect(texts.some(t => t.includes('“Chastity restored it,” Crystal said.'))).toBe(true)
+    expect(texts.some(t => t.startsWith('Crystal said.'))).toBe(false)
+  })
+
   test('where a rated quote is cut out of its sentence, the join loses its silence (heard as odd pauses mid-sentence)', async () => {
     const quoted = PAGE_TEXT.replace('Page 1 begins.', '“Chastity restored it,” Crystal said. Page 1 begins.')
     const f = fake({}, quoted)

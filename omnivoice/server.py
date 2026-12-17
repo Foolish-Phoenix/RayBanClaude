@@ -4,7 +4,7 @@ Balaur – OmniVoice on the PC, the voice Lyra reads audiobooks with (docs/AUDIO
 Answers the same requests the channel sends to Chatterbox, so the server needs no second dialect:
   GET  /voices            → {"voices": [{"name": ...}], "count": n}   (503 while the model loads)
   POST /voices            multipart: voice_name, voice_file (WAV), ref_text (what the clip says)
-  POST /v1/audio/speech   JSON: {"input": text, "voice": name, "speed": 0.5–2} → WAV (24 kHz, 16-bit)
+  POST /v1/audio/speech   JSON: {"input": text, "voice": name, "speed": 0.5–2, "guidance": 1–4} → WAV (24 kHz, 16-bit)
   GET  /health            → {"status": "ready" | "loading" | "failed"}
 
 The model's weights are CC BY-NC (non-commercial): personal listening only.
@@ -28,6 +28,7 @@ MAX_INPUT_CHARS = 3000          # the most text one request takes (the channel s
 MAX_CLIP_BYTES = 10_000_000     # a 10 s clip at 48 kHz/24-bit is under 3 MB
 MAX_REF_TEXT_CHARS = 600
 MIN_SPEED, MAX_SPEED = 0.5, 2.0
+MIN_GUIDANCE, MAX_GUIDANCE = 1.0, 4.0  # how strictly the text is followed (OmniVoice's default 2; lower reads looser)
 # Voice names: lower-case letters, digits, dash and underscore – "lyra-ov" and "lyra_2" match, "Lyra", "../x" and "" do not
 VOICE_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 
@@ -71,6 +72,11 @@ def saved_voices() -> list:
     os.makedirs(VOICES_DIR, exist_ok=True)
     names = [f[:-3] for f in os.listdir(VOICES_DIR) if f.endswith(".pt")]
     return sorted(n for n in names if VOICE_NAME.match(n))
+
+
+def OmniVoiceGenerationConfig(**kwargs):
+    from omnivoice.models.omnivoice import OmniVoiceGenerationConfig as Config
+    return Config(**kwargs)
 
 
 def prompt_for(name: str):
@@ -137,6 +143,7 @@ class Speech(BaseModel):
     input: str
     voice: str
     speed: float | None = None
+    guidance: float | None = None
 
 
 @app.post("/v1/audio/speech")
@@ -149,9 +156,12 @@ def speech(req: Speech):
     if not VOICE_NAME.match(req.voice) or req.voice not in saved_voices():
         return error(404, "Unknown voice")
     speed = req.speed if req.speed is not None and MIN_SPEED <= req.speed <= MAX_SPEED else None
+    guidance = req.guidance if req.guidance is not None and MIN_GUIDANCE <= req.guidance <= MAX_GUIDANCE else None
+    config = OmniVoiceGenerationConfig(guidance_scale=guidance) if guidance is not None else None
     try:
         with gpu:
-            audio = state["model"].generate(text=text, voice_clone_prompt=prompt_for(req.voice), speed=speed)[0]
+            audio = state["model"].generate(text=text, voice_clone_prompt=prompt_for(req.voice), speed=speed,
+                                            generation_config=config)[0]
     except Exception:  # noqa: BLE001
         log.exception("Generation failed")
         return error(500, "Generation failed")

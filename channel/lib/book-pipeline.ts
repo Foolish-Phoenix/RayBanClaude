@@ -50,6 +50,9 @@ export interface PipelineDeps {
   readonly voiceOffline?: () => boolean
   /** Longest piece of text sent to the voice at once; default BOOK_CHUNK_CHARS (600) */
   readonly chunkChars?: number
+  /** How the voice reading now wants its pieces (asked per chapter); none → `chunkChars`, with quotes rated by level.
+   * Without levels (OmniVoice), a quote stays in one piece with its sentence. */
+  readonly voiceStyle?: () => { chunkChars: number, levels: boolean }
 }
 
 export interface Pipeline {
@@ -246,7 +249,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     mkdirSync(join(dir, AUDIO), { recursive: true })
     const marked = markChapter(spokenForm(spoken({ title: chapter.title, text })))
     const labels = await chapterLabels(book.id, n, marked)
-    const pieces = voicePieces(marked, labels, deps.chunkChars ?? C.BOOK_CHUNK_CHARS)
+    const style = deps.voiceStyle?.() ?? { chunkChars: deps.chunkChars ?? C.BOOK_CHUNK_CHARS, levels: true }
+    const pieces = voicePieces(marked, style.levels ? labels : { ...labels, quotes: {} }, style.chunkChars)
     const files = await renderParts(pieces, 0, work, [], progressSaver(book, n, pieces.length))
     if (!files) return null
     const silence = files.some(f => f.pause) && files[0]

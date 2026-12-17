@@ -65,6 +65,8 @@ export function chatterboxBody(text: string, config: ChatterboxConfig): string {
 export interface OmniVoiceConfig {
   /** Full speech endpoint, e.g. http://192.168.1.85:4124/v1/audio/speech */
   readonly url: string
+  /** How strictly OmniVoice follows the text: lower reads looser, more like a person (its default is 2) */
+  readonly guidance: number
   /** Speaking speed (1 = her own pace); none → her own */
   readonly speed?: number
 }
@@ -84,7 +86,8 @@ export function omnivoiceConfig(env: Readonly<Record<string, string | undefined>
   const url = own ?? local ?? nextDoor?.toString() ?? null
   if (!url) return null
   const speed = numberIn(env.BOOK_OMNIVOICE_SPEED, C.OMNIVOICE_MIN_SPEED, C.OMNIVOICE_MAX_SPEED)
-  return { url, ...(speed !== null ? { speed } : {}) }
+  const guidance = numberIn(env.BOOK_OMNIVOICE_GUIDANCE, C.OMNIVOICE_MIN_GUIDANCE, C.OMNIVOICE_MAX_GUIDANCE) ?? C.OMNIVOICE_GUIDANCE
+  return { url, guidance, ...(speed !== null ? { speed } : {}) }
 }
 
 /** JSON body of an OmniVoice speech request (it answers with WAV) */
@@ -92,6 +95,7 @@ export function omnivoiceBody(text: string, config: OmniVoiceConfig, voice: stri
   return JSON.stringify({
     input: text.slice(0, C.CHATTERBOX_MAX_CHARS),
     voice,
+    guidance: config.guidance,
     ...(config.speed !== undefined ? { speed: config.speed } : {}),
   })
 }

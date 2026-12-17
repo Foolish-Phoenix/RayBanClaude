@@ -9,12 +9,12 @@ const OMNIVOICE_ON_PC = 'http://192.168.1.85:4124/v1/audio/speech'
 
 describe('omnivoiceConfig', () => {
   test('next to Chatterbox on the same PC, port 4124', () => {
-    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC })).toEqual({ url: OMNIVOICE_ON_PC })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5 })
   })
 
   test('its own address wins', () => {
     expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_URL: 'http://10.0.0.5:9000/v1/audio/speech' }))
-      .toEqual({ url: 'http://10.0.0.5:9000/v1/audio/speech' })
+      .toEqual({ url: 'http://10.0.0.5:9000/v1/audio/speech', guidance: 1.5 })
   })
 
   test('off without any address, with BOOK_OMNIVOICE=off, or with an unsafe address', () => {
@@ -23,20 +23,25 @@ describe('omnivoiceConfig', () => {
     expect(omnivoiceConfig({ BOOK_OMNIVOICE_URL: 'file:///etc/passwd' })).toBeNull()
   })
 
+  test('guidance 1.5 – the looser reading the user chose (version 4) – or BOOK_OMNIVOICE_GUIDANCE in range', () => {
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_GUIDANCE: '2' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 2 })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_GUIDANCE: '9' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5 })
+  })
+
   test('a speed only in range', () => {
-    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_SPEED: '0.9' })).toEqual({ url: OMNIVOICE_ON_PC, speed: 0.9 })
-    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_SPEED: '5' })).toEqual({ url: OMNIVOICE_ON_PC })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_SPEED: '0.9' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5, speed: 0.9 })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_SPEED: '5' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5 })
   })
 })
 
 describe('omnivoiceBody', () => {
   test('text and voice, speed only when set', () => {
-    expect(JSON.parse(omnivoiceBody('Hello.', { url: OMNIVOICE_ON_PC }, 'lyra-ov'))).toEqual({ input: 'Hello.', voice: 'lyra-ov' })
-    expect(JSON.parse(omnivoiceBody('Hello.', { url: OMNIVOICE_ON_PC, speed: 0.9 }, 'lyra-ov'))).toEqual({ input: 'Hello.', voice: 'lyra-ov', speed: 0.9 })
+    expect(JSON.parse(omnivoiceBody('Hello.', { url: OMNIVOICE_ON_PC, guidance: 1.5 }, 'lyra-ov'))).toEqual({ input: 'Hello.', voice: 'lyra-ov', guidance: 1.5 })
+    expect(JSON.parse(omnivoiceBody('Hello.', { url: OMNIVOICE_ON_PC, guidance: 1.5, speed: 0.9 }, 'lyra-ov'))).toEqual({ input: 'Hello.', voice: 'lyra-ov', guidance: 1.5, speed: 0.9 })
   })
 
   test('long text is cut to what one request takes', () => {
-    expect(JSON.parse(omnivoiceBody('a'.repeat(5000), { url: OMNIVOICE_ON_PC }, 'lyra-ov')).input).toHaveLength(3000)
+    expect(JSON.parse(omnivoiceBody('a'.repeat(5000), { url: OMNIVOICE_ON_PC, guidance: 1.5 }, 'lyra-ov')).input).toHaveLength(3000)
   })
 })
 
@@ -63,12 +68,12 @@ describe('OmniVoice on this server (omnivoice/server-setup.sh)', () => {
   const LOCAL = 'http://127.0.0.1:4124/v1/audio/speech'
 
   test('a local OmniVoice wins over the PC', () => {
-    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC }, LOCAL)).toEqual({ url: LOCAL })
-    expect(omnivoiceConfig({}, LOCAL)).toEqual({ url: LOCAL })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC }, LOCAL)).toEqual({ url: LOCAL, guidance: 1.5 })
+    expect(omnivoiceConfig({}, LOCAL)).toEqual({ url: LOCAL, guidance: 1.5 })
   })
 
   test('BOOK_OMNIVOICE_URL still wins, and off is off', () => {
-    expect(omnivoiceConfig({ BOOK_OMNIVOICE_URL: 'http://10.0.0.5:9000/v1/audio/speech' }, LOCAL)).toEqual({ url: 'http://10.0.0.5:9000/v1/audio/speech' })
+    expect(omnivoiceConfig({ BOOK_OMNIVOICE_URL: 'http://10.0.0.5:9000/v1/audio/speech' }, LOCAL)).toEqual({ url: 'http://10.0.0.5:9000/v1/audio/speech', guidance: 1.5 })
     expect(omnivoiceConfig({ BOOK_OMNIVOICE: 'off' }, LOCAL)).toBeNull()
   })
 })

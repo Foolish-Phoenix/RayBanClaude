@@ -67,7 +67,9 @@ been quiet for two minutes. Requests in `book-redo.json` with `"engine": "omnivo
 applied once (Trailer Park Elves from tab 18 and all of From Blood and Ash are queued this way).
 - `BOOK_OMNIVOICE=off` in `.env` → Chatterbox again (for trying Chatterbox settings); delete `books/.omnivoice-seen` too
   if OmniVoice should only take over when it is next seen.
-- `BOOK_OMNIVOICE_URL` → another address; `BOOK_OMNIVOICE_SPEED` (0.5–2) → a faster or slower Lyra.
+- `BOOK_OMNIVOICE_URL` → another address; `BOOK_OMNIVOICE_SPEED` (0.5–2) → a faster or slower Lyra;
+  `BOOK_OMNIVOICE_GUIDANCE` (1–4, default 1.5 – the user's pick; OmniVoice's own is 2) → how strictly she follows the text.
+- With OmniVoice a paragraph is read in one go where it fits (up to 450 characters) and quotes stay in their sentences.
 - Whisper, the clean-up and retakes work as with Chatterbox. OmniVoice has no expression sliders, so the quote levels
   are not used (the heteronym respellings still are); her clip sets the tone.
 - Both models fit on one card only if it has enough memory (the setup script shows it); if not, stop Chatterbox in Docker
