@@ -404,7 +404,8 @@ describe('Message flow app ↔ Claude', () => {
       const sample = await post('/api/tts/test', { head: 'bella' })
       expect(sample.status).toBe(HTTP_OK)
       expect(sample.headers.get('Content-Type')).toBe('audio/mpeg')
-      expect(speech[speech.length - 1]).toMatchObject({ voice: 'af_bella', speed: 1.2, input: "Hi, I'm Bella." })
+      // the head's filler clips ("Let me see.") are warmed up in the background after a voice change, so they may come later
+      expect(speech.find(s => s.input === "Hi, I'm Bella.")).toMatchObject({ voice: 'af_bella', speed: 1.2 })
       expect((await post('/api/tts/test', { head: 'balaur' })).status).toBe(HTTP_BAD_REQUEST)
     } finally {
       expect((await post('/api/tts', { backend: 'iphone', heads: { bella: { voice: 'am_puck', speed: 1.1 } } })).status).toBe(HTTP_OK)
