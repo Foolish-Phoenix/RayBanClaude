@@ -684,6 +684,7 @@ const bookPipeline = createPipeline({
   narrator: () => C.BOOK_NARRATOR_NAME,
   voiceLabel: () => (BOOK_CHATTERBOX ? 'Chatterbox' : 'Kokoro'),
   voiceOffline: () => bookVoiceOffline,
+  ...(BOOK_CHATTERBOX ? { chunkChars: C.CHATTERBOX_CHUNK_CHARS } : {}),
   ebookReady: () => Bun.which('ebook-convert') !== null && Bun.which('ebook-meta') !== null,
   onUpdate: (book, firstPlayable) => {
     if (firstPlayable) log(`📚 "${book.title}" can be played`)

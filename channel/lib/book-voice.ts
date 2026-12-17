@@ -55,6 +55,7 @@ export function chatterboxBody(text: string, config: ChatterboxConfig): string {
     ...(config.voice ? { voice: config.voice } : {}),
     exaggeration: config.exaggeration,
     cfg_weight: config.cfgWeight,
+    temperature: C.CHATTERBOX_TEMPERATURE,
   })
 }
 
@@ -305,6 +306,43 @@ export function keepOnly(audio: Buffer, keep: ReadonlyArray<readonly [number, nu
   return out
 }
 
+/**
+ * The stretches to keep moved to where Lyra's voice really starts and fades: Whisper's word times are off by up to a
+ * few tenths of a second, so cutting at them clipped the ends of sentences and the first sound of the next one (heard
+ * in From Blood and Ash). Each end follows the voice until it stays below the quiet floor, or faint, for 0.12 s – at
+ * most 0.5 s past Whisper's end, 0.3 s before its start – and keeps one quiet frame for the fade. Noise stays out.
+ */
+export function snapKeep(audio: Buffer, keep: ReadonlyArray<readonly [number, number]>): Array<[number, number]> {
+  const frames = takeFrames(audio)
+  const spans = keep.map(([a, b]): [number, number] => [a, b])
+  if (frames.length === 0) return spans
+  // a noise straight after a word, without a pause, is faint (15 dB or more under her usual voice) and stays faint;
+  // a fading word passes through that level in a frame or two
+  const audible = frames.map(f => f.level).filter(l => l > C.BLAST_VOICE_FLOOR).sort((x, y) => x - y)
+  const faint = audible.length > 0 ? decibels(audible[Math.floor(audible.length / 2)]!) - C.QUIET_ISLAND_BELOW_DB : -Infinity
+  const quiet = frames.map(f => f.level < C.QUIET_FLOOR || decibels(f.level) < faint)
+  const run = Math.round(C.WORD_EDGE_QUIET_S / C.TAKE_FRAME_S)
+  const isQuiet = (i: number): boolean => i < 0 || i >= quiet.length || quiet[i]!
+  const quietFrom = (i: number): boolean => Array.from({ length: run }, (_, k) => isQuiet(i + k)).every(Boolean)
+  const quietTo = (i: number): boolean => Array.from({ length: run }, (_, k) => isQuiet(i - k)).every(Boolean)
+  const seconds = frames.length * C.TAKE_FRAME_S
+  const tail = Math.round(C.WORD_TAIL_MAX_S / C.TAKE_FRAME_S)
+  const onset = Math.round(C.WORD_ONSET_MAX_S / C.TAKE_FRAME_S)
+  const snapped = spans.map(([a, b]): [number, number] => {
+    const last = Math.floor(b / C.TAKE_FRAME_S)
+    const stop = Array.from({ length: tail + 1 }, (_, k) => last + k).find(quietFrom)
+    const first = Math.ceil(a / C.TAKE_FRAME_S) - 1
+    const lead = Array.from({ length: onset + 1 }, (_, k) => first - k).find(quietTo)
+    const from = lead === undefined ? a - C.WORD_ONSET_MAX_S : lead * C.TAKE_FRAME_S
+    const to = stop === undefined ? b + C.WORD_TAIL_MAX_S : (stop + 1) * C.TAKE_FRAME_S
+    return [Math.max(0, Math.min(a, from)), Math.min(seconds, Math.max(b, to) === b ? b : to)]
+  })
+  return snapped.reduce<Array<[number, number]>>((out, [a, b]) => {
+    const prev = out[out.length - 1]
+    return prev && a <= prev[1] ? [...out.slice(0, -1), [prev[0], Math.max(prev[1], b)]] : [...out, [a, b]]
+  }, [])
+}
+
 /** Whisper on the server: the words it hears in a take with their times, or null when it cannot listen */
 export type Ear = (audio: Buffer) => Promise<Heard[] | null>
 
@@ -314,7 +352,7 @@ async function heardTake(text: string, audio: Buffer, ear: Ear | null): Promise<
   if (!heard) return { audio, wordFault: 0 }
   const check = wordCheck(text, heard)
   if (!check.ok) return { audio, wordFault: C.WORD_FAULT_S }
-  return { audio: check.keep ? keepOnly(audio, check.keep) : audio, wordFault: 0 }
+  return { audio: check.keep ? keepOnly(audio, snapKeep(audio, check.keep)) : audio, wordFault: 0 }
 }
 
 /**

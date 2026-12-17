@@ -325,6 +325,8 @@ export const BOOK_TTS_TIMEOUT_MS = 120_000    // one 600-character book chunk on
 export const BOOK_TTS_RETRY_PAUSE_MS = 5_000  // breathing room before the one retry of a chunk
 // Chatterbox (BOOK_TTS_URL – Lyra's voice, rendered on the PC's graphics card)
 export const CHATTERBOX_MAX_CHARS = 3000         // the most text one Chatterbox request takes
+export const CHATTERBOX_CHUNK_CHARS = 300        // text per Chatterbox piece: past about 300 characters it loses track and adds noises
+export const CHATTERBOX_TEMPERATURE = 0.6        // sampling randomness (its default 0.8): steadier, fewer odd sounds
 export const CHATTERBOX_DEFAULT_EXPRESSION = 0.6 // `exaggeration`: 0.5 is neutral, higher is livelier ("Whoa!")
 export const CHATTERBOX_MIN_EXPRESSION = 0.25
 export const CHATTERBOX_MAX_EXPRESSION = 2
@@ -379,7 +381,10 @@ export const BLAST_RUN_S = 0.2                   // …when it lasts this long (
  */
 export const BOOK_VOICE_POLISH = 'highpass=f=80,equalizer=f=3500:t=q:w=1.2:g=2.5,acompressor=threshold=-24dB:ratio=2:attack=10:release=150:makeup=2.15,alimiter=limit=0.708:level=disabled'
 export const WORD_KEEP_BEFORE_S = 0.1            // Lyra's audio kept from this long before the first word Whisper hears…
-export const WORD_KEEP_AFTER_S = 0.15            // …to this long after a sentence's last word (Whisper's ends run a little late)
+export const WORD_KEEP_AFTER_S = 0.15            // …to this long after a sentence's last word, then moved to where her voice really stops:
+export const WORD_EDGE_QUIET_S = 0.12            // a voice has stopped once it stays below the quiet floor this long (dips inside words are shorter)
+export const WORD_TAIL_MAX_S = 0.5               // a word's end is followed at most this far past Whisper's end (its ends can be early)
+export const WORD_ONSET_MAX_S = 0.3              // a word's start is followed back at most this far before Whisper's start
 export const WORD_MATCH_SHARE = 0.8              // share of a piece's words Whisper must hear, the last one among them, else it is read again
 export const WORD_END_MISHEARD = 2              // last words of a piece Whisper may hear as other words (names: Tish as Tush)
 export const WORD_CHECK_MIN_WORDS = 4            // a piece this short is never read again for a misheard word

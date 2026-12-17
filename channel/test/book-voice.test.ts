@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { blastFrames, keepOnly, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
+import { blastFrames, keepOnly, snapKeep, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
 
 const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 
@@ -29,9 +29,9 @@ describe('chatterboxConfig', () => {
 })
 
 describe('chatterboxBody', () => {
-  test('sends text, voice and expression', () => {
+  test('sends text, voice and expression, at a steadier temperature than Chatterbox\'s 0.8 (fewer odd noises)', () => {
     const body = JSON.parse(chatterboxBody('Whoa! Look at that.', { url: URL_ON_PC, voice: 'lyra', exaggeration: 0.7, cfgWeight: 0.3 }))
-    expect(body).toEqual({ input: 'Whoa! Look at that.', voice: 'lyra', exaggeration: 0.7, cfg_weight: 0.3 })
+    expect(body).toEqual({ input: 'Whoa! Look at that.', voice: 'lyra', exaggeration: 0.7, cfg_weight: 0.3, temperature: 0.6 })
   })
 
   test('leaves the voice out when none is named (the server default sample reads)', () => {
@@ -233,6 +233,31 @@ describe('hiss in a take', () => {
     expect(level(got, 1.65, 2.55)).toBeGreaterThan(1000)
   })
 
+  test('Whisper\'s edges are moved to where her voice really starts and fades (heard cut short in From Blood and Ash)', () => {
+    // voice from 0.5 s, its last syllable ending at 2.4 s; Whisper says the words run from 0.8 to 2.1 s
+    const audio = take(['quiet', 0.5], ['voice', 2], ['quiet', 1])
+    const [[from, to]] = snapKeep(audio, [[0.7, 2.25]])
+    expect(from).toBeLessThanOrEqual(0.5)
+    expect(from).toBeGreaterThan(0.35)
+    expect(to).toBeGreaterThanOrEqual(2.4)
+    expect(to).toBeLessThan(2.55)
+  })
+
+  test('a noise after a real pause stays outside; a voice going on and on is cut off at half a second', () => {
+    const noisy = take(['voice', 2], ['quiet', 0.3], ['blip', 0.5], ['quiet', 0.5])
+    expect(snapKeep(noisy, [[0, 2.15]])[0]![1]).toBeLessThan(2.25)
+    const long = take(['voice', 4])
+    expect(snapKeep(long, [[0, 2]])[0]![1]).toBeCloseTo(2.5, 1)
+  })
+
+  test('the gap between two sentences still goes silent', () => {
+    const audio = take(['voice', 1], ['quiet', 0.6], ['voice', 1])
+    const got = snapKeep(audio, [[0, 0.9], [1.75, 2.6]])
+    expect(got).toHaveLength(2)
+    expect(got[0]![1]).toBeLessThan(1.15)
+    expect(got[1]![0]).toBeGreaterThan(1.45)
+  })
+
   test('nothing to keep, or no WAV, leaves the take alone', () => {
     const clean = take(['voice', 2])
     expect(keepOnly(clean, [])).toBe(clean)
@@ -247,7 +272,9 @@ describe('hiss in a take', () => {
   test('with an ear, a take is cut to Lyra\'s words: no noise before, between sentences or after', async () => {
     const noisy = take(['voice', 2.2], ['blip', 0.4], ['voice', 1.8], ['blip', 0.6])
     const got = await cleanTake(async () => noisy, SAID, 3, new Pace(), async () => heardAll)
-    expect(wavSeconds(got!)).toBeCloseTo(4.3 + 0.15, 2) // "head" ends at 4.3 s
+    const seconds = wavSeconds(got!)!
+    expect(seconds).toBeGreaterThanOrEqual(4.4) // the voice runs to 4.4 s ("head" ends at 4.3 s for Whisper)…
+    expect(seconds).toBeLessThan(4.55) // …and the faint noise straight after it is not followed
     expect(level(got!, 2.4, 2.45)).toBe(0)
   })
 

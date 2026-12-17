@@ -381,4 +381,18 @@ describe('book pipeline', () => {
     await p.idle()
     expect(f.updates[0]![0].id).toBe('b-ffffffffffff')
   })
+
+  test('Chatterbox gets shorter pieces (it makes noises past about 300 characters); Kokoro keeps 600', async () => {
+    const longPages = PAGE_TEXT.replaceAll('in it. ', 'in it. And it carries on a little further. ')
+    const short = fake({ chunkChars: 300 }, longPages)
+    const shortPipe = createPipeline(short.deps)
+    await shortPipe.add(pdf('short pieces'), 'hobbit.pdf')
+    await shortPipe.idle()
+    const long = fake({}, longPages)
+    const longPipe = createPipeline(long.deps)
+    await longPipe.add(pdf('long pieces'), 'hobbit.pdf')
+    await longPipe.idle()
+    expect(Math.max(...short.ttsCalls.map(t => t.length))).toBeLessThanOrEqual(300)
+    expect(Math.max(...long.ttsCalls.map(t => t.length))).toBeGreaterThan(300)
+  })
 })

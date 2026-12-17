@@ -48,6 +48,8 @@ export interface PipelineDeps {
   readonly voiceLabel?: () => string
   /** The last voice request could not reach the voice server (the PC is off) – the book waits for it instead of failing for good */
   readonly voiceOffline?: () => boolean
+  /** Longest piece of text sent to the voice at once; default BOOK_CHUNK_CHARS (600) */
+  readonly chunkChars?: number
 }
 
 export interface Pipeline {
@@ -240,7 +242,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     mkdirSync(join(dir, AUDIO), { recursive: true })
     const marked = markChapter(spokenForm(spoken({ title: chapter.title, text })))
     const labels = await chapterLabels(book.id, n, marked)
-    const pieces = voicePieces(marked, labels, C.BOOK_CHUNK_CHARS)
+    const pieces = voicePieces(marked, labels, deps.chunkChars ?? C.BOOK_CHUNK_CHARS)
     const files = await renderParts(pieces, 0, work, [], progressSaver(book, n, pieces.length))
     if (!files) return null
     const silence = files.some(f => f.pause) && files[0]
