@@ -121,6 +121,16 @@ describe('installNarratorClip', () => {
     expect(await installNarratorClip(f.deps)).toBe('offline')
   })
 
+  test('a voice server that is still loading (503) counts as offline and nothing is downloaded', async () => {
+    const f = fakes()
+    const loading = { ...f.deps, fetch: async (url: string, init?: RequestInit): Promise<Response> => {
+      f.seen.urls.push(url)
+      return url.endsWith('/voices') ? new Response('{}', { status: 503 }) : f.deps.fetch(url, init)
+    } }
+    expect(await installNarratorClip(loading)).toBe('offline')
+    expect(f.seen.urls).toEqual(['http://192.168.1.85:4123/voices'])
+  })
+
   test('a failed cut or a refused upload fails', async () => {
     expect(await installNarratorClip(fakes({ ffmpegOk: false }).deps)).toBe('failed')
     expect(await installNarratorClip(fakes({ uploadStatus: 500 }).deps)).toBe('failed')

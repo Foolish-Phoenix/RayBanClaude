@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync,
 import { join } from 'path'
 import * as C from './constants.ts'
 import {
-  applyRedoRequests, markRedoDone, quietRequests, authFileText, deleteBook, fetchFromShare, isBookId, knownNames, listBooks, listShare, mergePosition, readBook, shareConfig,
+  applyRedoRequests, markRedoDone, type RedoEngine, quietRequests, authFileText, deleteBook, fetchFromShare, isBookId, knownNames, listBooks, listShare, mergePosition, readBook, shareConfig,
   writeBook, type Book, type ShareFile,
 } from './books.ts'
 import type { Pipeline } from './book-pipeline.ts'
@@ -31,6 +31,8 @@ export interface BookServiceDeps {
   readonly broadcast: (m: BooksWire) => void
   /** One-time "voice again from tab N" requests shipped with the code (book-redo.json); applied on start */
   readonly redoRequests?: () => unknown
+  /** The voice books are read with now – requests for another voice wait (books.ts RedoRequest.engine) */
+  readonly engine?: () => RedoEngine
   readonly log?: (line: string) => void
 }
 
@@ -237,7 +239,7 @@ export function createBookService(deps: BookServiceDeps) {
     rmSync(uploads, { recursive: true, force: true })
     rmSync(join(root, AUTH_FILE), { force: true }) // a sign-in file left by a crash
     const requests = deps.redoRequests?.() ?? null
-    applyRedoRequests(root, requests).forEach(t => deps.log?.(`📚 Voicing ${t} again`))
+    applyRedoRequests(root, requests, deps.engine?.()).forEach(t => deps.log?.(`📚 Voicing ${t} again`))
     quietRequests(root, requests).forEach(job => {
       void pipeline.quiet(job.files, job.polish).then(n => {
         markRedoDone(root, [job.id])

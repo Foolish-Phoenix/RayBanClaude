@@ -666,20 +666,43 @@ async function prepareNarratorClip(): Promise<boolean> {
   return narratorClipReady
 }
 
-/** Puts Lyra's OmniVoice clip into OmniVoice once; until OmniVoice has answered, its absence is not logged */
+/** Asks update.sh (Linux) for a restart of the Claude session once the app is quiet */
+const RESTART_WANTED_FILE = join(STATE_DIR, 'restart-wanted')
+
+/**
+ * Puts Lyra's OmniVoice clip into OmniVoice once; until OmniVoice has answered, its absence is not logged. Lyra moves to
+ * OmniVoice only when the channel starts (`starting`): books then wait for the voicing that is running, and requests in
+ * book-redo.json that wait for OmniVoice are applied before any chapter is voiced. Seen later, a restart is asked for.
+ */
 let omniClipReady = false
-async function prepareOmniVoice(): Promise<void> {
-  if (!BOOK_OMNIVOICE || omniClipReady) return
+async function prepareOmniVoice(starting: boolean): Promise<boolean> {
+  if (!BOOK_OMNIVOICE || omniClipReady) return omniClipReady
   mkdirSync(NARRATOR_CLIP_DIR, { recursive: true, mode: C.PRIVATE_DIR_MODE })
   const seen = existsSync(OMNIVOICE_SEEN_FILE)
   const result = await installNarratorClip({ fetch: (url, init) => fetch(url, init), run: spawnRunner, work: NARRATOR_CLIP_DIR, speechUrl: BOOK_OMNIVOICE.url, clip: LYRA_OMNI_CLIP, ...(seen ? { log } : {}) })
   omniClipReady = result === 'present' || result === 'installed'
-  if (!omniClipReady) return
-  if (!seen) {
+  if (!omniClipReady) return false
+  if (seen) log(`📚 ${C.BOOK_NARRATOR_NAME} reads with OmniVoice (${LYRA_OMNI_CLIP.name})`)
+  if (!seen && starting) {
     writeFileSync(OMNIVOICE_SEEN_FILE, `${new Date().toISOString()}\n`, { mode: C.PRIVATE_FILE_MODE })
-    log(`📚 OmniVoice answers on the PC – ${C.BOOK_NARRATOR_NAME} reads with it from now on`)
+    log(`📚 OmniVoice answers – ${C.BOOK_NARRATOR_NAME} reads with it from now on (${LYRA_OMNI_CLIP.name})`)
   }
-  log(`📚 ${C.BOOK_NARRATOR_NAME} reads with OmniVoice (${LYRA_OMNI_CLIP.name})`)
+  if (!seen && !starting) {
+    writeFileSync(RESTART_WANTED_FILE, 'omnivoice\n', { mode: C.PRIVATE_FILE_MODE })
+    log(`📚 OmniVoice answers – ${C.BOOK_NARRATOR_NAME} moves to it at the next restart (asked for once the app is quiet)`)
+  }
+  return true
+}
+
+/** At start: OmniVoice installed on this server is given time to load its model before the books start */
+async function omnivoiceAtStart(): Promise<void> {
+  const deadline = Date.now() + (LOCAL_OMNIVOICE ? C.OMNIVOICE_START_WAIT_MS : 0)
+  const attempt = async (): Promise<void> => {
+    if (await prepareOmniVoice(true) || Date.now() >= deadline) return
+    await Bun.sleep(C.OMNIVOICE_START_POLL_MS)
+    return attempt()
+  }
+  return attempt()
 }
 
 /** One chunk from a voice server on the PC (WAV – the pipeline encodes it to MP3) */
@@ -778,6 +801,7 @@ const BOOKS = createBookService({
   env: () => process.env,
   run: spawnRunner,
   broadcast: m => { broadcast(m) },
+  engine: bookEngineNow,
   redoRequests: () => {
     try { return JSON.parse(readFileSync(join(import.meta.dir, 'book-redo.json'), 'utf8')) } catch { return null }
   },
@@ -788,7 +812,7 @@ const BOOKS = createBookService({
  * here too, so Lyra moves to it within 10 minutes of it starting on the PC */
 if (BOOK_ON_PC && PLATFORM === 'linux') {
   setInterval(async () => {
-    await Promise.all([prepareNarratorClip(), prepareOmniVoice()])
+    await Promise.all([prepareNarratorClip(), prepareOmniVoice(false)])
     const n = bookPipeline.retryWaiting()
     if (n > 0) log(`📚 Trying Lyra's voice on the PC again for ${n} book(s)`)
   }, C.VOICE_SERVER_RETRY_MS)
@@ -2101,7 +2125,7 @@ if (httpServer) {
   openDashboard()
   void warmUpVoice()
   // Lyra's voice clip first, so no chapter is voiced with the old one while it is being put in place
-  void Promise.all([prepareNarratorClip(), prepareOmniVoice()]).finally(() => BOOKS.start())
+  void Promise.all([prepareNarratorClip(), omnivoiceAtStart()]).finally(() => BOOKS.start())
 }
 
 /** One filler phrase in one head's voice; undefined if the voice server can't say it */

@@ -145,7 +145,8 @@ export async function installNarratorClip(deps: ClipDeps): Promise<ClipResult> {
   const out = join(deps.work, CLIP_FILE)
   try {
     const list = await deps.fetch(voicesUrl(deps.speechUrl), { signal: AbortSignal.timeout(C.NARRATOR_CLIP_TIMEOUT_MS) })
-    if (list.ok && hasVoice(await list.json(), deps.clip.name)) return 'present'
+    if (!list.ok) return 'offline' // e.g. 503 while the voice model still loads – nothing is fetched until it answers
+    if (hasVoice(await list.json(), deps.clip.name)) return 'present'
     const fetched = await Promise.all(deps.clip.parts.map((p, i) => fetchPart(deps, p, inputs[i]!)))
     if (!fetched.every(Boolean)) {
       deps.log?.('📚 Lyra\'s voice clip: the recordings could not be fetched or did not match')

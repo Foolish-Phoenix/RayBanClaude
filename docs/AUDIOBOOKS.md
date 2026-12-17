@@ -59,9 +59,12 @@ It downloads the three files to `E:\Balaur\omnivoice`, builds and starts the con
 
 **Nothing to change on the server:** the channel looks for OmniVoice on BOOK_TTS_URL's PC, port 4124, at start and every
 10 minutes. Once it answers, the channel puts Lyra's clip in (`lyra-ov`: the first two recordings of her Chatterbox clip with
-their words, `LYRA_OMNI_CLIP` in `lib/narrator-clip.ts`), writes `books/.omnivoice-seen` and from then on reads only with
-OmniVoice – when the PC is off, a book waits for it instead of going back to Chatterbox. A chapter being voiced at the
-moment of the switch changes voice partway; re-voice it with a request in `book-redo.json`.
+their words, `LYRA_OMNI_CLIP` in `lib/narrator-clip.ts`). Lyra moves to OmniVoice only when the channel starts, so no
+chapter changes voice partway: seen at start (OmniVoice on this server is given up to 10 minutes to load), the channel
+writes `books/.omnivoice-seen` and from then on reads only with OmniVoice – when the PC is off, a book waits for it instead
+of going back to Chatterbox; seen later, it writes `restart-wanted` and `update.sh` restarts the session once the app has
+been quiet for two minutes. Requests in `book-redo.json` with `"engine": "omnivoice"` wait for that start and are then
+applied once (Trailer Park Elves from tab 18 and all of From Blood and Ash are queued this way).
 - `BOOK_OMNIVOICE=off` in `.env` → Chatterbox again (for trying Chatterbox settings); delete `books/.omnivoice-seen` too
   if OmniVoice should only take over when it is next seen.
 - `BOOK_OMNIVOICE_URL` → another address; `BOOK_OMNIVOICE_SPEED` (0.5–2) → a faster or slower Lyra.

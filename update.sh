@@ -82,6 +82,28 @@ maybe_clear_idle() {
   log "fresh conversation after an hour of quiet"
 }
 
+# The channel asks for a restart (restart-wanted) when a change only takes effect at its start – e.g. Lyra moving to
+# OmniVoice. Done once the app has been quiet for two minutes and no meeting is being recorded.
+RESTART_FILE="$HOME/.claude/channels/raybanclaude/restart-wanted"
+RESTART_QUIET_SECONDS=120
+maybe_restart_wanted() {
+  [[ -f "$RESTART_FILE" && -f "$IDLE_FILE" ]] || return 0
+  local last recording
+  last="$(sed -n 's/^last=\([0-9]*\)$/\1/p' "$IDLE_FILE")"
+  recording="$(sed -n 's/^recording=\([01]\)$/\1/p' "$IDLE_FILE")"
+  [[ -n "$last" && "$recording" == "0" ]] || return 0
+  (( $(date +%s) - last >= RESTART_QUIET_SECONDS )) || return 0
+  local reason
+  reason="$(tr -cd 'a-z-' < "$RESTART_FILE")"
+  rm -f "$RESTART_FILE"
+  if tmux has-session -t "$SESSION" 2>/dev/null; then
+    tmux kill-session -t "$SESSION"
+    sleep 2
+  fi
+  start_session
+  log "restarted the '$SESSION' session as the channel asked (${reason:-change})"
+}
+
 # Claude Code with the channel in tmux. A pane that ends stays open, so `tmux attach -t raybanclaude`
 # shows why it stopped instead of a bare "[exited]".
 # Window "main": the main session (Sonnet). Window "quick": the quick session (Haiku) for Sage/Bella small talk –
@@ -137,6 +159,7 @@ ensure_boot_entry
 exec 9>"$DIR/.update.lock"
 flock -n 9 || exit 0
 maybe_clear_idle
+maybe_restart_wanted
 
 git fetch -q "$url" "$branch" || { log "fetch failed"; exit 1; }
 old="$(git rev-parse HEAD)"

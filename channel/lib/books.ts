@@ -116,7 +116,13 @@ export interface RedoRequest {
   readonly quiet?: true
   /** With quiet: false leaves out the voice polish (for chapters polished already) */
   readonly polish?: false
+  /** Wait until books are read with this voice (e.g. OmniVoice, once it runs), then apply */
+  readonly engine?: RedoEngine
 }
+
+const REDO_ENGINES = ['omnivoice', 'chatterbox', 'kokoro'] as const
+export type RedoEngine = typeof REDO_ENGINES[number]
+const isRedoEngine = (v: unknown): v is RedoEngine => (REDO_ENGINES as readonly unknown[]).includes(v)
 
 const REDO_DONE_FILE = 'redo-done.json'
 
@@ -125,13 +131,15 @@ export function cleanRedoRequests(raw: unknown): RedoRequest[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap(r => {
     if (typeof r !== 'object' || r === null) return []
-    const { id, title, fromTab, before, quiet, polish } = r as Record<string, unknown>
+    const { id, title, fromTab, before, quiet, polish, engine } = r as Record<string, unknown>
     const time = typeof before === 'string' && ISO_TIME.test(before) ? before : undefined
     return typeof id === 'string' && id.length > 0 && id.length <= C.REDO_ID_MAX
       && typeof title === 'string' && title.trim().length > 0 && title.length <= C.REDO_ID_MAX
       && typeof fromTab === 'number' && Number.isInteger(fromTab) && fromTab >= 1
       && (before === undefined || time !== undefined) && (quiet === undefined || quiet === true) && (polish === undefined || polish === false)
-      ? [{ id, title: title.trim(), fromTab, ...(time ? { before: time } : {}), ...(quiet ? { quiet } : {}), ...(polish === false ? { polish } : {}) }] : []
+      && (engine === undefined || isRedoEngine(engine))
+      ? [{ id, title: title.trim(), fromTab, ...(time ? { before: time } : {}), ...(quiet ? { quiet } : {}), ...(polish === false ? { polish } : {}),
+        ...(isRedoEngine(engine) ? { engine } : {}) }] : []
   })
 }
 
@@ -172,10 +180,11 @@ export function markRedoDone(root: string, ids: readonly string[]): void {
 const booksTitled = (root: string, r: RedoRequest): Book[] =>
   allBooks(root).filter(b => b.title.toLowerCase().includes(r.title.toLowerCase()) && r.fromTab <= b.chapters.length)
 
-/** Applies each voice-again request once (its id is remembered in the books folder); the titles of the books redone */
-export function applyRedoRequests(root: string, raw: unknown): string[] {
+/** Applies each voice-again request once (its id is remembered in the books folder); the titles of the books redone.
+ * A request for an engine waits until `engine` (the voice books are read with now) is that one. */
+export function applyRedoRequests(root: string, raw: unknown, engine?: RedoEngine): string[] {
   const done = redoneIds(root)
-  const todo = cleanRedoRequests(raw).filter(r => !r.quiet && !done.has(r.id))
+  const todo = cleanRedoRequests(raw).filter(r => !r.quiet && !done.has(r.id) && (r.engine === undefined || r.engine === engine))
   if (todo.length === 0) return []
   const redone = todo.flatMap(r => booksTitled(root, r).map(b => `${redoFrom(root, b, r.fromTab, r.before).title} from tab ${r.fromTab}`))
   markRedoDone(root, todo.map(r => r.id))

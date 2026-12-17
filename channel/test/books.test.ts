@@ -192,6 +192,21 @@ describe('voicing a book again from a tab (one-time requests shipped with the co
     expect(readBook(dir, bookIdFor(SHA))!.chapters[2].audio).toBe('002.mp3')
   })
 
+  test('an "engine" request waits until books are read with that voice, then applies once', () => {
+    const dir = setUp()
+    const OMNI = [{ id: 'tpe-omni', title: 'trailer park', fromTab: 2, engine: 'omnivoice' }]
+    expect(cleanRedoRequests(OMNI)).toEqual([{ id: 'tpe-omni', title: 'trailer park', fromTab: 2, engine: 'omnivoice' }])
+    expect(applyRedoRequests(dir, OMNI, 'chatterbox')).toEqual([])
+    expect(applyRedoRequests(dir, OMNI)).toEqual([])
+    expect(readBook(dir, bookIdFor(SHA))!.chapters[2].audio).toBe('002.mp3')
+    expect(applyRedoRequests(dir, OMNI, 'omnivoice')).toEqual(['Trailer Park Elves from tab 2'])
+    expect(applyRedoRequests(dir, OMNI, 'omnivoice')).toEqual([])
+  })
+
+  test('an unknown engine makes the request invalid', () => {
+    expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 1, engine: 'robot' }])).toEqual([])
+  })
+
   test('with "before", chapters voiced again since then stay', () => {
     const dir = setUp()
     const audio = join(dir, bookIdFor(SHA), 'audio')
