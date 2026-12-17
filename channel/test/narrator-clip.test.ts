@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { hasVoice, installNarratorClip, rowAudioUrl, voicesUrl, type NarratorClip } from '../lib/narrator-clip.ts'
+import { hasVoice, installNarratorClip, LYRA_CLIP, LYRA_OMNI_CLIP, rowAudioUrl, voicesUrl, type NarratorClip } from '../lib/narrator-clip.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
 
 const SPEECH = 'http://192.168.1.85:4123/v1/audio/speech'
@@ -92,6 +92,21 @@ describe('installNarratorClip', () => {
     expect(f.seen.upload?.get('language')).toBe('en')
     const file = f.seen.upload?.get('voice_file') as File
     expect(Buffer.from(await file.arrayBuffer()).toString()).toBe('RIFF-clip')
+    expect(f.seen.upload?.get('ref_text')).toBeNull()
+  })
+
+  test('a clip that says what it says sends its words along (OmniVoice needs them)', async () => {
+    const f = fakes()
+    const said = { ...f.deps, clip: { ...CLIP, refText: 'Hello there. How are you?' } }
+    expect(await installNarratorClip(said)).toBe('installed')
+    expect(f.seen.upload?.get('ref_text')).toBe('Hello there. How are you?')
+  })
+
+  test("OmniVoice's clip is the narrator clip the user heard: its first two recordings, with their words", () => {
+    expect(LYRA_OMNI_CLIP.parts).toEqual(LYRA_CLIP.parts.slice(0, 2))
+    expect(LYRA_OMNI_CLIP.gapSeconds).toBe(LYRA_CLIP.gapSeconds)
+    expect(LYRA_OMNI_CLIP.refText).toContain('welcome in Japanese?')
+    expect(LYRA_OMNI_CLIP.name).not.toBe(LYRA_CLIP.name)
   })
 
   test('audio that is not the expected recording is never uploaded', async () => {

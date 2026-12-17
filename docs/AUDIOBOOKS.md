@@ -42,6 +42,34 @@ their own – a soft, close female voice (`af_nicole` at 0.95) that none of the 
 dashboard (Voice → Lyra, with a Test button) or with `BOOK_VOICE` / `BOOK_SPEED` (Kokoro blends work, e.g.
 `af_sky+af_nicole`); a change applies to chapters voiced after it. The player shows "Read by Lyra".
 
+### Lyra with OmniVoice on the PC (her voice since 2026-12-17)
+
+The user chose OmniVoice (k2-fsa, non-autoregressive) over Chatterbox in a side-by-side of the same lines: clearer, with
+natural pauses, and no noise tails. Its code is Apache-2.0, its model weights CC BY-NC – personal listening only.
+It runs next to Chatterbox on the PC's graphics card, in Docker on E:, on port 4124 (`omnivoice/` in this repository: a small
+server that takes the same requests as Chatterbox).
+
+**Setup (once, on the PC, PowerShell as administrator – Docker Desktop must already be set up, see below):**
+```
+iwr https://raw.githubusercontent.com/Foolish-Phoenix/RayBanClaude/claude/affectionate-mendel-kv55w9/omnivoice-setup.ps1 -OutFile $env:TEMP\omnivoice-setup.ps1
+powershell -ExecutionPolicy Bypass -File $env:TEMP\omnivoice-setup.ps1
+```
+It downloads the three files to `E:\Balaur\omnivoice`, builds and starts the container (restarts with Docker), opens port
+4124 to the server only and waits until the model has loaded (first start downloads a few GB into `E:\Balaur\omnivoice\data`).
+
+**Nothing to change on the server:** the channel looks for OmniVoice on BOOK_TTS_URL's PC, port 4124, at start and every
+10 minutes. Once it answers, the channel puts Lyra's clip in (`lyra-ov`: the first two recordings of her Chatterbox clip with
+their words, `LYRA_OMNI_CLIP` in `lib/narrator-clip.ts`), writes `books/.omnivoice-seen` and from then on reads only with
+OmniVoice – when the PC is off, a book waits for it instead of going back to Chatterbox. A chapter being voiced at the
+moment of the switch changes voice partway; re-voice it with a request in `book-redo.json`.
+- `BOOK_OMNIVOICE=off` in `.env` → Chatterbox again (for trying Chatterbox settings); delete `books/.omnivoice-seen` too
+  if OmniVoice should only take over when it is next seen.
+- `BOOK_OMNIVOICE_URL` → another address; `BOOK_OMNIVOICE_SPEED` (0.5–2) → a faster or slower Lyra.
+- Whisper, the clean-up and retakes work as with Chatterbox. OmniVoice has no expression sliders, so the quote levels
+  are not used (the heteronym respellings still are); her clip sets the tone.
+- Both models fit on one card only if it has enough memory (the setup script shows it); if not, stop Chatterbox in Docker
+  Desktop.
+
 ### Lyra with Chatterbox on the PC (expressive, needs an NVIDIA graphics card)
 
 Chatterbox reads with far more feeling than Kokoro ("Whoa!" sounds like "Whoa!"). It runs on the Windows PC's graphics

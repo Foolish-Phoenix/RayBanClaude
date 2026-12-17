@@ -59,6 +59,50 @@ export function chatterboxBody(text: string, config: ChatterboxConfig): string {
   })
 }
 
+/** Lyra's OmniVoice (omnivoice/server.py on the PC): same requests as Chatterbox, no expression sliders */
+export interface OmniVoiceConfig {
+  /** Full speech endpoint, e.g. http://192.168.1.85:4124/v1/audio/speech */
+  readonly url: string
+  /** Speaking speed (1 = her own pace); none → her own */
+  readonly speed?: number
+}
+
+/** OmniVoice settings from the .env: BOOK_OMNIVOICE_URL, else BOOK_TTS_URL's PC on port 4124; null with
+ * BOOK_OMNIVOICE=off or no address */
+export function omnivoiceConfig(env: Readonly<Record<string, string | undefined>>): OmniVoiceConfig | null {
+  if (env.BOOK_OMNIVOICE?.trim().toLowerCase() === 'off') return null
+  const own = cleanTtsUrl(env.BOOK_OMNIVOICE_URL)
+  const chatterbox = cleanTtsUrl(env.BOOK_TTS_URL)
+  const nextDoor = chatterbox ? new URL(chatterbox) : null
+  if (nextDoor) {
+    nextDoor.port = String(C.OMNIVOICE_PORT)
+    nextDoor.pathname = C.OMNIVOICE_SPEECH_PATH
+    nextDoor.search = ''
+  }
+  const url = own ?? nextDoor?.toString() ?? null
+  if (!url) return null
+  const speed = numberIn(env.BOOK_OMNIVOICE_SPEED, C.OMNIVOICE_MIN_SPEED, C.OMNIVOICE_MAX_SPEED)
+  return { url, ...(speed !== null ? { speed } : {}) }
+}
+
+/** JSON body of an OmniVoice speech request (it answers with WAV) */
+export function omnivoiceBody(text: string, config: OmniVoiceConfig, voice: string): string {
+  return JSON.stringify({
+    input: text.slice(0, C.CHATTERBOX_MAX_CHARS),
+    voice,
+    ...(config.speed !== undefined ? { speed: config.speed } : {}),
+  })
+}
+
+export type BookEngine = 'omnivoice' | 'chatterbox' | 'kokoro'
+
+/** Who reads the books: OmniVoice once it has answered (from then on only it – a book that waits for the PC never
+ * switches back to Chatterbox halfway), Chatterbox before that, Kokoro without either */
+export function bookEngine(setup: { omnivoice: boolean, omnivoiceSeen: boolean, chatterbox: boolean }): BookEngine {
+  if (setup.omnivoice && (setup.omnivoiceSeen || !setup.chatterbox)) return 'omnivoice'
+  return setup.chatterbox ? 'chatterbox' : 'kokoro'
+}
+
 const RIFF = 'RIFF'
 const WAVE = 'WAVE'
 

@@ -84,10 +84,13 @@ function renderBadges(status) {
   const narrator = status.narrator || {}
   $('narrator-voice').value = narrator.voice || ''
   $('narrator-speed').value = narrator.speed || ''
-  const chatterbox = narrator.engine === 'chatterbox'
-  $('narrator-engine').hidden = !chatterbox
-  $('narrator-voice').disabled = chatterbox
-  $('narrator-speed').disabled = chatterbox
+  const onPc = { chatterbox: 'Chatterbox', omnivoice: 'OmniVoice' }[narrator.engine]
+  $('narrator-engine').hidden = !onPc
+  $('narrator-engine').textContent = onPc
+    ? 'Lyra reads with ' + onPc + ' on your PC – the voice and speed here are Kokoro\'s and unused. Test plays her ' + onPc + ' voice.'
+    : ''
+  $('narrator-voice').disabled = !!onPc
+  $('narrator-speed').disabled = !!onPc
   HEADS.forEach(head => {
     const profile = (status.head_profiles || {})[head] || {}
     $('head-' + head + '-name').value = profile.name || ''

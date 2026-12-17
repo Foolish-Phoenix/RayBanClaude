@@ -68,8 +68,8 @@ import type { HeadId, HeadVoice } from './lib/heads.ts'
 import { createPipeline } from './lib/book-pipeline.ts'
 import { webDownload } from './lib/book-cover.ts'
 import { earCommand, startEar } from './lib/book-ear.ts'
-import { installNarratorClip, LYRA_CLIP } from './lib/narrator-clip.ts'
-import { chatterboxBody, chatterboxConfig, cleanTake, levelStyle, Pace, voiceServerDown, type ChatterboxConfig } from './lib/book-voice.ts'
+import { installNarratorClip, LYRA_CLIP, LYRA_OMNI_CLIP } from './lib/narrator-clip.ts'
+import { bookEngine, chatterboxBody, chatterboxConfig, cleanTake, levelStyle, omnivoiceBody, omnivoiceConfig, Pace, voiceServerDown, type BookEngine, type ChatterboxConfig, type OmniVoiceConfig } from './lib/book-voice.ts'
 import { runLabelPass } from './lib/book-labels.ts'
 import { bookVoice, cleanNarratorUpdate } from './lib/books.ts'
 import { createBookService, type BooksWire } from './lib/book-service.ts'
@@ -210,7 +210,7 @@ function ttsStatus(): Record<string, unknown> {
     openai_url: tts.openaiUrl,
     heads: tts.heads,
     head_profiles: heads,
-    narrator: { name: C.BOOK_NARRATOR_NAME, ...tts.narrator, engine: BOOK_CHATTERBOX ? 'chatterbox' : 'kokoro' },
+    narrator: { name: C.BOOK_NARRATOR_NAME, ...tts.narrator, engine: bookEngineNow() },
     openai_model: tts.openaiModel,
   }
 }
@@ -616,8 +616,15 @@ async function voiceReply(text: string, head: HeadId): Promise<string | undefine
 const BOOKS_ROOT = join(STATE_DIR, C.BOOKS_DIR_NAME)
 const BOOKS_PREFIX = '/books/'
 
-/** Lyra's Chatterbox voice on the PC (BOOK_TTS_URL); null → books use Kokoro */
+/** Lyra's Chatterbox voice on the PC (BOOK_TTS_URL); null → no Chatterbox */
 const BOOK_CHATTERBOX = chatterboxConfig(process.env)
+/** Lyra's OmniVoice on the PC (omnivoice/ – port 4124 next to Chatterbox, or BOOK_OMNIVOICE_URL; BOOK_OMNIVOICE=off) */
+const BOOK_OMNIVOICE = omnivoiceConfig(process.env)
+/** Written once OmniVoice has Lyra's clip: from then on she reads only with OmniVoice (waiting for the PC if need be) */
+const OMNIVOICE_SEEN_FILE = join(BOOKS_ROOT, '.omnivoice-seen')
+const bookEngineNow = (): BookEngine =>
+  bookEngine({ omnivoice: !!BOOK_OMNIVOICE, omnivoiceSeen: existsSync(OMNIVOICE_SEEN_FILE), chatterbox: !!BOOK_CHATTERBOX })
+const ENGINE_LABEL: Readonly<Record<BookEngine, string>> = { omnivoice: 'OmniVoice', chatterbox: 'Chatterbox', kokoro: 'Kokoro' }
 /** The last book voice request could not reach the PC – the book waits for it (retryWaiting) */
 let bookVoiceOffline = false
 /** Lyra's voice clip (lib/narrator-clip.ts) is in Chatterbox's library – books ask for it instead of BOOK_TTS_VOICE.
@@ -637,38 +644,67 @@ async function prepareNarratorClip(): Promise<boolean> {
   return narratorClipReady
 }
 
-/** One chunk from Chatterbox on the PC (WAV – the pipeline encodes it to MP3) */
-async function chatterboxTts(config: ChatterboxConfig, text: string): Promise<Buffer | null> {
-  config = narratorClipReady ? { ...config, voice: LYRA_CLIP.name } : config
+/** Puts Lyra's OmniVoice clip into OmniVoice once; until OmniVoice has answered, its absence is not logged */
+let omniClipReady = false
+async function prepareOmniVoice(): Promise<void> {
+  if (!BOOK_OMNIVOICE || omniClipReady) return
+  mkdirSync(NARRATOR_CLIP_DIR, { recursive: true, mode: C.PRIVATE_DIR_MODE })
+  const seen = existsSync(OMNIVOICE_SEEN_FILE)
+  const result = await installNarratorClip({ fetch: (url, init) => fetch(url, init), run: spawnRunner, work: NARRATOR_CLIP_DIR, speechUrl: BOOK_OMNIVOICE.url, clip: LYRA_OMNI_CLIP, ...(seen ? { log } : {}) })
+  omniClipReady = result === 'present' || result === 'installed'
+  if (!omniClipReady) return
+  if (!seen) {
+    writeFileSync(OMNIVOICE_SEEN_FILE, `${new Date().toISOString()}\n`, { mode: C.PRIVATE_FILE_MODE })
+    log(`📚 OmniVoice answers on the PC – ${C.BOOK_NARRATOR_NAME} reads with it from now on`)
+  }
+  log(`📚 ${C.BOOK_NARRATOR_NAME} reads with OmniVoice (${LYRA_OMNI_CLIP.name})`)
+}
+
+/** One chunk from a voice server on the PC (WAV – the pipeline encodes it to MP3) */
+async function pcVoice(label: string, url: string, body: string): Promise<Buffer | null> {
   try {
-    const resp = await fetch(config.url, {
+    const resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'audio/wav' },
-      body: chatterboxBody(text, config),
+      body,
       signal: AbortSignal.timeout(C.CHATTERBOX_TIMEOUT_MS),
     })
     bookVoiceOffline = false
-    if (!resp.ok) log(`Book voice (Chatterbox): HTTP ${resp.status}`)
+    if (!resp.ok) log(`Book voice (${label}): HTTP ${resp.status}`)
     return resp.ok ? Buffer.from(await resp.arrayBuffer()) : null
   } catch (e) {
     bookVoiceOffline = voiceServerDown(errorText(e))
-    log(`Book voice (Chatterbox): ${errorText(e)}`)
+    log(`Book voice (${label}): ${errorText(e)}`)
     return null
   }
 }
 
-/** Book audio, read by Lyra (never a head): Chatterbox on the PC when BOOK_TTS_URL is set, else the local Kokoro (tts.narrator) */
+const chatterboxTts = (config: ChatterboxConfig, text: string): Promise<Buffer | null> =>
+  pcVoice('Chatterbox', config.url, chatterboxBody(text, narratorClipReady ? { ...config, voice: LYRA_CLIP.name } : config))
+
+const omnivoiceTts = (config: OmniVoiceConfig, text: string): Promise<Buffer | null> =>
+  pcVoice('OmniVoice', config.url, omnivoiceBody(text, config, LYRA_OMNI_CLIP.name))
+
+/** Book audio, read by Lyra (never a head): OmniVoice or Chatterbox on the PC (bookEngine), else the local Kokoro (tts.narrator) */
 const bookPace = new Pace() // Lyra's pace, learnt from her clean takes
 // Lyra's ear: Whisper on this server checks each Chatterbox take word by word and keeps only her words (off when not installed)
-const BOOK_EAR_COMMAND = BOOK_CHATTERBOX ? earCommand(process.env) : null
+const BOOK_ON_PC = !!BOOK_CHATTERBOX || !!BOOK_OMNIVOICE
+const BOOK_EAR_COMMAND = BOOK_ON_PC ? earCommand(process.env) : null
 const BOOK_EAR_DIR = join(STATE_DIR, 'books', '.ear') // takes waiting to be heard (deleted once heard)
 if (BOOK_EAR_COMMAND) mkdirSync(BOOK_EAR_DIR, { recursive: true, mode: C.PRIVATE_DIR_MODE })
 const bookEar = BOOK_EAR_COMMAND ? startEar(BOOK_EAR_COMMAND, BOOK_EAR_DIR) : null
-if (BOOK_CHATTERBOX) log(bookEar ? '📚 Lyra\'s takes are checked word by word (Whisper)' : '📚 Whisper not installed – Lyra\'s takes are checked by sound only')
+if (BOOK_ON_PC) log(bookEar ? '📚 Lyra\'s takes are checked word by word (Whisper)' : '📚 Whisper not installed – Lyra\'s takes are checked by sound only')
 async function bookTts(text: string, level: number = C.NARRATION_LEVEL): Promise<Buffer | null> {
-  if (BOOK_CHATTERBOX) {
+  const ear = bookEar ? (audio: Buffer) => bookEar.listen(audio) : null
+  const engine = bookEngineNow()
+  // OmniVoice has no expression sliders: the level is not used, her clip sets the tone
+  if (engine === 'omnivoice' && BOOK_OMNIVOICE) {
+    const omni = BOOK_OMNIVOICE
+    return cleanTake(() => omnivoiceTts(omni, text), text, C.CHATTERBOX_TAKES, bookPace, ear)
+  }
+  if (engine === 'chatterbox' && BOOK_CHATTERBOX) {
     const style = levelStyle(BOOK_CHATTERBOX, level)
-    return cleanTake(() => chatterboxTts(style, text), text, C.CHATTERBOX_TAKES, bookPace, bookEar ? audio => bookEar.listen(audio) : null)
+    return cleanTake(() => chatterboxTts(style, text), text, C.CHATTERBOX_TAKES, bookPace, ear)
   }
   if (!tts.openaiUrl) return null
   const { voice, speed } = tts.narrator
@@ -698,11 +734,11 @@ const bookPipeline = createPipeline({
   label: marked => runLabelPass(marked, spawnRunner, C.BOOK_LABEL_MODEL),
   voiceBusy: () => voiceInFlight > 0,
   download: webDownload,
-  ttsReady: () => !!BOOK_CHATTERBOX || !!tts.openaiUrl,
+  ttsReady: () => bookEngineNow() !== 'kokoro' || !!tts.openaiUrl,
   narrator: () => C.BOOK_NARRATOR_NAME,
-  voiceLabel: () => (BOOK_CHATTERBOX ? 'Chatterbox' : 'Kokoro'),
+  voiceLabel: () => ENGINE_LABEL[bookEngineNow()],
   voiceOffline: () => bookVoiceOffline,
-  ...(BOOK_CHATTERBOX ? { chunkChars: C.CHATTERBOX_CHUNK_CHARS } : {}),
+  ...(BOOK_ON_PC ? { chunkChars: C.CHATTERBOX_CHUNK_CHARS } : {}),
   ebookReady: () => Bun.which('ebook-convert') !== null && Bun.which('ebook-meta') !== null,
   onUpdate: (book, firstPlayable) => {
     if (firstPlayable) log(`📚 "${book.title}" can be played`)
@@ -726,10 +762,11 @@ const BOOKS = createBookService({
   log,
 })
 
-/** Books that stopped because the PC (Chatterbox) was off carry on by themselves once it answers again */
-if (BOOK_CHATTERBOX && PLATFORM === 'linux') {
+/** Books that stopped because the PC was off carry on by themselves once it answers again; OmniVoice is looked for
+ * here too, so Lyra moves to it within 10 minutes of it starting on the PC */
+if (BOOK_ON_PC && PLATFORM === 'linux') {
   setInterval(async () => {
-    await prepareNarratorClip()
+    await Promise.all([prepareNarratorClip(), prepareOmniVoice()])
     const n = bookPipeline.retryWaiting()
     if (n > 0) log(`📚 Trying Lyra's voice on the PC again for ${n} book(s)`)
   }, C.VOICE_SERVER_RETRY_MS)
@@ -2042,7 +2079,7 @@ if (httpServer) {
   openDashboard()
   void warmUpVoice()
   // Lyra's voice clip first, so no chapter is voiced with the old one while it is being put in place
-  void prepareNarratorClip().finally(() => BOOKS.start())
+  void Promise.all([prepareNarratorClip(), prepareOmniVoice()]).finally(() => BOOKS.start())
 }
 
 /** One filler phrase in one head's voice; undefined if the voice server can't say it */

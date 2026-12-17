@@ -1,9 +1,9 @@
 /**
- * Lyra's voice clip for Chatterbox, built on the server instead of kept in the repo: two recordings of one studio
+ * Lyra's voice clip for Chatterbox and OmniVoice, built on the server instead of kept in the repo: two recordings of one studio
  * narrator (Meta's Expresso set, speaker ex02, CC BY-NC 4.0 – personal listening only, never published) are fetched from
  * Hugging Face's dataset service, checked by their sha256, cut to 10 s with ffmpeg and added to Chatterbox's voice
- * library on the PC under the clip's name. Chatterbox hears a clip's first 6 s for her style and 10 s for her sound,
- * so the clip opens with 7 s of real narration (a memoir's first lines), then two of her plain lines.
+ * library on the PC under the clip's name. Chatterbox hears a clip's first 6 s for her style and 10 s for her sound;
+ * OmniVoice takes 3–10 s and the clip's words (refText).
  */
 import { createHash } from 'node:crypto'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -31,6 +31,8 @@ export interface NarratorClip {
   /** Silence between two parts */
   readonly gapSeconds: number
   readonly parts: readonly ClipPart[]
+  /** What the clip says, word for word – OmniVoice needs it to learn the voice (Chatterbox does not) */
+  readonly refText?: string
 }
 
 /** Lyra since 2026-12-17: the user chose this narrator, then this cut of her (5 of 7 renders): her book narration,
@@ -43,13 +45,22 @@ export const LYRA_CLIP: NarratorClip = {
   split: 'train',
   gapSeconds: 0.3,
   parts: [
-    // "I was born at Woodstock. At two minutes past three on the morning of Monday, August eighteenth…"
+    // Listed as long-form narration, but Whisper hears an assistant line: "There's an alarm tomorrow at 12:15 AM, …"
     { row: 5043, sha256: 'e0571f8f2197e964998253d06dfa1d4804235f937e1def725c31cc9dc8e0ac96', from: 0.11, to: 7.09 },
     // "How do you say "welcome" in Japanese?"
     { row: 3431, sha256: '32e72e20dedde83dfd58e382a5fb9e62d799f8c24adf28499c3600deeeca95c1', from: 0.11, to: 2.18 },
     // "Deleted the first, second, or third one?" – only its start fits in the 10 s
     { row: 3354, sha256: '286fdd8ae1e58e9fb4d8c8d21bba2e509ac29cb6c388df04049a13582b6930f8', from: 0.1, to: 0.45 },
   ],
+}
+
+/** Lyra on OmniVoice: the user chose her OmniVoice render of the first two recordings of LYRA_CLIP (9.35 s; OmniVoice
+ * takes 3–10 s and wants the words, so the cut-off third recording is left out) */
+export const LYRA_OMNI_CLIP: NarratorClip = {
+  ...LYRA_CLIP,
+  name: 'lyra-ov',
+  parts: LYRA_CLIP.parts.slice(0, 2),
+  refText: "There's an alarm tomorrow at twelve fifteen AM, one Friday at nine AM, and one next Saturday at eight PM. How do you say welcome in Japanese?",
 }
 
 const DATASET_SERVICE = 'datasets-server.huggingface.co'
@@ -63,7 +74,7 @@ export interface ClipDeps {
   readonly run: Runner
   /** A private folder for the downloads (they are removed afterwards) */
   readonly work: string
-  /** Chatterbox's speech endpoint (BOOK_TTS_URL) */
+  /** The voice server's speech endpoint (BOOK_TTS_URL, or OmniVoice's) */
   readonly speechUrl: string
   readonly clip: NarratorClip
   readonly log?: (line: string) => void
@@ -118,6 +129,7 @@ async function uploadClip(deps: ClipDeps, file: string): Promise<boolean> {
   const form = new FormData()
   form.set('voice_name', deps.clip.name)
   form.set('language', VOICE_LANGUAGE)
+  if (deps.clip.refText) form.set('ref_text', deps.clip.refText)
   form.set('voice_file', new File([readFileSync(file)], `${deps.clip.name}.wav`, { type: 'audio/wav' }))
   const resp = await deps.fetch(voicesUrl(deps.speechUrl), { method: 'POST', body: form, signal: AbortSignal.timeout(C.NARRATOR_CLIP_TIMEOUT_MS) })
   return resp.ok
