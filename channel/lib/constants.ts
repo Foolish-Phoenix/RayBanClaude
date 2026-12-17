@@ -326,7 +326,7 @@ export const BOOK_TTS_RETRY_PAUSE_MS = 5_000  // breathing room before the one r
 // Chatterbox (BOOK_TTS_URL – Lyra's voice, rendered on the PC's graphics card)
 export const CHATTERBOX_MAX_CHARS = 3000         // the most text one Chatterbox request takes
 export const CHATTERBOX_CHUNK_CHARS = 300        // text per Chatterbox piece: past about 300 characters it loses track and adds noises
-export const CHATTERBOX_TEMPERATURE = 0.6        // sampling randomness (its default 0.8): steadier, fewer odd sounds
+export const CHATTERBOX_TEMPERATURE = 0.8        // sampling randomness (its default): 0.6 read monotone; the clean-up and Whisper deal with the odd sounds
 export const NARRATOR_CLIP_RATE = 48_000          // Lyra's voice clip is kept at the studio recording's 48 kHz
 export const NARRATOR_CLIP_TIMEOUT_MS = 60_000    // one request while building Lyra's voice clip
 export const NARRATOR_CLIP_MAX_BYTES = 5_000_000  // each recording is about 1 MB

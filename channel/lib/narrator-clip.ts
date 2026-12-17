@@ -1,9 +1,9 @@
 /**
  * Lyra's voice clip for Chatterbox, built on the server instead of kept in the repo: two recordings of one studio
  * narrator (Meta's Expresso set, speaker ex02, CC BY-NC 4.0 – personal listening only, never published) are fetched from
- * Hugging Face's dataset service, checked by their sha256, cut to 9.5 s with ffmpeg and added to Chatterbox's voice
+ * Hugging Face's dataset service, checked by their sha256, cut to 10 s with ffmpeg and added to Chatterbox's voice
  * library on the PC under the clip's name. Chatterbox hears a clip's first 6 s for her style and 10 s for her sound,
- * so the clip opens with 7 s of real narration (a memoir's first lines), then her calmest plain line.
+ * so the clip opens with 7 s of real narration (a memoir's first lines), then two of her plain lines.
  */
 import { createHash } from 'node:crypto'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -33,9 +33,11 @@ export interface NarratorClip {
   readonly parts: readonly ClipPart[]
 }
 
-/** Lyra since 2026-12-17: the user chose this narrator (clip A of three) for her calm, clear reading */
+/** Lyra since 2026-12-17: the user chose this narrator, then this cut of her (5 of 7 renders): her book narration,
+ * then two plain lines with ordinary pitch movement – one a question – so she does not read monotone. Cut at 10 s, as
+ * the user heard it (the last line only begins). */
 export const LYRA_CLIP: NarratorClip = {
-  name: 'lyra-a',
+  name: 'lyra-b',
   dataset: 'ylacombe/expresso',
   config: 'read',
   split: 'train',
@@ -43,8 +45,10 @@ export const LYRA_CLIP: NarratorClip = {
   parts: [
     // "I was born at Woodstock. At two minutes past three on the morning of Monday, August eighteenth…"
     { row: 5043, sha256: 'e0571f8f2197e964998253d06dfa1d4804235f937e1def725c31cc9dc8e0ac96', from: 0.11, to: 7.09 },
-    // "But we all have to look at ourselves."
-    { row: 3311, sha256: '714498d00718b2f0d6e513a2ef87c95987320c4f7f6f2825d064dcb5a206adb7', from: 0.1, to: 2.3 },
+    // "How do you say "welcome" in Japanese?"
+    { row: 3431, sha256: '32e72e20dedde83dfd58e382a5fb9e62d799f8c24adf28499c3600deeeca95c1', from: 0.11, to: 2.18 },
+    // "Deleted the first, second, or third one?" – only its start fits in the 10 s
+    { row: 3354, sha256: '286fdd8ae1e58e9fb4d8c8d21bba2e509ac29cb6c388df04049a13582b6930f8', from: 0.1, to: 0.45 },
   ],
 }
 

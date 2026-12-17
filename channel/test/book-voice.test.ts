@@ -29,9 +29,9 @@ describe('chatterboxConfig', () => {
 })
 
 describe('chatterboxBody', () => {
-  test('sends text, voice and expression, at a steadier temperature than Chatterbox\'s 0.8 (fewer odd noises)', () => {
+  test('sends text, voice and expression, at Chatterbox\'s usual temperature 0.8 (0.6 read monotone)', () => {
     const body = JSON.parse(chatterboxBody('Whoa! Look at that.', { url: URL_ON_PC, voice: 'lyra', exaggeration: 0.7, cfgWeight: 0.3 }))
-    expect(body).toEqual({ input: 'Whoa! Look at that.', voice: 'lyra', exaggeration: 0.7, cfg_weight: 0.3, temperature: 0.6 })
+    expect(body).toEqual({ input: 'Whoa! Look at that.', voice: 'lyra', exaggeration: 0.7, cfg_weight: 0.3, temperature: 0.8 })
   })
 
   test('leaves the voice out when none is named (the server default sample reads)', () => {
