@@ -114,6 +114,8 @@ export interface RedoRequest {
   readonly before?: string
   /** Keep the audio and only silence the pauses in it (Chatterbox's whispers) – no voicing again */
   readonly quiet?: true
+  /** With quiet: false leaves out the voice polish (for chapters polished already) */
+  readonly polish?: false
 }
 
 const REDO_DONE_FILE = 'redo-done.json'
@@ -123,13 +125,13 @@ export function cleanRedoRequests(raw: unknown): RedoRequest[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap(r => {
     if (typeof r !== 'object' || r === null) return []
-    const { id, title, fromTab, before, quiet } = r as Record<string, unknown>
+    const { id, title, fromTab, before, quiet, polish } = r as Record<string, unknown>
     const time = typeof before === 'string' && ISO_TIME.test(before) ? before : undefined
     return typeof id === 'string' && id.length > 0 && id.length <= C.REDO_ID_MAX
       && typeof title === 'string' && title.trim().length > 0 && title.length <= C.REDO_ID_MAX
       && typeof fromTab === 'number' && Number.isInteger(fromTab) && fromTab >= 1
-      && (before === undefined || time !== undefined) && (quiet === undefined || quiet === true)
-      ? [{ id, title: title.trim(), fromTab, ...(time ? { before: time } : {}), ...(quiet ? { quiet } : {}) }] : []
+      && (before === undefined || time !== undefined) && (quiet === undefined || quiet === true) && (polish === undefined || polish === false)
+      ? [{ id, title: title.trim(), fromTab, ...(time ? { before: time } : {}), ...(quiet ? { quiet } : {}), ...(polish === false ? { polish } : {}) }] : []
   })
 }
 
@@ -181,7 +183,7 @@ export function applyRedoRequests(root: string, raw: unknown): string[] {
 }
 
 /** "Quiet" requests not yet applied: the audio files of the voiced chapters from their tab on (held ones stay as they are) */
-export function quietRequests(root: string, raw: unknown): Array<{ id: string, title: string, files: string[] }> {
+export function quietRequests(root: string, raw: unknown): Array<{ id: string, title: string, files: string[], polish: boolean }> {
   const done = redoneIds(root)
   return cleanRedoRequests(raw).filter(r => r.quiet && !done.has(r.id)).flatMap(r => booksTitled(root, r).map(b => ({
     id: r.id,
@@ -190,6 +192,7 @@ export function quietRequests(root: string, raw: unknown): Array<{ id: string, t
       .filter(c => c.held !== true && c.audio !== undefined)
       .map(c => join(bookDir(root, b.id), 'audio', c.audio!))
       .filter(f => existsSync(f)),
+    polish: r.polish !== false,
   })))
 }
 

@@ -59,7 +59,7 @@ export interface Pipeline {
   /** Resolves once every queued book is done (or failed) */
   idle(): Promise<void>
   /** Silences the pauses in finished chapter files, in place; how many were done */
-  quiet(files: readonly string[]): Promise<number>
+  quiet(files: readonly string[], polish?: boolean): Promise<number>
 }
 
 const SOURCE = 'source'
@@ -173,14 +173,14 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   }
 
   /** A finished chapter's MP3 with its pauses silenced and the voice polished (decoded, silenced, encoded again, then swapped in); false if it failed */
-  const quietChapter = async (file: string): Promise<boolean> => {
+  const quietChapter = async (file: string, polish: boolean): Promise<boolean> => {
     if (!existsSync(file)) return false
     const wav = `${file}.quiet.wav`
     const mp3 = `${file}.quiet.mp3`
     const decoded = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', file, '-ac', MONO, '-c:a', 'pcm_s16le', wav], C.FFMPEG_TIMEOUT_MS)
     const ok = decoded.ok && existsSync(wav)
     if (ok) writeFileSync(wav, quietPauses(readFileSync(wav)))
-    const encoded = ok && (await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-af', C.BOOK_VOICE_POLISH, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, mp3],
+    const encoded = ok && (await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, ...(polish ? ['-af', C.BOOK_VOICE_POLISH] : []), '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, mp3],
       C.FFMPEG_TIMEOUT_MS)).ok && existsSync(mp3)
     rmSync(wav, { force: true })
     if (encoded) renameSync(mp3, file)
@@ -352,8 +352,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   }
 
   return {
-    async quiet(files) {
-      const done = await files.reduce<Promise<number>>(async (n, f) => (await n) + ((await quietChapter(f)) ? 1 : 0), Promise.resolve(0))
+    async quiet(files, polish = true) {
+      const done = await files.reduce<Promise<number>>(async (n, f) => (await n) + ((await quietChapter(f, polish)) ? 1 : 0), Promise.resolve(0))
       return done
     },
     async add(path, name, format = 'pdf') {

@@ -275,7 +275,7 @@ describe('book pipeline', () => {
         const out = cmd[cmd.length - 1]!
         if (out.endsWith('.wav')) writeFileSync(out, whisperingTake())
         else {
-          polished.push(cmd[cmd.indexOf('-af') + 1] ?? '')
+          polished.push(cmd.includes('-af') ? cmd[cmd.indexOf('-af') + 1]! : '')
           encoded.push(readFileSync(cmd[cmd.indexOf('-i') + 1]!))
           writeFileSync(out, 'new mp3')
         }
@@ -287,6 +287,9 @@ describe('book pipeline', () => {
     expect(readFileSync(chapter, 'utf8')).toBe('new mp3')
     expect(whisperAt(encoded[0]!, 1.5)).toBe(0)
     expect(polished).toEqual([BOOK_VOICE_POLISH])
+    writeFileSync(chapter, 'old mp3')
+    expect(await p.quiet([chapter], false)).toBe(1)
+    expect(polished).toEqual([BOOK_VOICE_POLISH, ''])
   })
 
   test('with the PC off a book waits and carries on when retryWaiting finds it on', async () => {

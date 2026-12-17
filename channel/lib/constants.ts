@@ -379,6 +379,8 @@ export const BLAST_RUN_S = 0.2                   // …when it lasts this long (
 export const BOOK_VOICE_POLISH = 'highpass=f=80,equalizer=f=3500:t=q:w=1.2:g=2.5,acompressor=threshold=-24dB:ratio=2:attack=10:release=150:makeup=2.15,alimiter=limit=0.708:level=disabled'
 export const QUIET_FLOOR = 0.004                 // below about −48 dBFS no word is spoken: Chatterbox's whispers in pauses sit at −53…−65
 export const QUIET_RUN_S = 0.2                   // a pause this long is silenced (gaps between words are shorter)
+export const QUIET_ISLAND_MAX_S = 0.5           // a sound this short alone between pauses…
+export const QUIET_ISLAND_BELOW_DB = 15          // …and this far under the usual voice is noise (blips left at −30…−43 dBFS; words −10…−18)
 export const QUIET_FADE_S = 0.01                 // fade into and out of a silenced pause, so it does not click
 export const PACE_SAMPLES = 200                  // clean takes kept to learn Lyra's pace
 export const PACE_MIN_SAMPLES = 20               // learnt pace used from this many on

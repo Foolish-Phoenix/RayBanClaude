@@ -128,10 +128,11 @@ describe('hiss in a take', () => {
    * 16-bit mono WAV from parts: "voice" = syllables of a 200 Hz tone (0.15 s on, 0.1 s off, as words rise and fall),
    * "hum" = the tone swelling and fading smoothly, "hiss" = noise flipping sign almost every sample, "quiet" = silence
    */
-  const take = (...parts: Array<[ 'voice' | 'hum' | 'hiss' | 'quiet' | 'blast' | 'whisper', number ]>): Buffer => {
+  const take = (...parts: Array<[ 'voice' | 'hum' | 'hiss' | 'quiet' | 'blast' | 'whisper' | 'blip', number ]>): Buffer => {
     const samples = parts.flatMap(([kind, seconds]) => Array.from({ length: Math.round(seconds * RATE) }, (_, i) => {
       const tone = Math.sin(2 * Math.PI * 200 * i / RATE)
       if (kind === 'voice') return (i / RATE) % 0.25 < 0.15 ? Math.round(8000 * tone) : 0
+      if (kind === 'blip') return Math.round(600 * tone) // about 22 dB under the voice, as the bits left at 0:30 of tab 17
       if (kind === 'whisper') return (i % 3 === 0 ? 60 : -60) * (i % 7 === 0 ? 0.5 : 1) // about −55 dBFS, as heard at 2:10 of Ch. 14
       if (kind === 'blast') return Math.round(30000 * Math.sin(2 * Math.PI * 90 * i / RATE))
       if (kind === 'hum') return Math.round(3000 * Math.sin(Math.PI * i / (seconds * RATE)) * tone + 300 * tone)
@@ -201,6 +202,16 @@ describe('hiss in a take', () => {
     expect([1.05, 1.3, 1.5, 1.7, 1.95].map(s => at(after, s))).toEqual([0, 0, 0, 0, 0])
     expect(after.subarray(44, 44 + RATE * 2).equals(before.subarray(44, 44 + RATE * 2))).toBe(true)
     expect(after.subarray(44 + RATE * 4 + 2000).equals(before.subarray(44 + RATE * 4 + 2000))).toBe(true)
+  })
+
+  test('a faint blip alone in a pause is silenced with it; a short word at full voice stays', () => {
+    const loudness = (b: Buffer, from: number, to: number): number => Array.from({ length: Math.round((to - from) * RATE) },
+      (_, k) => Math.abs(b.readInt16LE(44 + (Math.round(from * RATE) + k) * 2))).reduce((a, v) => a + v, 0)
+    const before = take(['voice', 1], ['whisper', 0.5], ['blip', 0.1], ['whisper', 0.5], ['voice', 1])
+    expect(loudness(before, 1.5, 1.6)).toBeGreaterThan(0)
+    expect(loudness(quietPauses(before), 1.5, 1.6)).toBe(0)
+    const word = take(['voice', 1], ['quiet', 0.5], ['voice', 0.15], ['quiet', 0.5], ['voice', 1])
+    expect(quietPauses(word).equals(word)).toBe(true)
   })
 
   test('a short quiet gap between words is left alone', () => {

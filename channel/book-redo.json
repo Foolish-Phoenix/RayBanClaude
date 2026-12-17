@@ -1,5 +1,6 @@
 [
   { "id": "2026-12-16-tpe-lyra-clean", "title": "Trailer Park Elves", "fromTab": 17 },
   { "id": "2026-12-17-tpe-lyra-clean-retry", "title": "Trailer Park Elves", "fromTab": 17, "before": "2026-12-16T23:52:00Z" },
-  { "id": "2026-12-17-tpe-quiet-polish", "title": "Trailer Park Elves", "fromTab": 17, "quiet": true }
+  { "id": "2026-12-17-tpe-quiet-polish", "title": "Trailer Park Elves", "fromTab": 17, "quiet": true },
+  { "id": "2026-12-17-tpe-quiet-blips", "title": "Trailer Park Elves", "fromTab": 17, "quiet": true, "polish": false }
 ]

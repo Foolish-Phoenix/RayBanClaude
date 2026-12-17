@@ -226,6 +226,30 @@ export function trimEdgeHiss(audio: Buffer): Buffer {
 }
 
 /**
+ * Pauses joined across the faint sounds between them: a blip of up to 0.5 s that is 15 dB or more under the take's
+ * usual voice, alone between two pauses (or a pause and the take's edge), is noise – once the whisper around it is
+ * silenced it would stick out on its own (heard at 0:30 of tab 17). Words that short are as loud as the rest.
+ */
+function withFaintIslands(pauses: Array<[number, number]>, levels: number[]): Array<[number, number]> {
+  const audible = levels.filter(l => l > C.BLAST_VOICE_FLOOR).sort((a, b) => a - b)
+  if (pauses.length === 0 || audible.length === 0) return pauses
+  const ceiling = decibels(audible[Math.floor(audible.length / 2)]) - C.QUIET_ISLAND_BELOW_DB
+  const longest = Math.round(C.QUIET_ISLAND_MAX_S / C.TAKE_FRAME_S)
+  const faint = (from: number, to: number): boolean =>
+    to - from <= longest && levels.slice(from, to).every(l => decibels(l) < ceiling)
+  const first = pauses[0]!
+  const last = pauses[pauses.length - 1]!
+  const lead: Array<[number, number]> = first[0] > 0 && faint(0, first[0]) ? [[0, first[1]]] : [first]
+  const joined = pauses.slice(1).reduce((acc, [from, to]) => {
+    const prev = acc[acc.length - 1]!
+    return faint(prev[1], from) ? [...acc.slice(0, -1), [prev[0], to] as [number, number]] : [...acc, [from, to] as [number, number]]
+  }, lead)
+  const end = joined[joined.length - 1]!
+  return end[1] === last[1] && last[1] < levels.length && faint(last[1], levels.length)
+    ? [...joined.slice(0, -1), [end[0], levels.length]] : joined
+}
+
+/**
  * The take with its pauses silenced: Chatterbox fills them with faint whispers and breathy noise (−53…−65 dBFS, heard
  * at 2:10 of Trailer Park Elves' Ch. 14) that denoisers such as RNNoise keep, as they sound like a voice. Every stretch
  * of 0.2 s or more below −48 dBFS fades to silence; the words, and short gaps between them, stay as they were.
@@ -237,7 +261,8 @@ export function quietPauses(audio: Buffer): Buffer {
   const size = Math.max(1, Math.round(pcm.rate * C.TAKE_FRAME_S))
   const fade = Math.max(1, Math.round(pcm.rate * C.QUIET_FADE_S))
   const shortest = Math.round(C.QUIET_RUN_S / C.TAKE_FRAME_S)
-  const pauses = runsOf(frames.map(f => f.level < C.QUIET_FLOOR)).filter(([from, to]) => to - from >= shortest)
+  const found = runsOf(frames.map(f => f.level < C.QUIET_FLOOR)).filter(([from, to]) => to - from >= shortest)
+  const pauses = withFaintIslands(found, frames.map(f => f.level))
   if (pauses.length === 0) return audio
   const out = Buffer.from(audio)
   pauses.forEach(([from, to]) => {

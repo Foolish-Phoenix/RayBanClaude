@@ -209,10 +209,17 @@ describe('voicing a book again from a tab (one-time requests shipped with the co
     expect(cleanRedoRequests(QUIET)).toEqual([{ id: 'tpe-quiet', title: 'trailer park', fromTab: 2, quiet: true }])
     expect(applyRedoRequests(dir, QUIET)).toEqual([])
     expect(readBook(dir, bookIdFor(SHA))!.status).toBe('ready')
-    expect(quietRequests(dir, QUIET)).toEqual([{ id: 'tpe-quiet', title: 'Trailer Park Elves', files: [join(audio, '002.mp3'), join(audio, '003.mp3')] }])
+    expect(quietRequests(dir, QUIET)).toEqual([{ id: 'tpe-quiet', title: 'Trailer Park Elves', files: [join(audio, '002.mp3'), join(audio, '003.mp3')], polish: true }])
     markRedoDone(dir, ['tpe-quiet'])
     expect(quietRequests(dir, QUIET)).toEqual([])
     expect(readBook(dir, bookIdFor(SHA))!.chapters.map(c => c.audio)).toEqual(chapters.map(c => c.audio))
+  })
+
+  test('a "quiet" request can leave out the polish (for chapters polished already)', () => {
+    const dir = setUp()
+    const BLIPS = [{ id: 'tpe-blips', title: 'trailer park', fromTab: 2, quiet: true, polish: false }]
+    expect(quietRequests(dir, BLIPS).map(j => j.polish)).toEqual([false])
+    expect(quietRequests(dir, [{ id: 'q2', title: 'trailer park', fromTab: 2, quiet: true }]).map(j => j.polish)).toEqual([true])
   })
 
   test('malformed requests and unknown titles change nothing', () => {

@@ -239,7 +239,7 @@ export function createBookService(deps: BookServiceDeps) {
     const requests = deps.redoRequests?.() ?? null
     applyRedoRequests(root, requests).forEach(t => deps.log?.(`📚 Voicing ${t} again`))
     quietRequests(root, requests).forEach(job => {
-      void pipeline.quiet(job.files).then(n => {
+      void pipeline.quiet(job.files, job.polish).then(n => {
         markRedoDone(root, [job.id])
         deps.log?.(`📚 Silenced the pauses in ${n} of ${job.files.length} chapters of ${job.title}`)
       })
