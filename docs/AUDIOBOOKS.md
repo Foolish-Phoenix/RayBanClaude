@@ -102,6 +102,21 @@ yesterday, "lead" the metal / to lead). Chatterbox reads quiet lines calmer and 
 steady; the words are respelled for the voice only (Kokoro gets those too). The answers are kept per chapter
 (`chapters/NNN.labels.json`); without them a chapter is read plainly.
 
+**Lyra's ear (Whisper on the server, recommended with Chatterbox):** Chatterbox sometimes adds noises – whispers, breaths,
+a "fart" – before, between and after the sentences it reads. With Whisper installed on the server, every take is
+listened to: if words are missing or cut off it is read again; otherwise only Lyra's words are kept and everything
+before the first word, between sentences and after the last word goes silent (pauses inside a sentence stay). It runs
+on the server's processor (about 1 s per 3 s of speech, so a chapter takes about a third longer to voice) and needs
+about 1 GB of memory. Install once on the server:
+
+```bash
+python3 -m venv ~/whisper && ~/whisper/bin/pip install faster-whisper
+```
+
+The model (small.en, about 500 MB) downloads on first use; until it is ready, takes are checked by sound alone. The
+channel finds `~/whisper/bin/python` by itself (`BOOK_WHISPER_PYTHON` for another place, `BOOK_WHISPER=off` to turn it
+off; `BOOK_WHISPER_MODEL` for another model). If Whisper fails 3 times it stays off until the channel restarts.
+
 If the PC is off or asleep, a book stops with "Lyra's voice on the PC can't be reached" and carries on by itself within
 10 minutes of the PC answering again (chapters already voiced stay). Chapters voiced before the switch keep the Kokoro
 voice; a book in progress changes voice at its next chapter.

@@ -67,6 +67,7 @@ import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/ins
 import type { HeadId, HeadVoice } from './lib/heads.ts'
 import { createPipeline } from './lib/book-pipeline.ts'
 import { webDownload } from './lib/book-cover.ts'
+import { earCommand, startEar } from './lib/book-ear.ts'
 import { chatterboxBody, chatterboxConfig, cleanTake, levelStyle, Pace, voiceServerDown, type ChatterboxConfig } from './lib/book-voice.ts'
 import { runLabelPass } from './lib/book-labels.ts'
 import { bookVoice, cleanNarratorUpdate } from './lib/books.ts'
@@ -640,10 +641,16 @@ async function chatterboxTts(config: ChatterboxConfig, text: string): Promise<Bu
 
 /** Book audio, read by Lyra (never a head): Chatterbox on the PC when BOOK_TTS_URL is set, else the local Kokoro (tts.narrator) */
 const bookPace = new Pace() // Lyra's pace, learnt from her clean takes
+// Lyra's ear: Whisper on this server checks each Chatterbox take word by word and keeps only her words (off when not installed)
+const BOOK_EAR_COMMAND = BOOK_CHATTERBOX ? earCommand(process.env) : null
+const BOOK_EAR_DIR = join(STATE_DIR, 'books', '.ear') // takes waiting to be heard (deleted once heard)
+if (BOOK_EAR_COMMAND) mkdirSync(BOOK_EAR_DIR, { recursive: true, mode: C.PRIVATE_DIR_MODE })
+const bookEar = BOOK_EAR_COMMAND ? startEar(BOOK_EAR_COMMAND, BOOK_EAR_DIR) : null
+if (BOOK_CHATTERBOX) log(bookEar ? '📚 Lyra\'s takes are checked word by word (Whisper)' : '📚 Whisper not installed – Lyra\'s takes are checked by sound only')
 async function bookTts(text: string, level: number = C.NARRATION_LEVEL): Promise<Buffer | null> {
   if (BOOK_CHATTERBOX) {
     const style = levelStyle(BOOK_CHATTERBOX, level)
-    return cleanTake(() => chatterboxTts(style, text), text, C.CHATTERBOX_TAKES, bookPace)
+    return cleanTake(() => chatterboxTts(style, text), text, C.CHATTERBOX_TAKES, bookPace, bookEar ? audio => bookEar.listen(audio) : null)
   }
   if (!tts.openaiUrl) return null
   const { voice, speed } = tts.narrator
@@ -1987,6 +1994,7 @@ function startHttp(): BunServer<WsData> | undefined {
 function shutdown(reason: string): void {
   log(`Shutting down (${reason})`)
   httpServer?.stop(true)
+  bookEar?.stop()
   process.exit(0)
 }
 

@@ -4,6 +4,7 @@
  * Kokoro as before.
  */
 import * as C from './constants.ts'
+import { wordCheck, type Heard } from './book-words.ts'
 import { VOICE_SERVER_UNREACHABLE } from './patterns.ts'
 import { cleanTtsUrl, cleanTtsVoice } from './tts.ts'
 
@@ -277,20 +278,62 @@ export function quietPauses(audio: Buffer): Buffer {
 }
 
 /**
- * Up to `takes` Chatterbox takes of `text`: the first clean one (no tail, long hiss, hum or blast), else the least faulty
- * with hiss cut off its edges. A clean take teaches `pace` how fast Lyra reads. Null when the voice failed.
+ * The take cut to the stretches to keep (seconds, in order): it starts at the first and ends with the last, and the gaps
+ * between them fade to silence (10 ms fades) – the noise Chatterbox makes before, between and after Lyra's sentences.
  */
-export async function cleanTake(generate: () => Promise<Buffer | null>, text: string, takes: number, pace: Pace = new Pace(), best: { audio: Buffer, fault: number } | null = null): Promise<Buffer | null> {
+export function keepOnly(audio: Buffer, keep: ReadonlyArray<readonly [number, number]>): Buffer {
+  const pcm = pcmOf(audio)
+  if (!pcm || keep.length === 0) return audio
+  const samples = (pcm.buf.length - pcm.data) / C.PCM16_BYTES
+  const at = (seconds: number): number => Math.min(samples, Math.max(0, Math.round(seconds * pcm.rate)))
+  const from = at(keep[0]![0])
+  const to = at(keep[keep.length - 1]![1])
+  if (to <= from) return audio
+  const out = Buffer.concat([Buffer.from(pcm.buf.subarray(0, pcm.data)), pcm.buf.subarray(pcm.data + from * C.PCM16_BYTES, pcm.data + to * C.PCM16_BYTES)])
+  out.writeUInt32LE((to - from) * C.PCM16_BYTES, pcm.data - CHUNK_SIZE_BYTES)
+  out.writeUInt32LE(out.length - CHUNK_HEADER_BYTES, C.WAV_RIFF_SIZE_OFFSET)
+  const fade = Math.max(1, Math.round(pcm.rate * C.QUIET_FADE_S))
+  keep.slice(1).forEach(([start], k) => {
+    const gapFrom = at(keep[k]![1]) - from
+    const length = at(start) - from - gapFrom
+    Array.from({ length: Math.max(0, length) }, (_, n) => {
+      const edge = Math.min(n, length - 1 - n)
+      const byte = pcm.data + (gapFrom + n) * C.PCM16_BYTES
+      out.writeInt16LE(edge >= fade ? 0 : Math.round(out.readInt16LE(byte) * (1 - edge / fade)), byte)
+    })
+  })
+  return out
+}
+
+/** Whisper on the server: the words it hears in a take with their times, or null when it cannot listen */
+export type Ear = (audio: Buffer) => Promise<Heard[] | null>
+
+/** A take checked by ear: cut to Lyra's words when they are right, and a fault of 10 s when words are missing */
+async function heardTake(text: string, audio: Buffer, ear: Ear | null): Promise<{ audio: Buffer, wordFault: number }> {
+  const heard = ear ? await ear(audio).catch(() => null) : null
+  if (!heard) return { audio, wordFault: 0 }
+  const check = wordCheck(text, heard)
+  if (!check.ok) return { audio, wordFault: C.WORD_FAULT_S }
+  return { audio: check.keep ? keepOnly(audio, check.keep) : audio, wordFault: 0 }
+}
+
+/**
+ * Up to `takes` Chatterbox takes of `text`: the first clean one (no tail, long hiss, hum or blast, and with an ear: all
+ * its words, cut to them), else the least faulty with hiss cut off its edges. A clean take teaches `pace` how fast Lyra
+ * reads. Null when the voice failed.
+ */
+export async function cleanTake(generate: () => Promise<Buffer | null>, text: string, takes: number, pace: Pace = new Pace(), ear: Ear | null = null, best: { audio: Buffer, fault: number } | null = null): Promise<Buffer | null> {
   if (takes <= 0) return best ? trimEdgeHiss(best.audio) : null
-  const audio = await generate()
-  if (!audio) return best ? trimEdgeHiss(best.audio) : null
-  const fault = takeFault(text, audio, pace)
+  const raw = await generate()
+  if (!raw) return best ? trimEdgeHiss(best.audio) : null
+  const { audio, wordFault } = await heardTake(text, raw, ear)
+  const fault = takeFault(text, audio, pace) + wordFault
   if (fault === 0) {
     const seconds = wavSeconds(audio)
     if (seconds !== null) pace.record(text, seconds)
     return audio
   }
-  return cleanTake(generate, text, takes - 1, pace, best && best.fault <= fault ? best : { audio, fault })
+  return cleanTake(generate, text, takes - 1, pace, ear, best && best.fault <= fault ? best : { audio, fault })
 }
 
 /** Does this error say the voice server could not be reached (the PC is off or asleep)? */

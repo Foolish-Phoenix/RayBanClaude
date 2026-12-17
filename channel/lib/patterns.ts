@@ -407,3 +407,13 @@ export const TRAILING_ELLIPSIS = /(?:…|\.{3})[”"’]?$/
 // sayings). Matches: "tear" in "a tear fell", "Read" in "Read it", "winds" in "the winds"; rejects: "tearful", "bread", "reader".
 // https://regex101.com/?flavor=javascript&regex=%5Cb%28%3F%3Aread%7Cleads%3F%7Ctears%3F%7Cwinds%3F%7Clive%7Cclose%7Cwounds%3F%7Cbows%3F%7Crows%3F%7Cdove%7Cminute%7Cbass%7Csows%3F%29%5Cb&flags=gi&testString=a%20tear%20fell%0ARead%20it%0Athe%20winds%0Atearful%0Abread%0Areader
 export const HETERONYM = /\b(?:read|leads?|tears?|winds?|live|close|wounds?|bows?|rows?|dove|minute|bass|sows?)\b/gi
+
+// A word as Whisper would hear it: letters or digits, with inner apostrophes. Matches: "Don’t", "go", "she", "I'm", "42",
+// "rock", "n", "roll" in "“Don’t go,” she said. I'm 42 rock-n-roll"; rejects: "…", "—", "”".
+// https://regex101.com/?flavor=javascript&regex=%5B%5Cp%7BL%7D%5Cp%7BN%7D%5D%2B%28%3F%3A%5B%27%E2%80%99%5D%5B%5Cp%7BL%7D%5Cp%7BN%7D%5D%2B%29%2A&flags=gu&testString=%E2%80%9CDon%E2%80%99t%20go%2C%E2%80%9D%20she%20said.%0AI%27m%2042%0Arock-n-roll%0A%E2%80%A6%20%E2%80%94%20%E2%80%9D
+export const WORD_TOKEN = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu
+
+// A sentence ends between two words: a full stop, "!", "?" or "…" in the gap. Matches: ".” ", "! ", "?", "… ";
+// rejects: ",” she", ", ", "— ", "”".
+// https://regex101.com/?flavor=javascript&regex=%5B.%21%3F%E2%80%A6%5D&flags=&testString=%2C%E2%80%9D%20she%0A.%E2%80%9D%20%0A%21%20%0A%3F%0A%E2%80%A6%20%0A%2C%20%0A%E2%80%94%20%0A%E2%80%9D
+export const SENTENCE_END = /[.!?…]/

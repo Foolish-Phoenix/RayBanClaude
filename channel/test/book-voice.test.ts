@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { blastFrames, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
+import { blastFrames, keepOnly, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
 
 const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 
@@ -217,6 +217,52 @@ describe('hiss in a take', () => {
   test('a short quiet gap between words is left alone', () => {
     const gap = take(['voice', 1], ['whisper', 0.05], ['voice', 1]) // with the syllables' own 0.1 s gap: 0.15 s
     expect(quietPauses(gap).equals(gap)).toBe(true)
+  })
+
+  const level = (audio: Buffer, from: number, to: number): number => {
+    const at = (s: number): number => 44 + Math.round(s * RATE) * 2
+    const n = (at(to) - at(from)) / 2
+    return Array.from({ length: n }, (_, k) => Math.abs(audio.readInt16LE(at(from) + k * 2))).reduce((a, b) => a + b, 0) / n
+  }
+
+  test('only the stretches to keep are left: the take is cut to them, the gaps between go silent', () => {
+    const got = keepOnly(take(['whisper', 0.5], ['voice', 1], ['blip', 0.5], ['voice', 1], ['whisper', 1]), [[0.4, 1.5], [2, 3.1]])
+    expect(wavSeconds(got)).toBeCloseTo(2.7, 2)
+    expect(level(got, 0.2, 1)).toBeGreaterThan(1000) // first second of words, from 0.6 s in the take
+    expect(level(got, 1.15, 1.55)).toBe(0) // the blip between the sentences
+    expect(level(got, 1.65, 2.55)).toBeGreaterThan(1000)
+  })
+
+  test('nothing to keep, or no WAV, leaves the take alone', () => {
+    const clean = take(['voice', 2])
+    expect(keepOnly(clean, [])).toBe(clean)
+    expect(keepOnly(Buffer.from('ID3 mp3'), [[0, 1]]).toString()).toBe('ID3 mp3')
+  })
+
+  const SAID = 'That was enough to convince Colton. He wrapped a pillow around his head.'
+  /** What Whisper would hear: the line's words over 0–2.2 s and 2.6–4.4 s of the take */
+  const heardAll = SAID.replace(/[.]/g, '').split(' ').map((word, i) =>
+    ({ word, start: i < 6 ? i * 0.36 : 2.6 + (i - 6) * 0.25, end: i < 6 ? i * 0.36 + 0.3 : 2.6 + (i - 6) * 0.25 + 0.2 }))
+
+  test('with an ear, a take is cut to Lyra\'s words: no noise before, between sentences or after', async () => {
+    const noisy = take(['voice', 2.2], ['blip', 0.4], ['voice', 1.8], ['blip', 0.6])
+    const got = await cleanTake(async () => noisy, SAID, 3, new Pace(), async () => heardAll)
+    expect(wavSeconds(got!)).toBeCloseTo(4.3 + 0.15, 2) // "head" ends at 4.3 s
+    expect(level(got!, 2.4, 2.45)).toBe(0)
+  })
+
+  test('a take with words missing is read again', async () => {
+    const takes = [take(['voice', 2]), take(['voice', 4.4])]
+    const heard = [heardAll.slice(0, 6), heardAll]
+    const calls = { n: 0, ear: 0 }
+    const got = await cleanTake(async () => takes[calls.n++] ?? null, SAID, 3, new Pace(), async () => heard[calls.ear++] ?? [])
+    expect(calls.n).toBe(2)
+    expect(wavSeconds(got!)).toBeCloseTo(4.4, 2) // the second take, cut no later than its own end
+  })
+
+  test('when the ear fails the take is judged by its sound alone, as before', async () => {
+    const clean = take(['voice', 4.4])
+    expect(await cleanTake(async () => clean, SAID, 3, new Pace(), async () => null)).toBe(clean)
   })
 
   test('a take that is all voice is left as it is', () => {

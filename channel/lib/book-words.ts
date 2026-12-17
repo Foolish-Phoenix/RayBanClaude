@@ -1,0 +1,77 @@
+/**
+ * Lyra's takes checked by ear: Whisper (on the server's processor, scripts/book-words.py) says which words it hears and
+ * when; they are matched against the piece's text. A take whose words are missing or cut off is read again; in a good
+ * take only the words are kept – Chatterbox's noises come before the first, between sentences and after the last.
+ */
+
+import * as C from './constants.ts'
+import { SENTENCE_END, WORD_TOKEN } from './patterns.ts'
+
+/** A word Whisper heard, with its start and end in seconds */
+export interface Heard { readonly word: string; readonly start: number; readonly end: number }
+
+/** A word of the text, and whether a sentence ends after it */
+export interface TextWord { readonly word: string; readonly end: boolean }
+
+/** Is the take right (read again if not), and the stretches of it to keep (null: keep it all) */
+export interface WordCheck { readonly ok: boolean; readonly keep: Array<[number, number]> | null }
+
+const normal = (word: string): string => word.toLowerCase().replaceAll('’', "'")
+
+/** The text's words in lower case, each marked when a sentence ends after it */
+export function textWords(text: string): TextWord[] {
+  const found = [...text.matchAll(WORD_TOKEN)]
+  return found.map((m, i) => {
+    const next = found[i + 1]
+    const gap = text.slice(m.index! + m[0].length, next ? next.index : text.length)
+    return { word: normal(m[0]), end: SENTENCE_END.test(gap) }
+  })
+}
+
+/** The words of `a` and `b` that match in order (longest common run): pairs of indexes */
+function matchInOrder(a: readonly string[], b: readonly string[]): Array<[number, number]> {
+  const rows = a.reduceRight<number[][]>((table, wa, i) => {
+    const below = table[0]!
+    const row = b.reduceRight<number[]>((r, wb, j) =>
+      [wa === wb ? below[j + 1]! + 1 : Math.max(below[j]!, r[0]!), ...r], [0])
+    return [row, ...table]
+  }, [new Array<number>(b.length + 1).fill(0)])
+  const walk = (i: number, j: number): Array<[number, number]> => {
+    if (i >= a.length || j >= b.length) return []
+    if (a[i] === b[j]) return [[i, j], ...walk(i + 1, j + 1)]
+    return rows[i + 1]![j]! >= rows[i]![j + 1]! ? walk(i + 1, j) : walk(i, j + 1)
+  }
+  return walk(0, 0)
+}
+
+/**
+ * Checks a take by the words heard in it. Right: at least 80 % of the text's words heard in order, and its end there –
+ * the last word heard, or up to 2 last words heard as other words (a piece under 4 words always passes). Kept: from
+ * just before the first word to just after the last, with the gap after a sentence's last word silenced – only where
+ * the words on both sides were heard, so a word Whisper missed is never cut.
+ */
+export function wordCheck(text: string, heard: readonly Heard[]): WordCheck {
+  const words = textWords(text)
+  const said = heard.map(h => [...h.word.matchAll(WORD_TOKEN)].map(m => normal(m[0])).join(' '))
+  const pairs = matchInOrder(words.map(w => w.word), said)
+  const last = pairs[pairs.length - 1]
+  // the text's last words not matched, and the heard word in the place of its last one (a mishearing such as "hiss")
+  const missing = last ? words.length - 1 - last[0] : words.length
+  const spoken = said.map((w, i) => (w ? i : -1)).filter(i => last !== undefined && i > last[1])
+  const end = last === undefined ? undefined : missing === 0 ? last[1] : missing <= C.WORD_END_MISHEARD ? spoken[missing - 1] : undefined
+  const short = words.length < C.WORD_CHECK_MIN_WORDS
+  const ok = short || (end !== undefined && (pairs.length + missing) / words.length >= C.WORD_MATCH_SHARE)
+  if (!ok || end === undefined) return { ok, keep: null }
+  const first = pairs[0]!
+  const start = first[0] === 0 ? Math.max(0, heard[first[1]]!.start - C.WORD_KEEP_BEFORE_S) : 0
+  const keep = pairs.slice(0, -1).reduce<Array<[number, number]>>((spans, [t, h], k) => {
+    const [nt, nh] = pairs[k + 1]!
+    const after = heard[h]!.end + C.WORD_KEEP_AFTER_S
+    const before = heard[nh]!.start - C.WORD_KEEP_BEFORE_S
+    if (!words[t]!.end || nt !== t + 1 || before <= after) return spans
+    const open = spans[spans.length - 1]!
+    return [...spans.slice(0, -1), [open[0], after], [before, before]]
+  }, [[start, start]])
+  const open = keep[keep.length - 1]!
+  return { ok, keep: [...keep.slice(0, -1), [open[0], heard[end]!.end + C.WORD_KEEP_AFTER_S]] }
+}

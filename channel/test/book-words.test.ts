@@ -1,0 +1,74 @@
+/**
+ * Lyra's takes checked against their text by the words Whisper hears: what to keep, and when to read again.
+ */
+
+import { describe, expect, test } from 'bun:test'
+import { textWords, wordCheck, type Heard } from '../lib/book-words.ts'
+
+/** Heard words, each 0.3 s long with 0.05 s between them, from `at`; a sentence end leaves a 1 s gap */
+function heard(text: string, at = 0.5): Heard[] {
+  return text.split(' ').reduce<{ t: number, words: Heard[] }>((acc, w) => {
+    const word: Heard = { word: w, start: acc.t, end: acc.t + 0.3 }
+    return { t: word.end + (/[.!?]$/.test(w) ? 1 : 0.05), words: [...acc.words, word] }
+  }, { t: at, words: [] }).words
+}
+
+describe('textWords', () => {
+  test('words in lower case, without punctuation; sentence ends marked', () => {
+    expect(textWords('“Don’t go,” she said. Run!')).toEqual([
+      { word: "don't", end: false }, { word: 'go', end: false }, { word: 'she', end: false },
+      { word: 'said', end: true }, { word: 'run', end: true },
+    ])
+  })
+})
+
+describe('wordCheck', () => {
+  const LINE = 'That was enough to convince Colton. He wrapped a pillow around his head.'
+
+  test('all words heard: keep from the first word to the last, with a gap between the sentences silenced', () => {
+    const h = heard('That was enough to convince Colton. He wrapped a pillow around his head.')
+    const check = wordCheck(LINE, h)
+    expect(check.ok).toBe(true)
+    const colton = h[5]!
+    const he = h[6]!
+    expect(check.keep).toEqual([[h[0]!.start - 0.1, colton.end + 0.15], [he.start - 0.1, h[h.length - 1]!.end + 0.15]])
+  })
+
+  test('words Whisper invents on a noise after the line ("Thanks for watching!") are not kept', () => {
+    const h = heard('That was enough to convince Colton. He wrapped a pillow around his head. Thanks for watching!')
+    const check = wordCheck(LINE, h)
+    expect(check.ok).toBe(true)
+    expect(check.keep![check.keep!.length - 1]![1]).toBeCloseTo(h[12]!.end + 0.15, 5)
+  })
+
+  test('one word misheard is fine; the end cut off or most words missing means reading it again', () => {
+    expect(wordCheck(LINE, heard('That was enough to convince Coltan. He wrapped a pillow around his head.')).ok).toBe(true)
+    expect(wordCheck(LINE, heard('That was enough to convince Colton. He wrapped a pillow')).ok).toBe(false)
+    expect(wordCheck(LINE, heard('Thanks for watching!')).ok).toBe(false)
+    expect(wordCheck(LINE, []).ok).toBe(false)
+  })
+
+  test('the last word misheard ("hissed" as "hiss", seen in 5 of tab 17\'s 80 paragraphs) still ends the take there', () => {
+    const misheard = heard('That was enough to convince Colton. He wrapped a pillow around his bed.')
+    const check = wordCheck(LINE, misheard)
+    expect(check.ok).toBe(true)
+    expect(check.keep![check.keep!.length - 1]![1]).toBeCloseTo(misheard[12]!.end + 0.15, 5)
+    const thenInvented = heard('That was enough to convince Colton. He wrapped a pillow around his bed. Thanks for watching!')
+    expect(wordCheck(LINE, thenInvented).keep![1]![1]).toBeCloseTo(thenInvented[12]!.end + 0.15, 5)
+    expect(wordCheck('and you got caught', heard('And you got chords.')).ok).toBe(true) // 3 of 4 matched, the last misheard
+  })
+
+  test('a missed word right after a sentence end keeps that gap (it may be spoken there)', () => {
+    const h = heard('That was enough to convince Colton. wrapped a pillow around his head.')
+    const check = wordCheck(LINE, h)
+    expect(check.ok).toBe(true)
+    expect(check.keep!.length).toBe(1)
+  })
+
+  test('a missed first word keeps the start; a short line is never read again for a mishearing', () => {
+    const h = heard('was enough to convince Colton. He wrapped a pillow around his head.')
+    expect(wordCheck(LINE, h).keep![0]![0]).toBe(0)
+    expect(wordCheck('“Yeah.”', heard('Yay.')).ok).toBe(true)
+    expect(wordCheck('“Yeah.”', heard('Yay.')).keep).toBeNull()
+  })
+})

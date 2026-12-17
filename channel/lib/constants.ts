@@ -85,6 +85,7 @@ export const TOKEN_PREVIEW_CHARS = 4
 export const TOKEN_PREVIEW_TAIL = -2
 export const RANDOM_SUFFIX_BYTES = 4
 export const PRIVATE_FILE_MODE = 0o600
+export const PRIVATE_DIR_MODE = 0o700
 
 // ── ElevenLabs (optional) ──────────────────────────────────────────────────
 export const ELEVENLABS_MODEL = 'eleven_flash_v2_5' // multilingual (incl. German), lowest latency
@@ -377,6 +378,15 @@ export const BLAST_RUN_S = 0.2                   // …when it lasts this long (
  * +2.5 dB presence at 3.5 kHz, gentle 2:1 compression with makeup gain back to about −18 LUFS, peaks held at −3 dBFS
  */
 export const BOOK_VOICE_POLISH = 'highpass=f=80,equalizer=f=3500:t=q:w=1.2:g=2.5,acompressor=threshold=-24dB:ratio=2:attack=10:release=150:makeup=2.15,alimiter=limit=0.708:level=disabled'
+export const WORD_KEEP_BEFORE_S = 0.1            // Lyra's audio kept from this long before the first word Whisper hears…
+export const WORD_KEEP_AFTER_S = 0.15            // …to this long after a sentence's last word (Whisper's ends run a little late)
+export const WORD_MATCH_SHARE = 0.8              // share of a piece's words Whisper must hear, the last one among them, else it is read again
+export const WORD_END_MISHEARD = 2              // last words of a piece Whisper may hear as other words (names: Tish as Tush)
+export const WORD_CHECK_MIN_WORDS = 4            // a piece this short is never read again for a misheard word
+export const WORD_FAULT_S = 10                   // a take with words missing loses to any take with only noise faults
+export const WORD_LISTEN_TIMEOUT_MS = 120_000    // one piece transcribed by Whisper on the server's processor
+export const EAR_READY_WAIT_MS = 30_000          // a take waits this long for Whisper's model to load, else it is judged by sound alone
+export const EAR_MAX_FAILS = 3                   // Whisper dying or hanging this often turns the ear off until the channel restarts
 export const QUIET_FLOOR = 0.004                 // below about −48 dBFS no word is spoken: Chatterbox's whispers in pauses sit at −53…−65
 export const QUIET_RUN_S = 0.2                   // a pause this long is silenced (gaps between words are shorter)
 export const QUIET_ISLAND_MAX_S = 0.5           // a sound this short alone between pauses…
