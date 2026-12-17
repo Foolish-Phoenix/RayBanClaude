@@ -68,6 +68,7 @@ import type { HeadId, HeadVoice } from './lib/heads.ts'
 import { createPipeline } from './lib/book-pipeline.ts'
 import { webDownload } from './lib/book-cover.ts'
 import { earCommand, startEar } from './lib/book-ear.ts'
+import { installNarratorClip, LYRA_CLIP } from './lib/narrator-clip.ts'
 import { chatterboxBody, chatterboxConfig, cleanTake, levelStyle, Pace, voiceServerDown, type ChatterboxConfig } from './lib/book-voice.ts'
 import { runLabelPass } from './lib/book-labels.ts'
 import { bookVoice, cleanNarratorUpdate } from './lib/books.ts'
@@ -619,9 +620,26 @@ const BOOKS_PREFIX = '/books/'
 const BOOK_CHATTERBOX = chatterboxConfig(process.env)
 /** The last book voice request could not reach the PC – the book waits for it (retryWaiting) */
 let bookVoiceOffline = false
+/** Lyra's voice clip (lib/narrator-clip.ts) is in Chatterbox's library – books ask for it instead of BOOK_TTS_VOICE.
+ * BOOK_NARRATOR_CLIP=off in the .env keeps BOOK_TTS_VOICE. */
+let narratorClipReady = false
+const NARRATOR_CLIP_WANTED = !!BOOK_CHATTERBOX && process.env.BOOK_NARRATOR_CLIP?.trim().toLowerCase() !== 'off'
+const NARRATOR_CLIP_DIR = join(STATE_DIR, 'books', '.clip')
+
+/** Puts Lyra's voice clip into Chatterbox once (it stays in its library); true when the books can ask for it */
+async function prepareNarratorClip(): Promise<boolean> {
+  if (!NARRATOR_CLIP_WANTED || narratorClipReady || !BOOK_CHATTERBOX) return narratorClipReady
+  mkdirSync(NARRATOR_CLIP_DIR, { recursive: true, mode: C.PRIVATE_DIR_MODE })
+  const result = await installNarratorClip({ fetch: (url, init) => fetch(url, init), run: spawnRunner, work: NARRATOR_CLIP_DIR, speechUrl: BOOK_CHATTERBOX.url, clip: LYRA_CLIP, log })
+  narratorClipReady = result === 'present' || result === 'installed'
+  if (result === 'installed') log(`📚 Lyra's new voice clip is in Chatterbox (${LYRA_CLIP.name})`)
+  if (narratorClipReady) log(`📚 Lyra reads with ${LYRA_CLIP.name}`)
+  return narratorClipReady
+}
 
 /** One chunk from Chatterbox on the PC (WAV – the pipeline encodes it to MP3) */
 async function chatterboxTts(config: ChatterboxConfig, text: string): Promise<Buffer | null> {
+  config = narratorClipReady ? { ...config, voice: LYRA_CLIP.name } : config
   try {
     const resp = await fetch(config.url, {
       method: 'POST',
@@ -710,7 +728,8 @@ const BOOKS = createBookService({
 
 /** Books that stopped because the PC (Chatterbox) was off carry on by themselves once it answers again */
 if (BOOK_CHATTERBOX && PLATFORM === 'linux') {
-  setInterval(() => {
+  setInterval(async () => {
+    await prepareNarratorClip()
     const n = bookPipeline.retryWaiting()
     if (n > 0) log(`📚 Trying Lyra's voice on the PC again for ${n} book(s)`)
   }, C.VOICE_SERVER_RETRY_MS)
@@ -2022,7 +2041,8 @@ if (httpServer) {
   log(`   Voice:      ${serverVoiceActive() ? TTS_BACKEND_LABELS[tts.backend] : 'iPhone voice (free)'}`)
   openDashboard()
   void warmUpVoice()
-  BOOKS.start()
+  // Lyra's voice clip first, so no chapter is voiced with the old one while it is being put in place
+  void prepareNarratorClip().finally(() => BOOKS.start())
 }
 
 /** One filler phrase in one head's voice; undefined if the voice server can't say it */

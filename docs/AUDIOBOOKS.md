@@ -96,6 +96,15 @@ Keep everything on E: – in Docker Desktop set Settings > Resources > Advanced 
    ```
    Dashboard → Voice → Lyra → Test plays her Chatterbox voice.
 
+**Lyra's voice clip (since 2026-12-17):** the channel builds Lyra's sample itself and puts it into Chatterbox's library
+as `lyra-a` – no file to copy to the PC. It fetches two recordings of one studio narrator (Meta's Expresso set,
+speaker ex02, 48 kHz; CC BY-NC 4.0, so for personal listening only) from Hugging Face's dataset service
+(`datasets-server.huggingface.co`), checks their sha256, cuts them to 9.5 s with ffmpeg (7 s of book narration, then
+her calmest line – Chatterbox hears a sample's first 6 s for the style and 10 s for the sound) and uploads the result
+(`lib/narrator-clip.ts`). This happens at channel start, before any chapter is voiced; while the PC is off it is tried
+again every 10 minutes, and until it works books keep `BOOK_TTS_VOICE`. `BOOK_NARRATOR_CLIP=off` in the `.env` keeps
+`BOOK_TTS_VOICE`. The clip is never committed or published.
+
 **Expressive reading:** before a chapter is voiced, Claude (Haiku, on your subscription) rates each spoken line from
 0 (flat, whispered) to 3 (shouting, shocked) and tells apart words spelled alike ("a tear" / "tear it", "I read" now /
 yesterday, "lead" the metal / to lead). Chatterbox reads quiet lines calmer and loud lines livelier, narration stays
