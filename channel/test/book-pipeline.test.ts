@@ -359,4 +359,26 @@ describe('book pipeline', () => {
     expect(p.retry('b-000000000000')).toBe(false)
     expect(p.retry('../x')).toBe(false)
   })
+
+  test('after a restart the book added first is finished first, whatever its id', async () => {
+    const f = fake()
+    const book = (id: string, added: string): Book => ({ id, sha256: id, title: id, added, status: 'queued', chapters: [] })
+    const ids = ['b-000000000001', 'b-7a0000000000', 'b-c30000000000', 'b-ffffffffffff']
+    ids.forEach((id, i) => writeBook(f.deps.root, book(id, `2026-12-1${7 - i}T12:00:00Z`)))
+    const p = createPipeline(f.deps)
+    p.resume()
+    await p.idle()
+    const order = f.updates.map(([b]) => b.id).filter((id, i, all) => all.indexOf(id) === i)
+    expect(order).toEqual([...ids].reverse())
+  })
+
+  test('a book with chapters already voiced is finished before an older one not yet started', async () => {
+    const f = fake()
+    writeBook(f.deps.root, { id: 'b-000000000001', sha256: 'a', title: 'Older, not started', added: '2026-12-01T12:00:00Z', status: 'queued', chapters: [] })
+    writeBook(f.deps.root, { id: 'b-ffffffffffff', sha256: 'b', title: 'Started', added: '2026-12-15T12:00:00Z', status: 'queued', chapters: [{ title: 'One', chars: 10, audio: '000.mp3' }] })
+    const p = createPipeline(f.deps)
+    p.resume()
+    await p.idle()
+    expect(f.updates[0]![0].id).toBe('b-ffffffffffff')
+  })
 })

@@ -72,6 +72,10 @@ const PAGE_BREAK = '\f'
 const SENTENCE_ENDS: readonly string[] = ['.', '!', '?', ':']
 const OPENING_TITLE = 'Opening'
 const NO_VOICE = 'No voice for books is set up (Kokoro or Chatterbox) – see docs/AUDIOBOOKS.md'
+/** Books in the order to finish them: one already being voiced first, then the one added first (the folder has no order) */
+const started = (book: Book): number => (book.chapters.some(c => c.audio !== undefined) ? 0 : 1)
+const finishingOrder = (a: Book, b: Book): number => started(a) - started(b) || a.added.localeCompare(b.added)
+
 /** Stored as the error of a book whose voice server was unreachable; such books are retried by retryWaiting */
 export const VOICE_OFFLINE = "Lyra's voice on the PC can't be reached – it carries on by itself once the PC is on"
 const NO_TEXT = 'No text in this PDF – it needs OCR (see docs/AUDIOBOOKS.md)'
@@ -383,12 +387,12 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       return true
     },
     retryWaiting() {
-      const waiting = allBooks(root).filter(b => b.status === 'failed' && b.error === VOICE_OFFLINE)
+      const waiting = allBooks(root).filter(b => b.status === 'failed' && b.error === VOICE_OFFLINE).sort(finishingOrder)
       waiting.forEach(b => enqueue(b.id))
       return waiting.length
     },
     resume() {
-      allBooks(root).filter(b => IN_PROGRESS.includes(b.status)).forEach(b => enqueue(b.id))
+      allBooks(root).filter(b => IN_PROGRESS.includes(b.status)).sort(finishingOrder).forEach(b => enqueue(b.id))
     },
     idle: () => chain,
   }
