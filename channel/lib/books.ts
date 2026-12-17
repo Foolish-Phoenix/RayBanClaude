@@ -5,7 +5,7 @@
  * folder check never adds it again.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import * as C from './constants.ts'
 import { BOOK_ID, ISO_TIME, SHARE_BOOK_NAME, SMB_BOOK_LINE, SMB_UNREACHABLE } from './patterns.ts'
@@ -106,7 +106,13 @@ export function writeBook(root: string, book: Book): Book {
  * A one-time request to voice a book again from an app tab (1-based) to the end, sent with the code because the server
  * cannot be reached otherwise: `book-redo.json` next to server.ts holds `[{"id": "…", "title": "…", "fromTab": 17}]`.
  */
-export interface RedoRequest { readonly id: string; readonly title: string; readonly fromTab: number }
+export interface RedoRequest {
+  readonly id: string
+  readonly title: string
+  readonly fromTab: number
+  /** Only chapters whose audio file is older than this (ISO time) – ones voiced again since stay */
+  readonly before?: string
+}
 
 const REDO_DONE_FILE = 'redo-done.json'
 
@@ -115,20 +121,31 @@ export function cleanRedoRequests(raw: unknown): RedoRequest[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap(r => {
     if (typeof r !== 'object' || r === null) return []
-    const { id, title, fromTab } = r as Record<string, unknown>
+    const { id, title, fromTab, before } = r as Record<string, unknown>
+    const time = typeof before === 'string' && ISO_TIME.test(before) ? before : undefined
     return typeof id === 'string' && id.length > 0 && id.length <= C.REDO_ID_MAX
       && typeof title === 'string' && title.trim().length > 0 && title.length <= C.REDO_ID_MAX
       && typeof fromTab === 'number' && Number.isInteger(fromTab) && fromTab >= 1
-      ? [{ id, title: title.trim(), fromTab }] : []
+      && (before === undefined || time !== undefined)
+      ? [{ id, title: title.trim(), fromTab, ...(time ? { before: time } : {}) }] : []
   })
 }
 
-/** The book with tab `fromTab` to the end not voiced (held chapters stay held) and their audio files removed */
-export function redoFrom(root: string, book: Book, fromTab: number): Book {
+/**
+ * The book with tab `fromTab` to the end not voiced (held chapters stay held) and their audio files removed. With
+ * `before`, a chapter whose audio was made at or after that time stays.
+ */
+export function redoFrom(root: string, book: Book, fromTab: number, before?: string): Book {
   const from = fromTab - 1
+  const cutoff = before ? Date.parse(before) : Infinity
+  const madeAt = (file: string): number => {
+    try { return statSync(file).mtimeMs } catch { return -Infinity }
+  }
   const chapters = book.chapters.map((c, i) => {
     if (i < from || c.held === true) return c
-    if (c.audio) rmSync(join(bookDir(root, book.id), 'audio', c.audio), { force: true })
+    const file = c.audio ? join(bookDir(root, book.id), 'audio', c.audio) : null
+    if (file && madeAt(file) >= cutoff) return c
+    if (file) rmSync(file, { force: true })
     const { audio: _audio, seconds: _seconds, ...rest } = c
     return rest
   })
@@ -145,7 +162,7 @@ export function applyRedoRequests(root: string, raw: unknown): string[] {
   const books = allBooks(root)
   const redone = todo.flatMap(r => books
     .filter(b => b.title.toLowerCase().includes(r.title.toLowerCase()) && r.fromTab <= b.chapters.length)
-    .map(b => `${redoFrom(root, b, r.fromTab).title} from tab ${r.fromTab}`))
+    .map(b => `${redoFrom(root, b, r.fromTab, r.before).title} from tab ${r.fromTab}`))
   mkdirSync(root, { recursive: true })
   writeJson(doneFile, [...done, ...todo.map(r => r.id)])
   return redone

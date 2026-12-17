@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
@@ -192,8 +192,18 @@ describe('voicing a book again from a tab (one-time requests shipped with the co
     expect(readBook(dir, bookIdFor(SHA))!.chapters[2].audio).toBe('002.mp3')
   })
 
+  test('with "before", chapters voiced again since then stay', () => {
+    const dir = setUp()
+    const audio = join(dir, bookIdFor(SHA), 'audio')
+    utimesSync(join(audio, '002.mp3'), new Date('2026-12-16T20:00:00Z'), new Date('2026-12-16T20:00:00Z'))
+    utimesSync(join(audio, '003.mp3'), new Date('2026-12-17T01:00:00Z'), new Date('2026-12-17T01:00:00Z'))
+    applyRedoRequests(dir, [{ id: 'retry', title: 'Trailer Park', fromTab: 2, before: '2026-12-16T23:52:00Z' }])
+    expect(readBook(dir, bookIdFor(SHA))!.chapters.map(c => c.audio)).toEqual(['000.mp3', 'held', undefined, '003.mp3', undefined])
+    expect([existsSync(join(audio, '002.mp3')), existsSync(join(audio, '003.mp3'))]).toEqual([false, true])
+  })
+
   test('malformed requests and unknown titles change nothing', () => {
-    expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 0 }, { id: 'y', title: '', fromTab: 3 }, 'z', null])).toEqual([])
+    expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 0 }, { id: 'y', title: '', fromTab: 3 }, { id: 'w', title: 'a', fromTab: 3, before: 'yesterday' }, 'z', null])).toEqual([])
     expect(cleanRedoRequests(null)).toEqual([])
     const dir = setUp()
     expect(applyRedoRequests(dir, [{ id: 'other', title: 'The Hobbit', fromTab: 2 }])).toEqual([])
