@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync,
 import { join } from 'path'
 import * as C from './constants.ts'
 import {
-  applyRedoRequests, authFileText, deleteBook, fetchFromShare, isBookId, knownNames, listBooks, listShare, mergePosition, readBook, shareConfig,
+  applyRedoRequests, markRedoDone, quietRequests, authFileText, deleteBook, fetchFromShare, isBookId, knownNames, listBooks, listShare, mergePosition, readBook, shareConfig,
   writeBook, type Book, type ShareFile,
 } from './books.ts'
 import type { Pipeline } from './book-pipeline.ts'
@@ -236,7 +236,14 @@ export function createBookService(deps: BookServiceDeps) {
     if (!deps.available) return
     rmSync(uploads, { recursive: true, force: true })
     rmSync(join(root, AUTH_FILE), { force: true }) // a sign-in file left by a crash
-    applyRedoRequests(root, deps.redoRequests?.() ?? null).forEach(t => deps.log?.(`📚 Voicing ${t} again`))
+    const requests = deps.redoRequests?.() ?? null
+    applyRedoRequests(root, requests).forEach(t => deps.log?.(`📚 Voicing ${t} again`))
+    quietRequests(root, requests).forEach(job => {
+      void pipeline.quiet(job.files).then(n => {
+        markRedoDone(root, [job.id])
+        deps.log?.(`📚 Silenced the pauses in ${n} of ${job.files.length} chapters of ${job.title}`)
+      })
+    })
     pipeline.resume()
   }
 

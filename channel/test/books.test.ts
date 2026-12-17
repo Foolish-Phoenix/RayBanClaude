@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'f
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
-  applyRedoRequests, bookIdFor, bookVoice, cleanNarratorUpdate, cleanRedoRequests, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
+  applyRedoRequests, markRedoDone, quietRequests, bookIdFor, bookVoice, cleanNarratorUpdate, cleanRedoRequests, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
   readBook, rememberFingerprint, shareConfig, shareError, voicedPercent, writeBook, type Book,
 } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
@@ -200,6 +200,19 @@ describe('voicing a book again from a tab (one-time requests shipped with the co
     applyRedoRequests(dir, [{ id: 'retry', title: 'Trailer Park', fromTab: 2, before: '2026-12-16T23:52:00Z' }])
     expect(readBook(dir, bookIdFor(SHA))!.chapters.map(c => c.audio)).toEqual(['000.mp3', 'held', undefined, '003.mp3', undefined])
     expect([existsSync(join(audio, '002.mp3')), existsSync(join(audio, '003.mp3'))]).toEqual([false, true])
+  })
+
+  test('a "quiet" request keeps the audio and lists the voiced files from that tab, once', () => {
+    const dir = setUp()
+    const audio = join(dir, bookIdFor(SHA), 'audio')
+    const QUIET = [{ id: 'tpe-quiet', title: 'trailer park', fromTab: 2, quiet: true }]
+    expect(cleanRedoRequests(QUIET)).toEqual([{ id: 'tpe-quiet', title: 'trailer park', fromTab: 2, quiet: true }])
+    expect(applyRedoRequests(dir, QUIET)).toEqual([])
+    expect(readBook(dir, bookIdFor(SHA))!.status).toBe('ready')
+    expect(quietRequests(dir, QUIET)).toEqual([{ id: 'tpe-quiet', title: 'Trailer Park Elves', files: [join(audio, '002.mp3'), join(audio, '003.mp3')] }])
+    markRedoDone(dir, ['tpe-quiet'])
+    expect(quietRequests(dir, QUIET)).toEqual([])
+    expect(readBook(dir, bookIdFor(SHA))!.chapters.map(c => c.audio)).toEqual(chapters.map(c => c.audio))
   })
 
   test('malformed requests and unknown titles change nothing', () => {

@@ -26,7 +26,7 @@ function setup(over: Partial<BookServiceDeps> = {}) {
   const sent: unknown[] = []
   const pipeline: Pipeline = {
     add: async (path, name, format) => { added.push(name); formats.push(format ?? 'pdf'); return existsSync(path) ? { id: ID } : { error: 'gone' } },
-    retry: id => id === ID, retryWaiting: () => 0, resume: () => {}, idle: async () => {},
+    retry: id => id === ID, retryWaiting: () => 0, resume: () => {}, idle: async () => {}, quiet: async files => files.length,
   }
   const deps: BookServiceDeps = {
     root, available: true, pipeline, env: () => ({}), run: async () => ({ ok: true, stdout: '' }),

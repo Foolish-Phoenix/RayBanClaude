@@ -148,6 +148,13 @@ export function longestRun(frames: boolean[]): number {
 }
 export const longestHiss = longestRun
 
+/** The runs of flagged frames as [first, after last] */
+function runsOf(frames: boolean[]): Array<[number, number]> {
+  return [...frames, false].reduce<{ start: number, runs: Array<[number, number]> }>((acc, on, i) =>
+    on ? (acc.start < 0 ? { ...acc, start: i } : acc)
+      : acc.start >= 0 ? { start: -1, runs: [...acc.runs, [acc.start, i]] } : acc, { start: -1, runs: [] }).runs
+}
+
 /**
  * Seconds of the longest hiss at a take's edges: one starting in its first 0.3 s or ending in its last 0.8 s (a click
  * may follow it). Faint noise in a pause inside a sentence is a room's tone, as in any recording – only Chatterbox's
@@ -156,10 +163,7 @@ export const longestHiss = longestRun
 export function edgeHiss(frames: boolean[]): number {
   const lead = Math.round(C.HISS_LEAD_ZONE_S / C.TAKE_FRAME_S)
   const end = frames.length - Math.round(C.HISS_END_ZONE_S / C.TAKE_FRAME_S)
-  const runs = [...frames, false].reduce<{ start: number, runs: Array<[number, number]> }>((acc, on, i) =>
-    on ? (acc.start < 0 ? { ...acc, start: i } : acc)
-      : acc.start >= 0 ? { start: -1, runs: [...acc.runs, [acc.start, i]] } : acc, { start: -1, runs: [] }).runs
-  return runs
+  return runsOf(frames)
     .filter(([from, to]) => from <= lead || to >= end)
     .reduce((longest, [from, to]) => Math.max(longest, (to - from) * C.TAKE_FRAME_S), 0)
 }
@@ -219,6 +223,32 @@ export function trimEdgeHiss(audio: Buffer): Buffer {
   head.writeUInt32LE(to - from, pcm.data - CHUNK_SIZE_BYTES)
   head.writeUInt32LE(pcm.data - CHUNK_HEADER_BYTES + (to - from), C.WAV_RIFF_SIZE_OFFSET)
   return Buffer.concat([head, pcm.buf.subarray(from, to)])
+}
+
+/**
+ * The take with its pauses silenced: Chatterbox fills them with faint whispers and breathy noise (−53…−65 dBFS, heard
+ * at 2:10 of Trailer Park Elves' Ch. 14) that denoisers such as RNNoise keep, as they sound like a voice. Every stretch
+ * of 0.2 s or more below −48 dBFS fades to silence; the words, and short gaps between them, stay as they were.
+ */
+export function quietPauses(audio: Buffer): Buffer {
+  const pcm = pcmOf(audio)
+  const frames = takeFrames(audio)
+  if (!pcm || frames.length === 0) return audio
+  const size = Math.max(1, Math.round(pcm.rate * C.TAKE_FRAME_S))
+  const fade = Math.max(1, Math.round(pcm.rate * C.QUIET_FADE_S))
+  const shortest = Math.round(C.QUIET_RUN_S / C.TAKE_FRAME_S)
+  const pauses = runsOf(frames.map(f => f.level < C.QUIET_FLOOR)).filter(([from, to]) => to - from >= shortest)
+  if (pauses.length === 0) return audio
+  const out = Buffer.from(audio)
+  pauses.forEach(([from, to]) => {
+    const length = (to - from) * size
+    Array.from({ length }, (_, k) => {
+      const edge = Math.min(k, length - 1 - k)
+      const at = pcm.data + (from * size + k) * C.PCM16_BYTES
+      out.writeInt16LE(edge >= fade ? 0 : Math.round(out.readInt16LE(at) * (1 - edge / fade)), at)
+    })
+  })
+  return out
 }
 
 /**

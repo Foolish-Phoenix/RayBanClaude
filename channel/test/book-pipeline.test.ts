@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, writeFileSync } from 'fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { createPipeline, VOICE_OFFLINE, type PipelineDeps } from '../lib/book-pipeline.ts'
@@ -221,6 +221,67 @@ describe('book pipeline', () => {
     expect(encodes.length).toBeGreaterThan(0)
     expect(encodes[0]).toContain('libmp3lame')
     expect(encodes[0]![encodes[0]!.length - 1]!.endsWith('.mp3')).toBe(true)
+  })
+
+  /** 24 kHz 16-bit mono WAV: a second of tone, a second of faint whisper (about −55 dBFS), a second of tone */
+  const whisperingTake = (): Buffer => {
+    const rate = 24000
+    const samples = Array.from({ length: rate * 3 }, (_, i) => (i >= rate && i < rate * 2
+      ? (i % 3 === 0 ? 60 : -60) : Math.round(8000 * Math.sin(2 * Math.PI * 200 * i / rate))))
+    const data = Buffer.alloc(samples.length * 2)
+    samples.forEach((v, i) => data.writeInt16LE(v, i * 2))
+    const head = Buffer.alloc(44)
+    head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8, 'latin1')
+    head.write('fmt ', 12, 'latin1'); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22)
+    head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34)
+    head.write('data', 36, 'latin1'); head.writeUInt32LE(data.length, 40)
+    return Buffer.concat([head, data])
+  }
+  const whisperAt = (wav: Buffer, seconds: number): number => wav.readInt16LE(44 + Math.round(seconds * 24000) * 2)
+
+  test("the pauses in Chatterbox's takes are silenced before they are encoded", async () => {
+    const f = fake()
+    const encoded: Buffer[] = []
+    const run = f.deps.run
+    f.deps = {
+      ...f.deps,
+      tts: async () => whisperingTake(),
+      run: async (cmd, ms, stdin, cwd) => {
+        const wav = cmd[0] === 'ffmpeg' ? cmd.find(a => a.endsWith('.wav')) : undefined
+        if (wav) encoded.push(readFileSync(wav))
+        return run(cmd, ms, stdin, cwd)
+      },
+    }
+    const p = createPipeline(f.deps)
+    await p.add(pdf(), 'hobbit.pdf')
+    await p.idle()
+    expect(encoded.length).toBeGreaterThan(0)
+    expect(whisperAt(encoded[0]!, 1.5)).toBe(0)
+    expect(whisperAt(encoded[0]!, 0.5)).toBe(whisperAt(whisperingTake(), 0.5))
+  })
+
+  test('a finished chapter file has its pauses silenced in place', async () => {
+    const f = fake()
+    const dir = mkdtempSync(join(tmpdir(), 'quiet-'))
+    const chapter = join(dir, '016.mp3')
+    writeFileSync(chapter, 'old mp3')
+    const encoded: Buffer[] = []
+    f.deps = {
+      ...f.deps,
+      run: async cmd => {
+        const out = cmd[cmd.length - 1]!
+        if (out.endsWith('.wav')) writeFileSync(out, whisperingTake())
+        else {
+          encoded.push(readFileSync(cmd[cmd.indexOf('-i') + 1]!))
+          writeFileSync(out, 'new mp3')
+        }
+        return { ok: true, stdout: '' }
+      },
+    }
+    const p = createPipeline(f.deps)
+    expect(await p.quiet([chapter, join(dir, 'missing.mp3')])).toBe(1)
+    expect(readFileSync(chapter, 'utf8')).toBe('new mp3')
+    expect(whisperAt(encoded[0]!, 1.5)).toBe(0)
   })
 
   test('with the PC off a book waits and carries on when retryWaiting finds it on', async () => {

@@ -8,7 +8,7 @@
  */
 
 import { createHash } from 'crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import * as C from './constants.ts'
 import { applyStructure, cleanLines, splitPages, withoutRepeatedTitle, type Chapter } from './book-text.ts'
@@ -23,7 +23,7 @@ import {
 } from './books.ts'
 import { PDFINFO_FIELD, WHITESPACE_RUN } from './patterns.ts'
 import type { Runner } from './photo-edit-run.ts'
-import { isWav } from './book-voice.ts'
+import { isWav, quietPauses } from './book-voice.ts'
 
 export interface PipelineDeps {
   readonly root: string
@@ -58,6 +58,8 @@ export interface Pipeline {
   resume(): void
   /** Resolves once every queued book is done (or failed) */
   idle(): Promise<void>
+  /** Silences the pauses in finished chapter files, in place; how many were done */
+  quiet(files: readonly string[]): Promise<number>
 }
 
 const SOURCE = 'source'
@@ -163,11 +165,27 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       return file
     }
     const wav = join(work, `${pad(i)}.wav`)
-    writeFileSync(wav, audio)
+    writeFileSync(wav, quietPauses(audio))
     const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, file],
       C.FFMPEG_TIMEOUT_MS)
     rmSync(wav, { force: true })
     return made.ok && existsSync(file) ? file : null
+  }
+
+  /** A finished chapter's MP3 with its pauses silenced (decoded, silenced, encoded again, then swapped in); false if it failed */
+  const quietChapter = async (file: string): Promise<boolean> => {
+    if (!existsSync(file)) return false
+    const wav = `${file}.quiet.wav`
+    const mp3 = `${file}.quiet.mp3`
+    const decoded = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', file, '-ac', MONO, '-c:a', 'pcm_s16le', wav], C.FFMPEG_TIMEOUT_MS)
+    const ok = decoded.ok && existsSync(wav)
+    if (ok) writeFileSync(wav, quietPauses(readFileSync(wav)))
+    const encoded = ok && (await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, mp3],
+      C.FFMPEG_TIMEOUT_MS)).ok && existsSync(mp3)
+    rmSync(wav, { force: true })
+    if (encoded) renameSync(mp3, file)
+    else rmSync(mp3, { force: true })
+    return encoded
   }
 
   /** Parts of one chapter into work files; null if the voice failed */
@@ -334,6 +352,10 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   }
 
   return {
+    async quiet(files) {
+      const done = await files.reduce<Promise<number>>(async (n, f) => (await n) + ((await quietChapter(f)) ? 1 : 0), Promise.resolve(0))
+      return done
+    },
     async add(path, name, format = 'pdf') {
       const sha = sha256Of(path)
       if (knownFingerprints(root).has(sha)) return { skipped: 'known' }

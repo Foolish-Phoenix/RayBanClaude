@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { blastFrames, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
+import { blastFrames, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
 
 const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 
@@ -128,10 +128,11 @@ describe('hiss in a take', () => {
    * 16-bit mono WAV from parts: "voice" = syllables of a 200 Hz tone (0.15 s on, 0.1 s off, as words rise and fall),
    * "hum" = the tone swelling and fading smoothly, "hiss" = noise flipping sign almost every sample, "quiet" = silence
    */
-  const take = (...parts: Array<[ 'voice' | 'hum' | 'hiss' | 'quiet' | 'blast', number ]>): Buffer => {
+  const take = (...parts: Array<[ 'voice' | 'hum' | 'hiss' | 'quiet' | 'blast' | 'whisper', number ]>): Buffer => {
     const samples = parts.flatMap(([kind, seconds]) => Array.from({ length: Math.round(seconds * RATE) }, (_, i) => {
       const tone = Math.sin(2 * Math.PI * 200 * i / RATE)
       if (kind === 'voice') return (i / RATE) % 0.25 < 0.15 ? Math.round(8000 * tone) : 0
+      if (kind === 'whisper') return (i % 3 === 0 ? 60 : -60) * (i % 7 === 0 ? 0.5 : 1) // about −55 dBFS, as heard at 2:10 of Ch. 14
       if (kind === 'blast') return Math.round(30000 * Math.sin(2 * Math.PI * 90 * i / RATE))
       if (kind === 'hum') return Math.round(3000 * Math.sin(Math.PI * i / (seconds * RATE)) * tone + 300 * tone)
       return kind === 'hiss' ? (i % 3 === 0 ? 1500 : -1500) * (i % 7 === 0 ? 0.5 : 1) : 0
@@ -190,6 +191,21 @@ describe('hiss in a take', () => {
     expect(longestHiss(hissFrames(got!))).toBe(0)
     expect(got!.readUInt32LE(40)).toBe(got!.length - 44)
     expect(got!.readUInt32LE(4)).toBe(got!.length - 8)
+  })
+
+  test('a whisper in a pause is silenced; the words around it stay as they were', () => {
+    const before = take(['voice', 1], ['whisper', 1], ['voice', 1])
+    const after = quietPauses(before)
+    expect(after.length).toBe(before.length)
+    const at = (b: Buffer, s: number): number => b.readInt16LE(44 + Math.round(s * RATE) * 2)
+    expect([1.05, 1.3, 1.5, 1.7, 1.95].map(s => at(after, s))).toEqual([0, 0, 0, 0, 0])
+    expect(after.subarray(44, 44 + RATE * 2).equals(before.subarray(44, 44 + RATE * 2))).toBe(true)
+    expect(after.subarray(44 + RATE * 4 + 2000).equals(before.subarray(44 + RATE * 4 + 2000))).toBe(true)
+  })
+
+  test('a short quiet gap between words is left alone', () => {
+    const gap = take(['voice', 1], ['whisper', 0.05], ['voice', 1]) // with the syllables' own 0.1 s gap: 0.15 s
+    expect(quietPauses(gap).equals(gap)).toBe(true)
   })
 
   test('a take that is all voice is left as it is', () => {

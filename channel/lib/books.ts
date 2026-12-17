@@ -112,6 +112,8 @@ export interface RedoRequest {
   readonly fromTab: number
   /** Only chapters whose audio file is older than this (ISO time) – ones voiced again since stay */
   readonly before?: string
+  /** Keep the audio and only silence the pauses in it (Chatterbox's whispers) – no voicing again */
+  readonly quiet?: true
 }
 
 const REDO_DONE_FILE = 'redo-done.json'
@@ -121,13 +123,13 @@ export function cleanRedoRequests(raw: unknown): RedoRequest[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap(r => {
     if (typeof r !== 'object' || r === null) return []
-    const { id, title, fromTab, before } = r as Record<string, unknown>
+    const { id, title, fromTab, before, quiet } = r as Record<string, unknown>
     const time = typeof before === 'string' && ISO_TIME.test(before) ? before : undefined
     return typeof id === 'string' && id.length > 0 && id.length <= C.REDO_ID_MAX
       && typeof title === 'string' && title.trim().length > 0 && title.length <= C.REDO_ID_MAX
       && typeof fromTab === 'number' && Number.isInteger(fromTab) && fromTab >= 1
-      && (before === undefined || time !== undefined)
-      ? [{ id, title: title.trim(), fromTab, ...(time ? { before: time } : {}) }] : []
+      && (before === undefined || time !== undefined) && (quiet === undefined || quiet === true)
+      ? [{ id, title: title.trim(), fromTab, ...(time ? { before: time } : {}), ...(quiet ? { quiet } : {}) }] : []
   })
 }
 
@@ -153,19 +155,42 @@ export function redoFrom(root: string, book: Book, fromTab: number, before?: str
   return writeBook(root, { ...rest, status: 'rendering', chapters })
 }
 
-/** Applies each request once (its id is remembered in the books folder); the titles of the books redone */
-export function applyRedoRequests(root: string, raw: unknown): string[] {
-  const doneFile = join(root, REDO_DONE_FILE)
-  const done = new Set(Array.isArray(readJson(doneFile)) ? (readJson(doneFile) as unknown[]).filter(d => typeof d === 'string') as string[] : [])
-  const todo = cleanRedoRequests(raw).filter(r => !done.has(r.id))
-  if (todo.length === 0) return []
-  const books = allBooks(root)
-  const redone = todo.flatMap(r => books
-    .filter(b => b.title.toLowerCase().includes(r.title.toLowerCase()) && r.fromTab <= b.chapters.length)
-    .map(b => `${redoFrom(root, b, r.fromTab, r.before).title} from tab ${r.fromTab}`))
+/** The ids of requests already applied */
+function redoneIds(root: string): Set<string> {
+  const done = readJson(join(root, REDO_DONE_FILE))
+  return new Set(Array.isArray(done) ? done.filter((d): d is string => typeof d === 'string') : [])
+}
+
+/** Remembers requests as applied */
+export function markRedoDone(root: string, ids: readonly string[]): void {
   mkdirSync(root, { recursive: true })
-  writeJson(doneFile, [...done, ...todo.map(r => r.id)])
+  writeJson(join(root, REDO_DONE_FILE), [...redoneIds(root), ...ids])
+}
+
+const booksTitled = (root: string, r: RedoRequest): Book[] =>
+  allBooks(root).filter(b => b.title.toLowerCase().includes(r.title.toLowerCase()) && r.fromTab <= b.chapters.length)
+
+/** Applies each voice-again request once (its id is remembered in the books folder); the titles of the books redone */
+export function applyRedoRequests(root: string, raw: unknown): string[] {
+  const done = redoneIds(root)
+  const todo = cleanRedoRequests(raw).filter(r => !r.quiet && !done.has(r.id))
+  if (todo.length === 0) return []
+  const redone = todo.flatMap(r => booksTitled(root, r).map(b => `${redoFrom(root, b, r.fromTab, r.before).title} from tab ${r.fromTab}`))
+  markRedoDone(root, todo.map(r => r.id))
   return redone
+}
+
+/** "Quiet" requests not yet applied: the audio files of the voiced chapters from their tab on (held ones stay as they are) */
+export function quietRequests(root: string, raw: unknown): Array<{ id: string, title: string, files: string[] }> {
+  const done = redoneIds(root)
+  return cleanRedoRequests(raw).filter(r => r.quiet && !done.has(r.id)).flatMap(r => booksTitled(root, r).map(b => ({
+    id: r.id,
+    title: b.title,
+    files: b.chapters.slice(r.fromTab - 1)
+      .filter(c => c.held !== true && c.audio !== undefined)
+      .map(c => join(bookDir(root, b.id), 'audio', c.audio!))
+      .filter(f => existsSync(f)),
+  })))
 }
 
 /** A book shows in the app once its first chapter can play */
