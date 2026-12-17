@@ -84,7 +84,7 @@ describe('localOmnivoiceCommand', () => {
     mkdirSync(join(home, 'omnivoice', 'bin'), { recursive: true })
     writeFileSync(join(home, 'omnivoice', 'bin', 'python'), '')
     expect(localOmnivoiceCommand({}, home, '/repo')).toEqual([
-      join(home, 'omnivoice', 'bin', 'python'), '-m', 'uvicorn', '--app-dir', '/repo/omnivoice', 'server:app',
+      join(home, 'omnivoice', 'bin', 'python'), '-m', 'uvicorn', '--app-dir', join('/repo', 'omnivoice'), 'server:app',
       '--host', '127.0.0.1', '--port', '4124',
     ])
   })
