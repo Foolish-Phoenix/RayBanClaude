@@ -53,12 +53,14 @@ export interface PipelineDeps {
   /** How the voice reading now wants its pieces (asked per chapter); none → `chunkChars`, with quotes rated by level.
    * Without levels (OmniVoice), a quote stays in one piece with its sentence. */
   readonly voiceStyle?: () => { chunkChars: number, levels: boolean, polish?: boolean }
+  /** Why the last voice request failed, in a few plain words ("the PC answered HTTP 500"), or '' */
+  readonly voiceProblem?: () => string
 }
 
 export interface Pipeline {
   add(path: string, name: string, format?: BookFormat): Promise<{ id: string } | { skipped: 'known' } | { error: string }>
   retry(id: string): boolean
-  /** Retries the books that stopped because the voice server (the PC) was off; how many were queued */
+  /** Retries the books that stopped while being voiced (the PC off, or an error on it); how many were queued */
   retryWaiting(): number
   resume(): void
   /** Resolves once every queued book is done (or failed) */
@@ -82,6 +84,8 @@ const started = (book: Book): number => (book.chapters.some(c => c.audio !== und
 const finishingOrder = (a: Book, b: Book): number => started(a) - started(b) || a.added.localeCompare(b.added)
 
 /** Stored as the error of a book whose voice server was unreachable; such books are retried by retryWaiting */
+/** In the error of a book whose voice failed on a chapter ("OmniVoice stopped at chapter 18"); retried by retryWaiting too */
+const VOICE_STOPPED = ' stopped at chapter '
 export const VOICE_OFFLINE = "Lyra's voice on the PC can't be reached – it carries on by itself once the PC is on"
 const NO_TEXT = 'No text in this PDF – it needs OCR (see docs/AUDIOBOOKS.md)'
 const UNREADABLE = 'This PDF could not be read'
@@ -282,7 +286,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const next = await renderChapter(book, n)
     if (!next) {
       const offline = deps.voiceOffline?.() ?? false
-      fail(book, offline ? VOICE_OFFLINE : `${deps.voiceLabel?.() ?? 'Kokoro'} stopped at chapter ${n + 1}`, n)
+      const problem = deps.voiceProblem?.() ?? ''
+      fail(book, offline ? VOICE_OFFLINE : `${deps.voiceLabel?.() ?? 'Kokoro'}${VOICE_STOPPED}${n + 1}${problem ? ` – ${problem}` : ''}`, n)
       return
     }
     return renderFrom(save(n === 0 ? { ...next, narrator: deps.narrator() } : next, n === 0), n + 1)
@@ -398,7 +403,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       return true
     },
     retryWaiting() {
-      const waiting = allBooks(root).filter(b => b.status === 'failed' && b.error === VOICE_OFFLINE).sort(finishingOrder)
+      const waiting = allBooks(root).filter(b => b.status === 'failed' && (b.error === VOICE_OFFLINE || (b.error ?? '').includes(VOICE_STOPPED)))
+        .sort(finishingOrder)
       waiting.forEach(b => enqueue(b.id))
       return waiting.length
     },

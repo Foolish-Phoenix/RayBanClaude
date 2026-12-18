@@ -310,14 +310,19 @@ describe('book pipeline', () => {
     expect(p.retryWaiting()).toBe(0)
   })
 
-  test('a voice error with the PC on names the voice and is not retried by itself', async () => {
+  test('a voice error with the PC on names the voice and the reason, and is retried by retryWaiting too', async () => {
+    let pcFixed = false
     const f = fake()
-    f.deps = { ...f.deps, tts: async () => null, voiceOffline: () => false, voiceLabel: () => 'Chatterbox' }
+    f.deps = { ...f.deps, tts: async () => (pcFixed ? Buffer.from('mp3') : null), voiceOffline: () => false,
+      voiceLabel: () => 'Chatterbox', voiceProblem: () => 'the PC answered HTTP 500' }
     const p = createPipeline(f.deps)
     const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
     await p.idle()
-    expect(readBook(f.deps.root, id)?.error).toBe('Chatterbox stopped at chapter 1')
-    expect(p.retryWaiting()).toBe(0)
+    expect(readBook(f.deps.root, id)?.error).toBe('Chatterbox stopped at chapter 1 – the PC answered HTTP 500')
+    pcFixed = true
+    expect(p.retryWaiting()).toBe(1)
+    await p.idle()
+    expect(readBook(f.deps.root, id)?.status).toBe('ready')
   })
 
   test('a voice without levels (OmniVoice) reads a rated quote in one piece with its sentence, in longer pieces', async () => {

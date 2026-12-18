@@ -705,6 +705,21 @@ async function omnivoiceAtStart(): Promise<void> {
   return attempt()
 }
 
+/** Why the last book voice request failed, in plain words for the book's row and the app's error log; '' after a good one */
+let bookVoiceProblem = ''
+let bookVoiceProblemSent = ''
+/** Records a voice problem; a new one is also sent to the app (its error log), once until it changes or the user retries */
+function noteBookVoiceProblem(problem: string): void {
+  bookVoiceProblem = problem
+  if (!problem || problem === bookVoiceProblemSent) return
+  bookVoiceProblemSent = problem
+  broadcast({ type: 'error', message: `${C.BOOK_NARRATOR_NAME}'s voice: ${problem}` })
+}
+/** "192.168.1.85:4124" from a voice server's address, for the reason shown to the user */
+const hostOf = (url: string): string => {
+  try { return new URL(url).host } catch { return 'the PC' }
+}
+
 /** One chunk from a voice server on the PC (WAV – the pipeline encodes it to MP3) */
 async function pcVoice(label: string, url: string, body: string, timeoutMs: number = C.CHATTERBOX_TIMEOUT_MS,
   upToDate: (headers: Headers) => boolean = () => true): Promise<Buffer | null> {
@@ -719,14 +734,18 @@ async function pcVoice(label: string, url: string, body: string, timeoutMs: numb
       // an older voice server ignores settings Lyra needs: wait as if the PC were off until it is set up again
       bookVoiceOffline = true
       log(`Book voice (${label}): the PC runs an older version – run omnivoice-setup.ps1 there; books wait until then`)
+      noteBookVoiceProblem(`${label} on the PC is an older version – run its setup again`)
       return null
     }
     bookVoiceOffline = false
     if (!resp.ok) log(`Book voice (${label}): HTTP ${resp.status}`)
+    noteBookVoiceProblem(resp.ok ? '' : `${label} on the PC answered HTTP ${resp.status}`)
     return resp.ok ? Buffer.from(await resp.arrayBuffer()) : null
   } catch (e) {
-    bookVoiceOffline = voiceServerDown(errorText(e))
+    const down = voiceServerDown(errorText(e))
+    bookVoiceOffline = down
     log(`Book voice (${label}): ${errorText(e)}`)
+    noteBookVoiceProblem(down ? `the server can't reach ${label} at ${hostOf(url)}` : `the request to ${label} failed`)
     return null
   }
 }
@@ -790,6 +809,7 @@ const bookPipeline = createPipeline({
   narrator: () => C.BOOK_NARRATOR_NAME,
   voiceLabel: () => ENGINE_LABEL[bookEngineNow()],
   voiceOffline: () => bookVoiceOffline,
+  voiceProblem: () => bookVoiceProblem,
   ...(BOOK_ON_PC ? { chunkChars: C.CHATTERBOX_CHUNK_CHARS } : {}),
   // OmniVoice has no expression levels: quotes stay in their sentences and paragraphs are read in one go where they fit;
   // no polish either – the user chose its raw sound (the treble lift made it crisper still)
@@ -1857,7 +1877,10 @@ const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
       .catch((e: unknown) => log(`Books folder check: ${errorText(e)}`))
   },
   book_position: (_ws, m) => BOOKS.position(m),
-  book_retry: (_ws, m) => bookAnswer(BOOKS.retry(m.id)),
+  book_retry: (_ws, m) => {
+    bookVoiceProblemSent = '' // the user asked again: a problem that is still there is shown again
+    return bookAnswer(BOOKS.retry(m.id))
+  },
   book_delete: (_ws, m) => bookAnswer(BOOKS.remove(m.id)),
   conversation_list: ws => ws.send(JSON.stringify({ type: 'conversations', conversations: listMetas(CONVERSATIONS_ROOT) } satisfies WireOut)),
   conversation_thread: (ws, m) => {
