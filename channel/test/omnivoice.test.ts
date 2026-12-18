@@ -36,8 +36,8 @@ describe('omnivoiceConfig', () => {
 
 describe('omnivoiceBody', () => {
   test('text and voice, speed only when set', () => {
-    expect(JSON.parse(omnivoiceBody('Hello.', { url: OMNIVOICE_ON_PC, guidance: 1.5 }, 'lyra-ov'))).toEqual({ input: 'Hello.', voice: 'lyra-ov', guidance: 1.5 })
-    expect(JSON.parse(omnivoiceBody('Hello.', { url: OMNIVOICE_ON_PC, guidance: 1.5, speed: 0.9 }, 'lyra-ov'))).toEqual({ input: 'Hello.', voice: 'lyra-ov', guidance: 1.5, speed: 0.9 })
+    expect(JSON.parse(omnivoiceBody('Hello.', { url: OMNIVOICE_ON_PC, guidance: 1.5 }, 'lyra-ov'))).toEqual({ input: 'Hello.', voice: 'lyra-ov', guidance: 1.5, denoise: false })
+    expect(JSON.parse(omnivoiceBody('Hello.', { url: OMNIVOICE_ON_PC, guidance: 1.5, speed: 0.9 }, 'lyra-ov'))).toEqual({ input: 'Hello.', voice: 'lyra-ov', guidance: 1.5, denoise: false, speed: 0.9 })
   })
 
   test('long text is cut to what one request takes', () => {

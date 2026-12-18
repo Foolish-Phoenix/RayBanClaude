@@ -4,7 +4,7 @@ Balaur – OmniVoice on the PC, the voice Lyra reads audiobooks with (docs/AUDIO
 Answers the same requests the channel sends to Chatterbox, so the server needs no second dialect:
   GET  /voices            → {"voices": [{"name": ...}], "count": n}   (503 while the model loads)
   POST /voices            multipart: voice_name, voice_file (WAV), ref_text (what the clip says)
-  POST /v1/audio/speech   JSON: {"input": text, "voice": name, "speed": 0.5–2, "guidance": 1–4} → WAV (24 kHz, 16-bit)
+  POST /v1/audio/speech   JSON: {"input": text, "voice": name, "speed": 0.5–2, "guidance": 1–4, "denoise": bool} → WAV (24 kHz, 16-bit)
   GET  /health            → {"status": "ready" | "loading" | "failed"}
 
 The model's weights are CC BY-NC (non-commercial): personal listening only.
@@ -144,6 +144,7 @@ class Speech(BaseModel):
     voice: str
     speed: float | None = None
     guidance: float | None = None
+    denoise: bool | None = None  # the model's "cleaner speech" token; off reads less over-enunciated
 
 
 @app.post("/v1/audio/speech")
@@ -157,7 +158,9 @@ def speech(req: Speech):
         return error(404, "Unknown voice")
     speed = req.speed if req.speed is not None and MIN_SPEED <= req.speed <= MAX_SPEED else None
     guidance = req.guidance if req.guidance is not None and MIN_GUIDANCE <= req.guidance <= MAX_GUIDANCE else None
-    config = OmniVoiceGenerationConfig(guidance_scale=guidance) if guidance is not None else None
+    settings = {**({"guidance_scale": guidance} if guidance is not None else {}),
+                **({"denoise": req.denoise} if req.denoise is not None else {})}
+    config = OmniVoiceGenerationConfig(**settings) if settings else None
     try:
         with gpu:
             audio = state["model"].generate(text=text, voice_clone_prompt=prompt_for(req.voice), speed=speed,

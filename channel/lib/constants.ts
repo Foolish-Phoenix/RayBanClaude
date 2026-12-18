@@ -338,6 +338,7 @@ export const OMNIVOICE_RESTARTS = 3                // OmniVoice on the server is
 export const OMNIVOICE_RESTART_DELAY_MS = 60_000
 export const OMNIVOICE_TIMEOUT_MS = 1_200_000      // one 300-character piece; on the server's processor that can take minutes
 export const OMNIVOICE_GUIDANCE = 1.5            // looser than OmniVoice's 2: the user chose this reading (version 4 of five)
+export const OMNIVOICE_DENOISE = false           // OmniVoice's "cleaner speech" token made Lyra over-enunciate; the user chose her without it
 export const OMNIVOICE_MIN_GUIDANCE = 1
 export const OMNIVOICE_MAX_GUIDANCE = 4
 export const OMNIVOICE_CHUNK_CHARS = 450         // a paragraph in one piece where it fits (about 30 s – OmniVoice splits longer audio itself)

@@ -96,6 +96,7 @@ export function omnivoiceBody(text: string, config: OmniVoiceConfig, voice: stri
     input: text.slice(0, C.CHATTERBOX_MAX_CHARS),
     voice,
     guidance: config.guidance,
+    denoise: C.OMNIVOICE_DENOISE,
     ...(config.speed !== undefined ? { speed: config.speed } : {}),
   })
 }

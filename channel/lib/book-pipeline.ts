@@ -52,7 +52,7 @@ export interface PipelineDeps {
   readonly chunkChars?: number
   /** How the voice reading now wants its pieces (asked per chapter); none → `chunkChars`, with quotes rated by level.
    * Without levels (OmniVoice), a quote stays in one piece with its sentence. */
-  readonly voiceStyle?: () => { chunkChars: number, levels: boolean }
+  readonly voiceStyle?: () => { chunkChars: number, levels: boolean, polish?: boolean }
 }
 
 export interface Pipeline {
@@ -166,8 +166,9 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     return labels
   }
 
-  /** One part's audio as an MP3 work file: Kokoro's MP3 as it is, Chatterbox's WAV with silent pauses, polished and encoded (mono, 64k); null if encoding failed */
-  const saveMp3 = async (audio: Buffer, work: string, i: number): Promise<string | null> => {
+  /** One part's audio as an MP3 work file: Kokoro's MP3 as it is, a WAV with silent pauses, polished (Chatterbox, not
+   * OmniVoice) and encoded (mono, 64k); null if encoding failed */
+  const saveMp3 = async (audio: Buffer, work: string, i: number, polish: boolean): Promise<string | null> => {
     const file = join(work, `${pad(i)}.mp3`)
     if (!isWav(audio)) {
       writeFileSync(file, audio)
@@ -175,7 +176,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     }
     const wav = join(work, `${pad(i)}.wav`)
     writeFileSync(wav, quietPauses(audio))
-    const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-af', C.BOOK_VOICE_POLISH, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, file],
+    const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, ...(polish ? ['-af', C.BOOK_VOICE_POLISH] : []), '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, file],
       C.FFMPEG_TIMEOUT_MS)
     rmSync(wav, { force: true })
     return made.ok && existsSync(file) ? file : null
@@ -199,7 +200,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
 
   /** Parts of one chapter into work files; null if the voice failed */
   const renderParts = async (parts: readonly VoicePiece[], i: number, work: string, files: RenderedPart[],
-    onPart: (done: number) => void): Promise<RenderedPart[] | null> => {
+    onPart: (done: number) => void, polish: boolean): Promise<RenderedPart[] | null> => {
     const part = parts[i]
     if (part === undefined) return files
     const voiced = await ttsWithRetry(part, C.BOOK_TTS_RETRIES)
@@ -208,10 +209,10 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const before = parts[i - 1]
     const joinsBefore = !!before && !before.pause && !before.beat && runsOn(before.text)
     const joinsAfter = i + 1 < parts.length && !part.pause && !part.beat && runsOn(part.text)
-    const file = await saveMp3(tightEdges(voiced, joinsBefore, joinsAfter), work, i)
+    const file = await saveMp3(tightEdges(voiced, joinsBefore, joinsAfter), work, i, polish)
     if (!file) return null
     onPart(i + 1)
-    return renderParts(parts, i + 1, work, [...files, { file, pause: part.pause, beat: part.beat }], onPart)
+    return renderParts(parts, i + 1, work, [...files, { file, pause: part.pause, beat: part.beat }], onPart, polish)
   }
 
   /** Saves the book's voiced share whenever it reaches a new whole percent (the app shows it) */
@@ -251,7 +252,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const labels = await chapterLabels(book.id, n, marked)
     const style = deps.voiceStyle?.() ?? { chunkChars: deps.chunkChars ?? C.BOOK_CHUNK_CHARS, levels: true }
     const pieces = voicePieces(marked, style.levels ? labels : { ...labels, quotes: {} }, style.chunkChars)
-    const files = await renderParts(pieces, 0, work, [], progressSaver(book, n, pieces.length))
+    const files = await renderParts(pieces, 0, work, [], progressSaver(book, n, pieces.length), style.polish ?? true)
     if (!files) return null
     const silence = files.some(f => f.pause) && files[0]
       ? await silenceLike(files[0].file, work, C.BOOK_PARAGRAPH_PAUSE_S, SILENCE_FILE) : null

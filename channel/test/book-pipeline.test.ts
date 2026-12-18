@@ -338,6 +338,38 @@ describe('book pipeline', () => {
     expect(texts.some(t => t.startsWith('Crystal said.'))).toBe(false)
   })
 
+  test('a voice without polish (OmniVoice) is encoded as it came, a voice with polish gets the polish filter', async () => {
+    const rate = 24000
+    const tone = (): Buffer => {
+      const samples = Array.from({ length: rate }, (_, i) => Math.round(8000 * Math.sin(2 * Math.PI * 200 * i / rate)))
+      const data = Buffer.alloc(samples.length * 2)
+      samples.forEach((v, i) => data.writeInt16LE(v, i * 2))
+      const head = Buffer.alloc(44)
+      head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8, 'latin1')
+      head.write('fmt ', 12, 'latin1'); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22)
+      head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34)
+      head.write('data', 36, 'latin1'); head.writeUInt32LE(data.length, 40)
+      return Buffer.concat([head, data])
+    }
+    const polishedRuns = async (polish: boolean): Promise<number> => {
+      const f = fake()
+      const commands: string[][] = []
+      const run = f.deps.run
+      f.deps = {
+        ...f.deps,
+        tts: async () => tone(),
+        run: async (cmd, ms, stdin) => { commands.push([...cmd]); return run(cmd, ms, stdin) },
+        voiceStyle: () => ({ chunkChars: 450, levels: false, polish }),
+      }
+      const p = createPipeline(f.deps)
+      await p.add(pdf(), 'hobbit.pdf')
+      await p.idle()
+      return commands.filter(c => c.includes(BOOK_VOICE_POLISH)).length
+    }
+    expect(await polishedRuns(false)).toBe(0)
+    expect(await polishedRuns(true)).toBeGreaterThan(0)
+  })
+
   test('where a rated quote is cut out of its sentence, the join loses its silence (heard as odd pauses mid-sentence)', async () => {
     const quoted = PAGE_TEXT.replace('Page 1 begins.', '“Chastity restored it,” Crystal said. Page 1 begins.')
     const f = fake({}, quoted)
