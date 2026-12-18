@@ -25,6 +25,9 @@ $ErrorActionPreference = 'Continue'
 docker info *> $null
 if ($LASTEXITCODE -ne 0) { Stop-With 'Docker is not running - open Docker Desktop, wait for "Engine running", then run this again. (No Docker yet? Run chatterbox-setup.ps1 first.)' }
 nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader
+# A running OmniVoice from an earlier run holds its own model on the card - stop it first, the rebuild starts it again
+docker stop balaur-omnivoice *> $null
+Start-Sleep -Seconds 3
 $free = [int](nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | Select-Object -First 1)
 if ($free -lt 3000) {
   Stop-With "Only $free MiB of the graphics card's memory is free - OmniVoice needs about 3 GB. Stop Chatterbox first (docker stop chatterbox-tts-api-uv-gpu), then run this again. Start it later with: docker start chatterbox-tts-api-uv-gpu"
