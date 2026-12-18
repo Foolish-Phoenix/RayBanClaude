@@ -16,8 +16,35 @@ import re
 import tempfile
 import threading
 
-import soundfile as sf
-import torch
+import glob
+
+# Triton (it builds the model's fused RMS-norm kernel) links a helper against "libcuda.so". Under Docker Desktop on
+# Windows the driver sits in /usr/lib/wsl, and the folder Triton finds holds only "libcuda.so.1", so the link fails
+# ("gcc … -lcuda … returned non-zero exit status 1") and every speech request answers HTTP 500.
+LIBCUDA_LINK_DIR = "/tmp/balaur-libcuda"
+
+
+def point_triton_at_libcuda() -> None:
+    if os.environ.get("TRITON_LIBCUDA_PATH"):
+        return
+    if os.path.exists("/usr/lib/wsl/lib/libcuda.so"):
+        os.environ["TRITON_LIBCUDA_PATH"] = "/usr/lib/wsl/lib"
+        return
+    found = sorted(glob.glob("/usr/lib/wsl/lib/libcuda.so.1*") + glob.glob("/usr/lib/wsl/drivers/*/libcuda.so.1*")
+                   + glob.glob("/usr/lib/x86_64-linux-gnu/libcuda.so.1*"))
+    if not found:
+        return
+    os.makedirs(LIBCUDA_LINK_DIR, exist_ok=True)
+    link = os.path.join(LIBCUDA_LINK_DIR, "libcuda.so")
+    if not os.path.lexists(link):
+        os.symlink(found[0], link)
+    os.environ["TRITON_LIBCUDA_PATH"] = LIBCUDA_LINK_DIR
+
+
+point_triton_at_libcuda()
+
+import soundfile as sf  # noqa: E402 (after the libcuda setting, before Triton loads)
+import torch  # noqa: E402
 from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
