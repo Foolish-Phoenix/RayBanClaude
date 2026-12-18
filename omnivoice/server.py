@@ -170,4 +170,5 @@ def speech(req: Speech):
         return error(500, "Generation failed")
     out = io.BytesIO()
     sf.write(out, audio, state["model"].sampling_rate, format="WAV", subtype="PCM_16")
-    return Response(out.getvalue(), media_type="audio/wav")
+    # tells the Balaur server this version applies the denoise setting (an older one would read over-enunciated)
+    return Response(out.getvalue(), media_type="audio/wav", headers={"X-Balaur-OmniVoice": "denoise"})

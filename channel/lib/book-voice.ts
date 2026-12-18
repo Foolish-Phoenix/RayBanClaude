@@ -101,6 +101,12 @@ export function omnivoiceBody(text: string, config: OmniVoiceConfig, voice: stri
   })
 }
 
+/** Whether the OmniVoice that answered applies the denoise setting: an older server.py ignores it and would read
+ * over-enunciated, so its takes are not kept (the book waits until the PC runs omnivoice-setup.ps1 again) */
+export function omnivoiceUpToDate(headers: Headers): boolean {
+  return (headers.get(C.OMNIVOICE_FEATURES_HEADER) ?? '').split(',').map(f => f.trim()).includes(C.OMNIVOICE_DENOISE_FEATURE)
+}
+
 /** OmniVoice on this server: the address the channel starts it on */
 export const LOCAL_OMNIVOICE_URL = `http://${C.LOCAL_HOST}:${C.OMNIVOICE_PORT}${C.OMNIVOICE_SPEECH_PATH}`
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bookEngine, localOmnivoiceCommand, omnivoiceBody, omnivoiceConfig } from '../lib/book-voice.ts'
+import { bookEngine, localOmnivoiceCommand, omnivoiceBody, omnivoiceConfig, omnivoiceUpToDate } from '../lib/book-voice.ts'
 
 const CHATTERBOX_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 const OMNIVOICE_ON_PC = 'http://192.168.1.85:4124/v1/audio/speech'
@@ -97,5 +97,14 @@ describe('localOmnivoiceCommand', () => {
   test('not with BOOK_OMNIVOICE=off or an address of its own', () => {
     expect(localOmnivoiceCommand({ BOOK_OMNIVOICE: 'off' }, home, '/repo')).toBeNull()
     expect(localOmnivoiceCommand({ BOOK_OMNIVOICE_URL: 'http://10.0.0.5:9000/v1/audio/speech' }, home, '/repo')).toBeNull()
+  })
+})
+
+describe('omnivoiceUpToDate', () => {
+  test('only an OmniVoice that says it applies the denoise setting reads for Lyra (an older one would ignore it)', () => {
+    expect(omnivoiceUpToDate(new Headers({ 'X-Balaur-OmniVoice': 'denoise' }))).toBe(true)
+    expect(omnivoiceUpToDate(new Headers({ 'x-balaur-omnivoice': 'speed, denoise' }))).toBe(true)
+    expect(omnivoiceUpToDate(new Headers())).toBe(false)
+    expect(omnivoiceUpToDate(new Headers({ 'X-Balaur-OmniVoice': 'speed' }))).toBe(false)
   })
 })

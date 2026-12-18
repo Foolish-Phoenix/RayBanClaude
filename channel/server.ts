@@ -69,7 +69,7 @@ import { createPipeline } from './lib/book-pipeline.ts'
 import { webDownload } from './lib/book-cover.ts'
 import { earCommand, startEar } from './lib/book-ear.ts'
 import { installNarratorClip, LYRA_CLIP, LYRA_OMNI_CLIP } from './lib/narrator-clip.ts'
-import { bookEngine, LOCAL_OMNIVOICE_URL, localOmnivoiceCommand, chatterboxBody, chatterboxConfig, cleanTake, levelStyle, omnivoiceBody, omnivoiceConfig, Pace, voiceServerDown, type BookEngine, type ChatterboxConfig, type OmniVoiceConfig } from './lib/book-voice.ts'
+import { bookEngine, LOCAL_OMNIVOICE_URL, omnivoiceUpToDate, localOmnivoiceCommand, chatterboxBody, chatterboxConfig, cleanTake, levelStyle, omnivoiceBody, omnivoiceConfig, Pace, voiceServerDown, type BookEngine, type ChatterboxConfig, type OmniVoiceConfig } from './lib/book-voice.ts'
 import { runLabelPass } from './lib/book-labels.ts'
 import { bookVoice, cleanNarratorUpdate } from './lib/books.ts'
 import { createBookService, type BooksWire } from './lib/book-service.ts'
@@ -706,7 +706,8 @@ async function omnivoiceAtStart(): Promise<void> {
 }
 
 /** One chunk from a voice server on the PC (WAV – the pipeline encodes it to MP3) */
-async function pcVoice(label: string, url: string, body: string, timeoutMs: number = C.CHATTERBOX_TIMEOUT_MS): Promise<Buffer | null> {
+async function pcVoice(label: string, url: string, body: string, timeoutMs: number = C.CHATTERBOX_TIMEOUT_MS,
+  upToDate: (headers: Headers) => boolean = () => true): Promise<Buffer | null> {
   try {
     const resp = await fetch(url, {
       method: 'POST',
@@ -714,6 +715,12 @@ async function pcVoice(label: string, url: string, body: string, timeoutMs: numb
       body,
       signal: AbortSignal.timeout(timeoutMs),
     })
+    if (resp.ok && !upToDate(resp.headers)) {
+      // an older voice server ignores settings Lyra needs: wait as if the PC were off until it is set up again
+      bookVoiceOffline = true
+      log(`Book voice (${label}): the PC runs an older version – run omnivoice-setup.ps1 there; books wait until then`)
+      return null
+    }
     bookVoiceOffline = false
     if (!resp.ok) log(`Book voice (${label}): HTTP ${resp.status}`)
     return resp.ok ? Buffer.from(await resp.arrayBuffer()) : null
@@ -728,7 +735,7 @@ const chatterboxTts = (config: ChatterboxConfig, text: string): Promise<Buffer |
   pcVoice('Chatterbox', config.url, chatterboxBody(text, narratorClipReady ? { ...config, voice: LYRA_CLIP.name } : config))
 
 const omnivoiceTts = (config: OmniVoiceConfig, text: string): Promise<Buffer | null> =>
-  pcVoice('OmniVoice', config.url, omnivoiceBody(text, config, LYRA_OMNI_CLIP.name), C.OMNIVOICE_TIMEOUT_MS)
+  pcVoice('OmniVoice', config.url, omnivoiceBody(text, config, LYRA_OMNI_CLIP.name), C.OMNIVOICE_TIMEOUT_MS, omnivoiceUpToDate)
 
 /** Book audio, read by Lyra (never a head): OmniVoice or Chatterbox on the PC (bookEngine), else the local Kokoro (tts.narrator) */
 const bookPace = new Pace() // Lyra's pace, learnt from her clean takes
