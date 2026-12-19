@@ -222,9 +222,11 @@ final class AudioSessionManager {
         // Glasses (back) or route changed externally → take the glasses back, but only while the app is
         // using the audio itself – never touch the route of another app's music.
         guard isHoldingSession, !isClearVoice else { return }
-        // A headset taken off: the voice would fall back to the earpiece – the loudspeaker takes it
+        // A headset taken off: the voice would fall back to the earpiece – the loudspeaker takes it.
+        // A category change too: leaving an audiobook (or clear voice) for voice chat moves the voice to the earpiece
+        // only after `configureForVoiceChat` has looked at the route, so the loudspeaker check must run again here.
         if reason == .newDeviceAvailable || reason == .oldDeviceUnavailable || reason == .override
-            || reason == .routeConfigurationChange {
+            || reason == .routeConfigurationChange || reason == .categoryChange {
             routeToBluetoothMicIfAvailable()
         }
     }
