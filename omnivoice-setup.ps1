@@ -1,0 +1,64 @@
+# Balaur - OmniVoice on this PC, the voice Lyra reads audiobooks with (docs/AUDIOBOOKS.md).
+# Needs Docker Desktop with the graphics card (chatterbox-setup.ps1 sets that up). Run in PowerShell as administrator:
+#   powershell -ExecutionPolicy Bypass -File omnivoice-setup.ps1
+# Every step it already did is skipped, so it is safe to run again.
+
+param(
+  [string]$Server = '192.168.1.190',            # the Balaur server - the only machine let in
+  [string]$Dir = 'E:\Balaur\omnivoice',          # never C: - the user keeps C: free
+  [int]$Port = 4124,
+  [string]$Branch = 'claude/affectionate-mendel-kv55w9'
+)
+$ErrorActionPreference = 'Stop'
+$RuleName = 'OmniVoice for Balaur'
+$Raw = "https://raw.githubusercontent.com/Foolish-Phoenix/RayBanClaude/$Branch/omnivoice"
+
+function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
+function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow; exit 1 }
+
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+  [Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { Stop-With 'Open PowerShell with "Run as administrator" and run this again.' }
+
+Step 'Docker'
+$ErrorActionPreference = 'Continue'
+docker info *> $null
+if ($LASTEXITCODE -ne 0) { Stop-With 'Docker is not running - open Docker Desktop, wait for "Engine running", then run this again. (No Docker yet? Run chatterbox-setup.ps1 first.)' }
+nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader
+# A running OmniVoice from an earlier run holds its own model on the card - stop it first, the rebuild starts it again
+docker stop balaur-omnivoice *> $null
+Start-Sleep -Seconds 3
+$free = [int](nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | Select-Object -First 1)
+if ($free -lt 3000) {
+  Stop-With "Only $free MiB of the graphics card's memory is free - OmniVoice needs about 3 GB. Stop Chatterbox first (docker stop chatterbox-tts-api-uv-gpu), then run this again. Start it later with: docker start chatterbox-tts-api-uv-gpu"
+}
+
+Step 'OmniVoice files'
+New-Item -ItemType Directory -Force -Path $Dir, (Join-Path $Dir 'data') | Out-Null
+foreach ($f in 'server.py', 'Dockerfile', 'docker-compose.yml') {
+  Invoke-WebRequest "$Raw/$f" -OutFile (Join-Path $Dir $f) -UseBasicParsing
+}
+Set-Location $Dir
+
+Step 'Building and starting OmniVoice (the first build downloads a few GB)'
+docker compose up -d --build
+if ($LASTEXITCODE -ne 0) { Stop-With 'Starting OmniVoice failed - send Claude the lines above.' }
+
+Step 'Firewall (only the Balaur server may connect)'
+if (-not (Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue)) {
+  New-NetFirewallRule -DisplayName $RuleName -Direction Inbound -Protocol TCP -LocalPort $Port -RemoteAddress $Server -Action Allow | Out-Null
+}
+Write-Host "Port $Port open to $Server only"
+
+Step 'Waiting for the voice model (the first start downloads it - this can take 10-20 minutes)'
+$deadline = (Get-Date).AddMinutes(40)
+$status = ''
+while ($status -ne 'ready' -and (Get-Date) -lt $deadline) {
+  try { $status = (Invoke-RestMethod "http://localhost:$Port/health" -TimeoutSec 10).status } catch { $status = '' }
+  if ($status -eq 'failed') { Stop-With 'The model failed to load - send Claude the output of: docker logs balaur-omnivoice' }
+  if ($status -ne 'ready') { Write-Host '.' -NoNewline; Start-Sleep -Seconds 20 }
+}
+if ($status -ne 'ready') { Stop-With 'The voice model is not ready yet. Check: docker logs balaur-omnivoice, or run this again later.' }
+nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader
+
+Write-Host "`nDone. OmniVoice is running. Within 10 minutes the Balaur server puts Lyra's clip in and reads books with it." -ForegroundColor Green

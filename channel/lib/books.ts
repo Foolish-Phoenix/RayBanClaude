@@ -1,0 +1,326 @@
+/**
+ * Audiobooks: where books live on the server, listening positions, fingerprints of PDFs already taken, and the
+ * read-only Windows books folder. Layout: STATE_DIR/books/<id>/book.json (+ source.pdf, cover.jpg, chapters/, audio/);
+ * STATE_DIR/books/fingerprints.json remembers every PDF taken (sha256 → name), also after the book is deleted, so a
+ * folder check never adds it again.
+ */
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
+import { dirname, join } from 'path'
+import * as C from './constants.ts'
+import { BOOK_ID, ISO_TIME, SHARE_BOOK_NAME, SMB_BOOK_LINE, SMB_UNREACHABLE } from './patterns.ts'
+import type { Runner } from './photo-edit-run.ts'
+import type { BookFormat } from './book-format.ts'
+import { cleanTtsVoice } from './tts.ts'
+import { cleanHeadSpeed } from './heads.ts'
+
+export type BookStatus = 'queued' | 'cleaning' | 'rendering' | 'ready' | 'failed'
+
+export interface BookChapter {
+  readonly title: string
+  readonly chars: number
+  /** "NNN.mp3" once rendered */
+  readonly audio?: string
+  readonly seconds?: number
+  /** Kept back on purpose (audio "held"): not voiced until this is removed */
+  readonly held?: boolean
+}
+
+export interface BookPosition { readonly chapter: number; readonly seconds: number; readonly updated: string }
+
+export interface Book {
+  readonly id: string
+  readonly title: string
+  readonly author?: string
+  /** The source file's kind; missing on books made before EPUB/MOBI support (= pdf) */
+  readonly format?: BookFormat
+  /** Who reads it ("Lyra"), set when its first chapter is voiced; missing on books read in a head's voice */
+  readonly narrator?: string
+  readonly sha256: string
+  readonly added: string
+  readonly status: BookStatus
+  readonly chapters: readonly BookChapter[]
+  readonly failedAt?: number
+  readonly error?: string
+  readonly position?: BookPosition
+  /** While chapters are voiced: how much of the book is done, 0–100 (by text length); gone once it is ready */
+  readonly progress?: number
+}
+
+/**
+ * How much of a book is voiced, 0–100: finished chapters by their text length, plus the share of `current`'s pieces
+ * done. Example: chapters of 100, 300 and 600 chars, the first done, the second half voiced → (100 + 150) / 1000 = 25.
+ */
+export function voicedPercent(book: Book, current?: { readonly chapter: number; readonly done: number; readonly total: number }): number {
+  const total = book.chapters.reduce((sum, c) => sum + c.chars, 0)
+  if (total <= 0) return 0
+  const finished = book.chapters.reduce((sum, c, i) => sum + (c.audio !== undefined && i !== current?.chapter ? c.chars : 0), 0)
+  const chapter = current ? book.chapters[current.chapter] : undefined
+  const partial = chapter && current && current.total > 0 ? chapter.chars * Math.min(current.done, current.total) / current.total : 0
+  return Math.min(C.PERCENT, Math.floor(((finished + partial) / total) * C.PERCENT))
+}
+
+export interface ShareConfig { readonly share: string; readonly user: string; readonly password: string }
+export interface ShareFile { readonly name: string; readonly size: number }
+
+const BOOK_FILE = 'book.json'
+const FINGERPRINTS = 'fingerprints.json'
+const TEMP_SUFFIX = '.tmp'
+const LOGON_FAILED = 'NT_STATUS_LOGON_FAILURE'
+const SIGN_IN_REFUSED = 'The PC refused the sign-in – check BOOKS_SMB_USER/PASSWORD'
+const UNREACHABLE = "I can't reach the books folder on your PC – is it on?"
+const UNREADABLE = 'The books folder could not be read'
+const QUOTE = '"'
+const HIDDEN_PREFIX = '.'
+
+export const bookIdFor = (sha256: string): string => `b-${sha256.slice(0, C.BOOK_ID_HEX)}`
+export const isBookId = (raw: unknown): raw is string => typeof raw === 'string' && BOOK_ID.test(raw)
+export const bookDir = (root: string, id: string): string => join(root, id)
+
+function writeJson(path: string, value: unknown): void {
+  writeFileSync(path + TEMP_SUFFIX, JSON.stringify(value, null, 1), { mode: C.PRIVATE_FILE_MODE })
+  renameSync(path + TEMP_SUFFIX, path)
+}
+
+function readJson(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+export function readBook(root: string, id: string): Book | null {
+  if (!isBookId(id)) return null
+  const value = readJson(join(bookDir(root, id), BOOK_FILE))
+  return value && typeof value === 'object' && (value as Book).id === id && Array.isArray((value as Book).chapters) ? value as Book : null
+}
+
+export function writeBook(root: string, book: Book): Book {
+  mkdirSync(bookDir(root, book.id), { recursive: true })
+  writeJson(join(bookDir(root, book.id), BOOK_FILE), book)
+  return book
+}
+
+/**
+ * A one-time request to voice a book again from an app tab (1-based) to the end, sent with the code because the server
+ * cannot be reached otherwise: `book-redo.json` next to server.ts holds `[{"id": "…", "title": "…", "fromTab": 17}]`.
+ */
+export interface RedoRequest {
+  readonly id: string
+  readonly title: string
+  readonly fromTab: number
+  /** Only chapters whose audio file is older than this (ISO time) – ones voiced again since stay */
+  readonly before?: string
+  /** Keep the audio and only silence the pauses in it (Chatterbox's whispers) – no voicing again */
+  readonly quiet?: true
+  /** With quiet: false leaves out the voice polish (for chapters polished already) */
+  readonly polish?: false
+  /** Wait until books are read with this voice (e.g. OmniVoice, once it runs), then apply */
+  readonly engine?: RedoEngine
+}
+
+const REDO_ENGINES = ['omnivoice', 'chatterbox', 'kokoro'] as const
+export type RedoEngine = typeof REDO_ENGINES[number]
+const isRedoEngine = (v: unknown): v is RedoEngine => (REDO_ENGINES as readonly unknown[]).includes(v)
+
+const REDO_DONE_FILE = 'redo-done.json'
+
+/** The well-formed requests in `raw`: a short id, a title fragment and a whole tab number from 1 */
+export function cleanRedoRequests(raw: unknown): RedoRequest[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap(r => {
+    if (typeof r !== 'object' || r === null) return []
+    const { id, title, fromTab, before, quiet, polish, engine } = r as Record<string, unknown>
+    const time = typeof before === 'string' && ISO_TIME.test(before) ? before : undefined
+    return typeof id === 'string' && id.length > 0 && id.length <= C.REDO_ID_MAX
+      && typeof title === 'string' && title.trim().length > 0 && title.length <= C.REDO_ID_MAX
+      && typeof fromTab === 'number' && Number.isInteger(fromTab) && fromTab >= 1
+      && (before === undefined || time !== undefined) && (quiet === undefined || quiet === true) && (polish === undefined || polish === false)
+      && (engine === undefined || isRedoEngine(engine))
+      ? [{ id, title: title.trim(), fromTab, ...(time ? { before: time } : {}), ...(quiet ? { quiet } : {}), ...(polish === false ? { polish } : {}),
+        ...(isRedoEngine(engine) ? { engine } : {}) }] : []
+  })
+}
+
+/**
+ * The book with tab `fromTab` to the end not voiced (held chapters stay held) and their audio files removed. With
+ * `before`, a chapter whose audio was made at or after that time stays.
+ */
+export function redoFrom(root: string, book: Book, fromTab: number, before?: string): Book {
+  const from = fromTab - 1
+  const cutoff = before ? Date.parse(before) : Infinity
+  const madeAt = (file: string): number => {
+    try { return statSync(file).mtimeMs } catch { return -Infinity }
+  }
+  const chapters = book.chapters.map((c, i) => {
+    if (i < from || c.held === true) return c
+    const file = c.audio ? join(bookDir(root, book.id), 'audio', c.audio) : null
+    if (file && madeAt(file) >= cutoff) return c
+    if (file) rmSync(file, { force: true })
+    const { audio: _audio, seconds: _seconds, ...rest } = c
+    return rest
+  })
+  const { failedAt: _failedAt, error: _error, progress: _progress, ...rest } = book
+  return writeBook(root, { ...rest, status: 'rendering', chapters })
+}
+
+/** The ids of requests already applied */
+function redoneIds(root: string): Set<string> {
+  const done = readJson(join(root, REDO_DONE_FILE))
+  return new Set(Array.isArray(done) ? done.filter((d): d is string => typeof d === 'string') : [])
+}
+
+/** Remembers requests as applied */
+export function markRedoDone(root: string, ids: readonly string[]): void {
+  mkdirSync(root, { recursive: true })
+  writeJson(join(root, REDO_DONE_FILE), [...redoneIds(root), ...ids])
+}
+
+const booksTitled = (root: string, r: RedoRequest): Book[] =>
+  allBooks(root).filter(b => b.title.toLowerCase().includes(r.title.toLowerCase()) && r.fromTab <= b.chapters.length)
+
+/** Applies each voice-again request once (its id is remembered in the books folder); the titles of the books redone.
+ * A request for an engine waits until `engine` (the voice books are read with now) is that one. */
+export function applyRedoRequests(root: string, raw: unknown, engine?: RedoEngine): string[] {
+  const done = redoneIds(root)
+  const todo = cleanRedoRequests(raw).filter(r => !r.quiet && !done.has(r.id) && (r.engine === undefined || r.engine === engine))
+  if (todo.length === 0) return []
+  const redone = todo.flatMap(r => booksTitled(root, r).map(b => `${redoFrom(root, b, r.fromTab, r.before).title} from tab ${r.fromTab}`))
+  markRedoDone(root, todo.map(r => r.id))
+  return redone
+}
+
+/** "Quiet" requests not yet applied: the audio files of the voiced chapters from their tab on (held ones stay as they are) */
+export function quietRequests(root: string, raw: unknown): Array<{ id: string, title: string, files: string[], polish: boolean }> {
+  const done = redoneIds(root)
+  return cleanRedoRequests(raw).filter(r => r.quiet && !done.has(r.id)).flatMap(r => booksTitled(root, r).map(b => ({
+    id: r.id,
+    title: b.title,
+    files: b.chapters.slice(r.fromTab - 1)
+      .filter(c => c.held !== true && c.audio !== undefined)
+      .map(c => join(bookDir(root, b.id), 'audio', c.audio!))
+      .filter(f => existsSync(f)),
+    polish: r.polish !== false,
+  })))
+}
+
+/** A book shows in the app once its first chapter can play */
+export const isListed = (book: Book): boolean => book.chapters[0]?.audio !== undefined
+
+/** Every book on the server, listed or not */
+export function allBooks(root: string): Book[] {
+  if (!existsSync(root)) return []
+  return readdirSync(root).filter(isBookId).flatMap(id => readBook(root, id) ?? [])
+}
+
+/** Books the app shows, newest first: playable ones, and failed ones (so they can be retried or deleted) */
+export function listBooks(root: string): Book[] {
+  return allBooks(root).filter(b => isListed(b) || b.status === 'failed').sort((a, b) => b.added.localeCompare(a.added))
+}
+
+/**
+ * Removes the book and its audio. A book that played keeps its fingerprint, so the folder check does not take it again;
+ * one that never played forgets it, so the same PDF (e.g. after OCR or with Kokoro set up) can be added again.
+ */
+export function deleteBook(root: string, id: string): boolean {
+  if (!isBookId(id) || !existsSync(bookDir(root, id))) return false
+  const book = readBook(root, id)
+  rmSync(bookDir(root, id), { recursive: true, force: true })
+  if (book && !isListed(book)) forgetFingerprint(root, book.sha256)
+  return true
+}
+
+function fingerprints(root: string): Record<string, string> {
+  const value = readJson(join(root, FINGERPRINTS))
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, string> : {}
+}
+
+export const knownFingerprints = (root: string): ReadonlySet<string> => new Set(Object.keys(fingerprints(root)))
+
+/** File names of every PDF taken so far (the folder check skips these before downloading) */
+export const knownNames = (root: string): ReadonlySet<string> => new Set(Object.values(fingerprints(root)))
+
+function forgetFingerprint(root: string, sha256: string): void {
+  const { [sha256]: _gone, ...rest } = fingerprints(root)
+  writeJson(join(root, FINGERPRINTS), rest)
+}
+
+export function rememberFingerprint(root: string, sha256: string, name: string): void {
+  mkdirSync(root, { recursive: true })
+  writeJson(join(root, FINGERPRINTS), { ...fingerprints(root), [sha256]: name })
+}
+
+/** The app's listening position, taken only when valid and newer than the stored one */
+export function mergePosition(book: Book, p: unknown): Book {
+  if (!p || typeof p !== 'object') return book
+  const { chapter, seconds, updated } = p as Record<string, unknown>
+  const valid = Number.isInteger(chapter) && (chapter as number) >= 0 && (chapter as number) < book.chapters.length
+    && typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0
+    && typeof updated === 'string' && ISO_TIME.test(updated)
+  if (!valid) return book
+  if (book.position && book.position.updated >= (updated as string)) return book
+  return { ...book, position: { chapter: chapter as number, seconds: seconds as number, updated: updated as string } }
+}
+
+/** The books folder settings from .env, or null when not set up */
+export function shareConfig(env: Readonly<Record<string, string | undefined>>): ShareConfig | null {
+  const share = env.BOOKS_SHARE?.trim()
+  const user = env.BOOKS_SMB_USER?.trim()
+  const password = env.BOOKS_SMB_PASSWORD
+  return share && user && password ? { share, user, password } : null
+}
+
+/** The contents of the `-A` file smbclient reads the sign-in from (the caller writes it with mode 600) */
+export const authFileText = (cfg: ShareConfig): string => `username=${cfg.user}\npassword=${cfg.password}\n`
+
+/** Books (PDF, EPUB, MOBI) in `smbclient -c ls` output; hidden files ignored */
+export function parseShareListing(stdout: string): ShareFile[] {
+  return stdout.split('\n').flatMap(line => {
+    const m = line.match(SMB_BOOK_LINE)
+    return m && !m[1]!.startsWith(HIDDEN_PREFIX) ? [{ name: m[1]!, size: Number(m[2]) }] : []
+  })
+}
+
+/** smbclient's error in one plain sentence (never its own text) */
+export function shareError(detail: string): string {
+  if (detail.includes(LOGON_FAILED)) return SIGN_IN_REFUSED
+  return SMB_UNREACHABLE.test(detail) ? UNREACHABLE : UNREADABLE
+}
+
+const smb = (cfg: ShareConfig, authFile: string, command: string): string[] =>
+  ['smbclient', cfg.share, '-A', authFile, '-c', command]
+
+export async function listShare(cfg: ShareConfig, run: Runner, authFile: string): Promise<{ files: ShareFile[] } | { error: string }> {
+  const r = await run(smb(cfg, authFile, 'ls'), C.SHARE_TIMEOUT_MS)
+  return r.ok ? { files: parseShareListing(r.stdout) } : { error: shareError(`${r.detail ?? ''}\n${r.stdout}`) }
+}
+
+/** Copies one book from the share; names with a quote are refused (they would break the smbclient command) */
+export async function fetchFromShare(cfg: ShareConfig, run: Runner, authFile: string, name: string, dest: string): Promise<boolean> {
+  if (!SHARE_BOOK_NAME.test(name) || dest.includes(QUOTE)) return false
+  const r = await run(smb(cfg, authFile, `get "${name}" "${dest}"`), C.SHARE_TIMEOUT_MS, undefined, dirname(dest))
+  return r.ok
+}
+
+/** The narrator (Lyra, BOOK_NARRATOR_NAME): a female voice of her own (no head's), soft and close; BOOK_VOICE / BOOK_SPEED in the .env override it.
+ * Kokoro blends work too, e.g. BOOK_VOICE=af_sky+af_nicole */
+export function bookVoice(env: Readonly<Record<string, string | undefined>>): { voice: string; speed: number } {
+  return {
+    voice: cleanTtsVoice(env.BOOK_VOICE) ?? C.BOOK_DEFAULT_VOICE,
+    speed: cleanHeadSpeed(env.BOOK_SPEED) ?? C.BOOK_DEFAULT_SPEED,
+  }
+}
+
+/** The dashboard's `narrator: { voice?, speed? }` as .env updates; null when a value is invalid */
+export function cleanNarratorUpdate(raw: unknown): Record<string, string> | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const { voice, speed } = raw as { voice?: unknown; speed?: unknown }
+  const cleanVoice = voice === undefined ? undefined : cleanTtsVoice(voice)
+  const cleanSpeed = speed === undefined ? undefined : cleanHeadSpeed(speed)
+  if (cleanVoice === null || cleanSpeed === null) return null
+  return {
+    ...(cleanVoice === undefined ? {} : { BOOK_VOICE: cleanVoice }),
+    ...(cleanSpeed === undefined ? {} : { BOOK_SPEED: String(cleanSpeed) }),
+  }
+}

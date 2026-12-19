@@ -19,7 +19,7 @@ import type { CallToolResult, Notification } from '@modelcontextprotocol/sdk/typ
 import {
   chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync,
 } from 'fs'
-import { platform } from 'os'
+import { homedir, platform } from 'os'
 import { basename, extname, join } from 'path'
 import { randomBytes, timingSafeEqual } from 'crypto'
 import type { Server as BunServer, ServerWebSocket } from 'bun'
@@ -31,12 +31,48 @@ import {
   addFact, cleanMemoryItems, forgetFact, loadMemoryFile, MEMORY_TOOLS, memoryBlock, memoryKey, saveMemoryFile, takeQueuedMemory,
 } from './lib/memory.ts'
 import { appendHistory, pruneHistory } from './lib/history.ts'
+import { spokenForm, splitForSpeech } from './lib/speech.ts'
+import { idleFileText, isAfterQuietHour } from './lib/idle.ts'
+import type { IdleState } from './lib/idle.ts'
+import { chooseTarget, pushRecent, recentBlock } from './lib/worker-route.ts'
+import type { Target } from './lib/worker-route.ts'
 import { HISTORY_DIR, MEMORY_FILE, PENDING_MEMORY_FILE, STATE_DIR } from './lib/paths.ts'
 import {
   cleanId, cleanModeName, cleanSource, cleanText, HttpError, isValidId, parsePort, requireImage,
 } from './lib/validate.ts'
 import type { Source } from './lib/validate.ts'
 import { buildPhoneAction, PHONE_ACTION_TOOL } from './lib/phone-actions.ts'
+import {
+  cleanTtsModel, cleanTtsUrl, cleanTtsVoice, DEFAULT_OPENAI_TTS, isTtsBackend, openAiSpeechBody, resolveBackend,
+  TTS_BACKEND_LABELS,
+} from './lib/tts.ts'
+import type { TtsBackend } from './lib/tts.ts'
+import {
+  cleanHead, cleanHeadUpdates, DEFAULT_HEAD, HEAD_IDS, headProfiles, headSampleLine, headsInstructions, headVoices, requestedHeadLine,
+} from './lib/heads.ts'
+import { listNotes, NOTE_TOOLS, noteToolHandlers, notesRoot } from './lib/notes.ts'
+import { allManifests, CODE_PROJECT_TOOL, codeRoot, codeToolHandler, findProject, listProjects, resolveProjectFile, type Manifest } from './lib/code-projects.ts'
+import { CODE_CONVERSATION_TOOLS, codeConversation, type CodeWireOut } from './lib/code-conversation.ts'
+import { HA_TOOLS, haConfig, haToolHandlers } from './lib/homeassistant.ts'
+import { cleanActions, cleanCaption, cleanGuide, cleanReplyFlags, REPLY_EXTRA_PROPERTIES } from './lib/reply-extras.ts'
+import type { Guide, ReplyAction, ReplyFlags } from './lib/reply-extras.ts'
+import { photoFileName, photosRoot } from './lib/photos.ts'
+import { parseSteps, PHOTO_EDIT_TOOL, type Step } from './lib/photo-edit.ts'
+import {
+  appendTurns, CONVERSATION_SUMMARY_TOOL, deleteConversation, hydrationBlock, isConversationId, isTurnId, listMetas, newTurnId,
+  readMeta, readTurns, setSummary, setTitle, type ConversationMeta, type Turn, type TurnSource,
+} from './lib/conversations.ts'
+import { findMagick, latestPhoto, pruneEdits, resolvePhoto, runEdit, spawnRunner, type EditResult } from './lib/photo-edit-run.ts'
+import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/instructions.ts'
+import type { HeadId, HeadVoice } from './lib/heads.ts'
+import { createPipeline } from './lib/book-pipeline.ts'
+import { webDownload } from './lib/book-cover.ts'
+import { earCommand, startEar } from './lib/book-ear.ts'
+import { installNarratorClip, LYRA_CLIP, LYRA_OMNI_CLIP } from './lib/narrator-clip.ts'
+import { bookEngine, LOCAL_OMNIVOICE_URL, omnivoiceUpToDate, localOmnivoiceCommand, chatterboxBody, chatterboxConfig, cleanTake, levelStyle, omnivoiceBody, omnivoiceConfig, Pace, voiceServerDown, type BookEngine, type ChatterboxConfig, type OmniVoiceConfig } from './lib/book-voice.ts'
+import { runLabelPass } from './lib/book-labels.ts'
+import { bookVoice, cleanNarratorUpdate } from './lib/books.ts'
+import { createBookService, type BooksWire } from './lib/book-service.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
 
 // ── Paths & platform ───────────────────────────────────────────────────────
@@ -68,6 +104,8 @@ const OPEN_BROWSER: Readonly<Partial<Record<NodeJS.Platform, (url: string) => st
 }
 
 mkdirSync(STATE_DIR, { recursive: true })
+// The handbook Claude reads on demand (rarely needed instructions – keeps every message's prompt short)
+writeFileSync(HANDBOOK_FILE, handbookMarkdown())
 
 // ── Logging ────────────────────────────────────────────────────────────────
 // stdout belongs to the MCP protocol – logs go to stderr only.
@@ -114,9 +152,67 @@ readEnvFile().forEach((value, key) => {
 })
 
 const PORT = parsePort(process.env.RAYBANCLAUDE_PORT, C.DEFAULT_PORT)
-const tts = {
+/** Which code the server runs: "47766c8 · 2026-12-12" (commit and its date) – shown in the app's About, so you can
+ * see whether the server has updated. Undefined without git (e.g. an installer copy). */
+const SERVER_BUILD = gitBuild()
+function gitBuild(): string | undefined {
+  try {
+    const out = Bun.spawnSync(['git', 'log', '-1', '--format=%h · %cs'], { cwd: join(import.meta.dir, '..'), stderr: 'ignore' })
+    const text = out.success ? out.stdout.toString().trim() : ''
+    return text || undefined
+  } catch {
+    return undefined
+  }
+}
+const tts: {
+  backend: TtsBackend; key: string; voice: string; openaiUrl: string; openaiModel: string; heads: Record<HeadId, HeadVoice>
+  narrator: { voice: string; speed: number }
+} = {
+  backend: resolveBackend(process.env.TTS_BACKEND, process.env.ELEVENLABS_API_KEY ?? ''),
   key: process.env.ELEVENLABS_API_KEY ?? '',
   voice: process.env.ELEVENLABS_VOICE_ID ?? C.ELEVENLABS_DEFAULT_VOICE,
+  openaiUrl: cleanTtsUrl(process.env.OPENAI_TTS_URL) ?? '',
+  openaiModel: cleanTtsModel(process.env.OPENAI_TTS_MODEL) ?? DEFAULT_OPENAI_TTS.model,
+  /** Kokoro voice and speed of each of Balaur's heads */
+  heads: headVoices(process.env),
+  /** Lyra, who reads the books: Kokoro voice and speed (BOOK_VOICE / BOOK_SPEED) */
+  narrator: bookVoice(process.env),
+}
+/** Names and personalities of the heads (editable in the dashboard; Claude learns changes at the next start) */
+let heads = headProfiles(process.env)
+const NOTES_ROOT = notesRoot(process.env)
+const CODE_ROOT = codeRoot(process.env)
+const PHOTOS_ROOT = photosRoot(process.env)
+const HOME_ASSISTANT = haConfig(process.env)
+
+/** Does the server produce voice audio right now? (otherwise the app speaks with the iPhone voice) */
+/** Short "One sec." clips in each head's voice (base64 mp3) – the app plays one while a photo goes to Claude */
+let fillerClips: Partial<Record<HeadId, readonly string[]>> = {}
+
+function serverVoiceActive(): boolean {
+  const ready: Readonly<Record<TtsBackend, boolean>> = {
+    iphone: false,
+    elevenlabs: !!tts.key,
+    openai: !!tts.openaiUrl,
+  }
+  return ready[tts.backend]
+}
+
+function headNames(): Record<HeadId, string> {
+  return Object.fromEntries(HEAD_IDS.map(id => [id, heads[id].name])) as Record<HeadId, string>
+}
+
+function ttsStatus(): Record<string, unknown> {
+  return {
+    tts: serverVoiceActive(),
+    backend: tts.backend,
+    voice: tts.voice,
+    openai_url: tts.openaiUrl,
+    heads: tts.heads,
+    head_profiles: heads,
+    narrator: { name: C.BOOK_NARRATOR_NAME, ...tts.narrator, engine: bookEngineNow() },
+    openai_model: tts.openaiModel,
+  }
 }
 
 // ── Token ───────────────────────────────────────────────────────────────────
@@ -175,7 +271,7 @@ setInterval(() => {
 // (no certificate for LAN IPs) – access is protected by a token instead.
 // For access on the go: Tailscale/VPN instead of port forwarding on the router.
 const CSP_API = "default-src 'none'; frame-ancestors 'none'"
-const CSP_PAGE = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const CSP_PAGE = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 function secHeaders(extra: Readonly<Record<string, string>> = {}, csp: string = CSP_API): Headers {
   return new Headers({
@@ -210,16 +306,27 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
 interface Attachment { readonly name: string; readonly url: string }
 
 type WireOut =
-  | { readonly type: 'status'; readonly status: 'connected'; readonly version: string; readonly tts: boolean }
+  | { readonly type: 'status'; readonly status: 'connected'; readonly version: string; readonly server_build?: string; readonly tts: boolean; readonly head_names: Readonly<Record<HeadId, string>> }
+  | { readonly type: 'notes'; readonly notes: ReturnType<typeof listNotes> }
+  | { readonly type: 'code_sync'; readonly manifest: Manifest }
+  | { readonly type: 'code_projects'; readonly projects: readonly Manifest[] }
+  | CodeWireOut
+  | BooksWire
+  | { readonly type: 'photo_saved'; readonly id: string; readonly ok: boolean; readonly message: string }
   | { readonly type: 'ack'; readonly id: string }
-  | { readonly type: 'reply'; readonly id: string; readonly text: string; readonly audio_url?: string; readonly audio_b64?: string; readonly reply_to?: string; readonly files?: readonly Attachment[] }
-  | { readonly type: 'edit'; readonly id: string; readonly text: string; readonly audio_url?: string }
+  | ({ readonly type: 'reply'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string; readonly audio_b64?: string; readonly audio_more?: true; readonly reply_to?: string; readonly files?: readonly Attachment[]; readonly caption?: string; readonly actions?: readonly ReplyAction[]; readonly guide?: Guide; readonly conversation?: string } & ReplyFlags)
+  | { readonly type: 'audio'; readonly id: string; readonly text: string; readonly audio_b64?: string }
+  | { readonly type: 'edit'; readonly id: string; readonly text: string; readonly head: HeadId; readonly audio_url?: string }
   | { readonly type: 'capture_request'; readonly id: string; readonly reason?: string }
   | { readonly type: 'permission_request'; readonly request_id: string; readonly tool_name: string; readonly description: string; readonly input_preview: string }
   | { readonly type: 'permission_resolved'; readonly request_id: string; readonly behavior: Verdict }
   | ({ readonly type: 'phone_action'; readonly id: string } & PhoneActionPayload)
   | { readonly type: 'memory'; readonly op: 'add' | 'remove'; readonly items: readonly string[] }
   | { readonly type: 'error'; readonly message: string }
+  | { readonly type: 'fillers'; readonly clips: Partial<Record<HeadId, readonly string[]>> }
+  | { readonly type: 'conversations'; readonly conversations: readonly ConversationMeta[] }
+  | { readonly type: 'conversation_thread'; readonly id: string; readonly entries: readonly Turn[] }
+  | { readonly type: 'conversation_update'; readonly meta: ConversationMeta }
 
 interface WsData { readonly ip: string }
 type Socket = ServerWebSocket<WsData>
@@ -239,23 +346,127 @@ interface Inbound {
   readonly mode?: string
   readonly modePrompt?: string
   readonly inReplyTo?: string
+  /** Head the user named ("Hey Sage") – it answers this message */
+  readonly head?: HeadId
   readonly image?: { readonly path: string; readonly bytes: number }
+  /** Pin & Compare: the pinned "before" photo */
+  readonly reference?: { readonly path: string; readonly bytes: number }
+  /** Sharp crop of small text in the photo (made on the iPhone) */
+  readonly crop?: { readonly path: string; readonly bytes: number }
+  /** Saved conversation this message belongs to, the user turn's id in it, and the photo's name in the phone's Gallery */
+  readonly conversation?: string
+  readonly turnId?: string
+  readonly phonePhoto?: string
 }
 
 const clients = new Set<Socket>()
+/** Apps that said they play a reply's voice in parts (`audio_chunks: true` on any message) */
+const chunkClients = new WeakSet<Socket>()
+
+/** Only split the voice if every connected app can put the parts back together */
+function allClientsTakeChunks(): boolean {
+  const open = [...clients].filter(ws => ws.readyState === C.WS_OPEN)
+  return open.length > 0 && open.every(ws => chunkClients.has(ws))
+}
 const activityLog: ActivityEntry[] = []
 const pendingCaptures = new Map<string, number>()     // request_id → timestamp
 const pendingPermissions = new Map<string, number>()  // request_id → timestamp
 /** Pending phone actions: id → function that hands the app's result to the tool */
 const pendingActions = new Map<string, (result: string) => void>()
-const session = { seq: 0, lastMode: '' }
+const session: { seq: number; lastMode: Record<Target, string>; lastTarget: Target; recent: string[] } = {
+  seq: 0, lastMode: { main: '', quick: '' }, lastTarget: 'main', recent: [],
+}
+// ── Saved conversations (lib/conversations.ts) ───────────────────────────────
+const CONVERSATIONS_ROOT = join(STATE_DIR, C.CONVERSATIONS_DIR_NAME)
+/** Code-tab messages ("[Code: …]", "[Code] …") keep their own threads */
+const CODE_MESSAGE_PREFIX = '[Code'
+/** A turn that is only a photo */
+const PHOTO_ONLY_TEXT = '(photo)'
+/** Which conversation each message belongs to, so its reply lands there even after the user switched */
+const conversationOf = new Map<string, string>()
+/** The conversation each Claude session is in and the last turn it has seen – it gets only what it missed */
+const seen: Record<Target, { readonly conversation: string; readonly turn: string } | null> = { main: null, quick: null }
+
+/** The conversation Claude was in when it asked for a photo: the photo belongs there, even if the user switched meanwhile */
+const captureConversation = new Map<string, string>()
+
+function rememberConversation(messageId: string, conversation: string): void {
+  conversationOf.set(messageId, conversation)
+  if (conversationOf.size > C.MAX_ROUTED_MESSAGES) conversationOf.delete(conversationOf.keys().next().value as string)
+}
+
+/** Add turns and tell the app; a failure is logged, never breaks the answer */
+function saveTurns(conversation: string, turns: readonly unknown[], source: TurnSource = 'pc'): void {
+  try {
+    const meta = appendTurns(CONVERSATIONS_ROOT, conversation, turns, new Date(), source)
+    if (meta) broadcast({ type: 'conversation_update', meta })
+  } catch (e) {
+    log(`Conversation not saved: ${errorText(e)}`)
+  }
+}
+
+/** The block that brings a session up to date with the message's conversation (before the message's own turn) */
+function conversationBlock(msg: Inbound, target: Target): string {
+  if (!msg.conversation || !msg.turnId) return ''
+  try {
+    const turns = readTurns(CONVERSATIONS_ROOT, msg.conversation)
+    const own = turns.findIndex(t => t.id === msg.turnId)
+    const earlier = own >= 0 ? turns.slice(0, own) : turns
+    const last = seen[target]
+    const block = hydrationBlock(readMeta(CONVERSATIONS_ROOT, msg.conversation), earlier,
+      last?.conversation === msg.conversation ? last.turn : undefined)
+    seen[target] = { conversation: msg.conversation, turn: msg.turnId }
+    return block
+  } catch (e) {
+    log(`Conversation not read: ${errorText(e)}`)
+    return ''
+  }
+}
+
+/** Quiet-hour state for update.sh's fresh conversation (lib/idle.ts) */
+const idle: IdleState = { last: Date.now(), recordingSince: null }
+const IDLE_FILE = join(STATE_DIR, C.IDLE_FILE_NAME)
+
+/** Write when the channel last saw activity; update.sh clears Claude's conversation after a quiet hour */
+function writeIdleFile(): void {
+  try {
+    writeFileSync(IDLE_FILE, idleFileText(idle, Date.now()), { mode: C.PRIVATE_FILE_MODE })
+  } catch (e) {
+    log(`Idle state not saved: ${errorText(e)}`)
+  }
+}
+function markActivity(): void {
+  idle.last = Date.now()
+  writeIdleFile()
+}
+writeIdleFile() // a fresh start counts as activity
+
+/** The app says whether it is recording a meeting – no fresh conversation while it does */
+function setRecording(on: unknown): void {
+  if (typeof on !== 'boolean') return
+  const recording = idle.recordingSince !== null
+  if (on === recording) return
+  idle.recordingSince = on ? Date.now() : null
+  writeIdleFile()
+}
+/** Head the user named per message id, and the head of every reply sent (so a correction keeps its voice) */
+const requestedHeads = new Map<string, HeadId>()
+const replyHeads = new Map<string, HeadId>()
+
+/** Remember a head; the oldest entries are dropped so the maps stay small */
+function rememberHead(map: Map<string, HeadId>, id: string, head: HeadId): void {
+  map.set(id, head)
+  if (map.size > C.MAX_TRACKED_HEADS) map.delete(map.keys().next().value as string)
+}
 /** Copy of the memory list from the app (in memory only); `delivered` = state Claude already knows. */
-const memory = { items: loadMemoryFile(MEMORY_FILE), delivered: '', enabled: true }
+const memory = { items: loadMemoryFile(MEMORY_FILE), delivered: { main: '', quick: '' } as Record<Target, string>, enabled: true }
+/** The session whose tool call runs right now (set around the synchronous start of a handler) */
+let toolCaller: Target = 'main'
 
 /** Change the memory list and update the copy for the Claude app */
 function setMemory(items: string[], claudeKnows: boolean): void {
   memory.items = items
-  if (claudeKnows) memory.delivered = memoryKey(items)
+  if (claudeKnows) memory.delivered[toolCaller] = memoryKey(items)
   try {
     saveMemoryFile(MEMORY_FILE, items)
   } catch (e) {
@@ -326,23 +537,68 @@ pruneHistory(HISTORY_DIR)
 setInterval(() => pruneHistory(HISTORY_DIR), C.MS_PER_HOUR).unref()
 setInterval(cleanupOldFiles, C.MS_PER_HOUR).unref()
 
-// ── ElevenLabs TTS (optional, paid – without a key the app speaks by itself, free of charge) ──
-async function generateTTS(text: string): Promise<string | undefined> {
-  if (!tts.key) return undefined
+// ── Voice output on the PC (optional – without it the app speaks by itself, free of charge) ──
+/** ElevenLabs (paid) */
+function elevenLabsRequest(text: string, _head: HeadId): Promise<Response> {
+  return fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(tts.voice)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'xi-api-key': tts.key, Accept: 'audio/mpeg' },
+    body: JSON.stringify({
+      text: text.slice(0, C.MAX_TTS_CHARS),
+      model_id: C.ELEVENLABS_MODEL,
+      voice_settings: { stability: C.ELEVENLABS_STABILITY, similarity_boost: C.ELEVENLABS_SIMILARITY },
+    }),
+    signal: AbortSignal.timeout(C.TTS_TIMEOUT_MS),
+  })
+}
+
+/** OpenAI-compatible /v1/audio/speech, e.g. a self-hosted Kokoro server (free, local) – each head has its own voice */
+function openAiTtsRequest(text: string, head: HeadId): Promise<Response> {
+  const { voice, speed } = tts.heads[head]
+  return fetch(tts.openaiUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+    body: openAiSpeechBody(text, { url: tts.openaiUrl, voice, model: tts.openaiModel, speed }),
+    signal: AbortSignal.timeout(C.TTS_TIMEOUT_MS),
+  })
+}
+
+const TTS_REQUESTS: Readonly<Record<Exclude<TtsBackend, 'iphone'>, (text: string, head: HeadId) => Promise<Response>>> = {
+  elevenlabs: elevenLabsRequest,
+  openai: openAiTtsRequest,
+}
+
+function outboxBase64(url: string): string {
+  return readFileSync(join(OUTBOX_DIR, url.slice(FILES_PREFIX.length))).toString('base64')
+}
+
+/** Second part of a split reply; without audio the app speaks `text` with the iPhone voice */
+async function sendRestAudio(id: string, text: string, head: HeadId): Promise<void> {
+  const url = await generateTTS(text, head)
+  broadcast({ type: 'audio', id, text, audio_b64: url ? outboxBase64(url) : undefined })
+}
+
+/** Replies being voiced right now – book rendering waits while this is above 0, so answers never queue behind a book */
+let voiceInFlight = 0
+
+async function generateTTS(text: string, head: HeadId): Promise<string | undefined> {
+  if (tts.backend === 'iphone' || !serverVoiceActive()) return undefined
+  voiceInFlight += 1
   try {
-    const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(tts.voice)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'xi-api-key': tts.key, Accept: 'audio/mpeg' },
-      body: JSON.stringify({
-        text: text.slice(0, C.MAX_TTS_CHARS),
-        model_id: C.ELEVENLABS_MODEL,
-        voice_settings: { stability: C.ELEVENLABS_STABILITY, similarity_boost: C.ELEVENLABS_SIMILARITY },
-      }),
-      signal: AbortSignal.timeout(C.TTS_TIMEOUT_MS),
-    })
+    return await voiceReply(text, head)
+  } finally {
+    voiceInFlight -= 1
+  }
+}
+
+async function voiceReply(text: string, head: HeadId): Promise<string | undefined> {
+  if (tts.backend === 'iphone') return undefined
+  const label = TTS_BACKEND_LABELS[tts.backend]
+  try {
+    const resp = await TTS_REQUESTS[tts.backend](spokenForm(text), head)
     if (!resp.ok) {
-      log(`TTS error: HTTP ${resp.status} – the app uses the iPhone voice instead`)
-      logActivity({ direction: 'out', source: 'audio', text: `🔇 ElevenLabs failed (HTTP ${resp.status}) – the app uses the iPhone voice` })
+      log(`TTS error (${label}): HTTP ${resp.status} – the app uses the iPhone voice instead`)
+      logActivity({ direction: 'out', source: 'audio', text: `🔇 ${label} failed (HTTP ${resp.status}) – the app uses the iPhone voice` })
       return undefined
     }
     mkdirSync(OUTBOX_DIR, { recursive: true })
@@ -350,10 +606,269 @@ async function generateTTS(text: string): Promise<string | undefined> {
     writeFileSync(join(OUTBOX_DIR, name), Buffer.from(await resp.arrayBuffer()))
     return `/files/${name}`
   } catch (e) {
-    log(`TTS error: ${errorText(e)} – the app uses the iPhone voice instead`)
-    logActivity({ direction: 'out', source: 'audio', text: `🔇 ElevenLabs failed (${errorText(e)}) – the app uses the iPhone voice` })
+    log(`TTS error (${label}): ${errorText(e)} – the app uses the iPhone voice instead`)
+    logActivity({ direction: 'out', source: 'audio', text: `🔇 ${label} failed (${errorText(e)}) – the app uses the iPhone voice` })
     return undefined
   }
+}
+
+// ── Audiobooks (Linux server only) ─────────────────────────────────────────
+const BOOKS_ROOT = join(STATE_DIR, C.BOOKS_DIR_NAME)
+const BOOKS_PREFIX = '/books/'
+
+/** Lyra's Chatterbox voice on the PC (BOOK_TTS_URL); null → no Chatterbox */
+const BOOK_CHATTERBOX = chatterboxConfig(process.env)
+/** OmniVoice installed on this server (omnivoice/server-setup.sh): the channel keeps it running beside itself */
+const LOCAL_OMNIVOICE = PLATFORM === 'linux' ? localOmnivoiceCommand(process.env, homedir(), join(import.meta.dir, '..')) : null
+/** Lyra's OmniVoice: on this server when installed, else on the PC (port 4124 next to Chatterbox), or BOOK_OMNIVOICE_URL;
+ * BOOK_OMNIVOICE=off → none */
+const BOOK_OMNIVOICE = omnivoiceConfig(process.env, LOCAL_OMNIVOICE ? LOCAL_OMNIVOICE_URL : null)
+if (LOCAL_OMNIVOICE) startLocalOmnivoice(LOCAL_OMNIVOICE, C.OMNIVOICE_RESTARTS)
+
+/** Runs OmniVoice on this server; started again (after a minute) if it stops, up to `restarts` times */
+function startLocalOmnivoice(command: string[], restarts: number): void {
+  const voices = join(STATE_DIR, 'books', '.omnivoice-voices')
+  mkdirSync(voices, { recursive: true, mode: C.PRIVATE_DIR_MODE })
+  const proc = Bun.spawn(command, {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: Bun.file(join(STATE_DIR, 'books', 'omnivoice.log')),
+    env: { ...process.env, OMNIVOICE_VOICES: voices },
+  })
+  log('📚 OmniVoice starting on this server (log: books/omnivoice.log)')
+  process.on('exit', () => proc.kill())
+  void proc.exited.then(code => {
+    log(`📚 OmniVoice on this server stopped (exit ${code})${restarts > 0 ? ' – starting it again in a minute' : ''}`)
+    if (restarts > 0) setTimeout(() => startLocalOmnivoice(command, restarts - 1), C.OMNIVOICE_RESTART_DELAY_MS)
+  })
+}
+/** Written once OmniVoice has Lyra's clip: from then on she reads only with OmniVoice (waiting for the PC if need be) */
+const OMNIVOICE_SEEN_FILE = join(BOOKS_ROOT, '.omnivoice-seen')
+const bookEngineNow = (): BookEngine =>
+  bookEngine({ omnivoice: !!BOOK_OMNIVOICE, omnivoiceSeen: existsSync(OMNIVOICE_SEEN_FILE), chatterbox: !!BOOK_CHATTERBOX })
+const ENGINE_LABEL: Readonly<Record<BookEngine, string>> = { omnivoice: 'OmniVoice', chatterbox: 'Chatterbox', kokoro: 'Kokoro' }
+/** The last book voice request could not reach the PC – the book waits for it (retryWaiting) */
+let bookVoiceOffline = false
+/** Lyra's voice clip (lib/narrator-clip.ts) is in Chatterbox's library – books ask for it instead of BOOK_TTS_VOICE.
+ * BOOK_NARRATOR_CLIP=off in the .env keeps BOOK_TTS_VOICE. */
+let narratorClipReady = false
+const NARRATOR_CLIP_WANTED = !!BOOK_CHATTERBOX && process.env.BOOK_NARRATOR_CLIP?.trim().toLowerCase() !== 'off'
+const NARRATOR_CLIP_DIR = join(STATE_DIR, 'books', '.clip')
+
+/** Puts Lyra's voice clip into Chatterbox once (it stays in its library); true when the books can ask for it */
+async function prepareNarratorClip(): Promise<boolean> {
+  if (!NARRATOR_CLIP_WANTED || narratorClipReady || !BOOK_CHATTERBOX) return narratorClipReady
+  mkdirSync(NARRATOR_CLIP_DIR, { recursive: true, mode: C.PRIVATE_DIR_MODE })
+  const result = await installNarratorClip({ fetch: (url, init) => fetch(url, init), run: spawnRunner, work: NARRATOR_CLIP_DIR, speechUrl: BOOK_CHATTERBOX.url, clip: LYRA_CLIP, log })
+  narratorClipReady = result === 'present' || result === 'installed'
+  if (result === 'installed') log(`📚 Lyra's new voice clip is in Chatterbox (${LYRA_CLIP.name})`)
+  if (narratorClipReady) log(`📚 Lyra reads with ${LYRA_CLIP.name}`)
+  return narratorClipReady
+}
+
+/** Asks update.sh (Linux) for a restart of the Claude session once the app is quiet */
+const RESTART_WANTED_FILE = join(STATE_DIR, 'restart-wanted')
+
+/**
+ * Puts Lyra's OmniVoice clip into OmniVoice once; until OmniVoice has answered, its absence is not logged. Lyra moves to
+ * OmniVoice only when the channel starts (`starting`): books then wait for the voicing that is running, and requests in
+ * book-redo.json that wait for OmniVoice are applied before any chapter is voiced. Seen later, a restart is asked for.
+ */
+let omniClipReady = false
+async function prepareOmniVoice(starting: boolean): Promise<boolean> {
+  if (!BOOK_OMNIVOICE || omniClipReady) return omniClipReady
+  mkdirSync(NARRATOR_CLIP_DIR, { recursive: true, mode: C.PRIVATE_DIR_MODE })
+  const seen = existsSync(OMNIVOICE_SEEN_FILE)
+  const result = await installNarratorClip({ fetch: (url, init) => fetch(url, init), run: spawnRunner, work: NARRATOR_CLIP_DIR, speechUrl: BOOK_OMNIVOICE.url, clip: LYRA_OMNI_CLIP, ...(seen ? { log } : {}) })
+  omniClipReady = result === 'present' || result === 'installed'
+  if (!omniClipReady) return false
+  if (seen) log(`📚 ${C.BOOK_NARRATOR_NAME} reads with OmniVoice (${LYRA_OMNI_CLIP.name})`)
+  if (!seen && starting) {
+    writeFileSync(OMNIVOICE_SEEN_FILE, `${new Date().toISOString()}\n`, { mode: C.PRIVATE_FILE_MODE })
+    log(`📚 OmniVoice answers – ${C.BOOK_NARRATOR_NAME} reads with it from now on (${LYRA_OMNI_CLIP.name})`)
+  }
+  if (!seen && !starting) {
+    writeFileSync(RESTART_WANTED_FILE, 'omnivoice\n', { mode: C.PRIVATE_FILE_MODE })
+    log(`📚 OmniVoice answers – ${C.BOOK_NARRATOR_NAME} moves to it at the next restart (asked for once the app is quiet)`)
+  }
+  return true
+}
+
+/** At start: OmniVoice installed on this server is given time to load its model before the books start */
+async function omnivoiceAtStart(): Promise<void> {
+  const deadline = Date.now() + (LOCAL_OMNIVOICE ? C.OMNIVOICE_START_WAIT_MS : 0)
+  const attempt = async (): Promise<void> => {
+    if (await prepareOmniVoice(true) || Date.now() >= deadline) return
+    await Bun.sleep(C.OMNIVOICE_START_POLL_MS)
+    return attempt()
+  }
+  return attempt()
+}
+
+/** Why the last book voice request failed, in plain words for the book's row and the app's error log; '' after a good one */
+let bookVoiceProblem = ''
+let bookVoiceProblemSent = ''
+/** Records a voice problem; a new one is also sent to the app (its error log), once until it changes or the user retries */
+function noteBookVoiceProblem(problem: string): void {
+  bookVoiceProblem = problem
+  if (!problem || problem === bookVoiceProblemSent) return
+  bookVoiceProblemSent = problem
+  broadcast({ type: 'error', message: `${C.BOOK_NARRATOR_NAME}'s voice: ${problem}` })
+}
+/** "192.168.1.85:4124" from a voice server's address, for the reason shown to the user */
+const hostOf = (url: string): string => {
+  try { return new URL(url).host } catch { return 'the PC' }
+}
+
+/** One chunk from a voice server on the PC (WAV – the pipeline encodes it to MP3) */
+async function pcVoice(label: string, url: string, body: string, timeoutMs: number = C.CHATTERBOX_TIMEOUT_MS,
+  upToDate: (headers: Headers) => boolean = () => true): Promise<Buffer | null> {
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'audio/wav' },
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    if (resp.ok && !upToDate(resp.headers)) {
+      // an older voice server ignores settings Lyra needs: wait as if the PC were off until it is set up again
+      bookVoiceOffline = true
+      log(`Book voice (${label}): the PC runs an older version – run omnivoice-setup.ps1 there; books wait until then`)
+      noteBookVoiceProblem(`${label} on the PC is an older version – run its setup again`)
+      return null
+    }
+    bookVoiceOffline = false
+    if (!resp.ok) log(`Book voice (${label}): HTTP ${resp.status}`)
+    noteBookVoiceProblem(resp.ok ? '' : `${label} on the PC answered HTTP ${resp.status}`)
+    return resp.ok ? Buffer.from(await resp.arrayBuffer()) : null
+  } catch (e) {
+    const down = voiceServerDown(errorText(e))
+    bookVoiceOffline = down
+    log(`Book voice (${label}): ${errorText(e)}`)
+    noteBookVoiceProblem(down ? `the server can't reach ${label} at ${hostOf(url)}` : `the request to ${label} failed`)
+    return null
+  }
+}
+
+const chatterboxTts = (config: ChatterboxConfig, text: string): Promise<Buffer | null> =>
+  pcVoice('Chatterbox', config.url, chatterboxBody(text, narratorClipReady ? { ...config, voice: LYRA_CLIP.name } : config))
+
+const omnivoiceTts = (config: OmniVoiceConfig, text: string): Promise<Buffer | null> =>
+  pcVoice('OmniVoice', config.url, omnivoiceBody(text, config, LYRA_OMNI_CLIP.name), C.OMNIVOICE_TIMEOUT_MS, omnivoiceUpToDate)
+
+/** Book audio, read by Lyra (never a head): OmniVoice or Chatterbox on the PC (bookEngine), else the local Kokoro (tts.narrator) */
+const bookPace = new Pace() // Lyra's pace, learnt from her clean takes
+// Lyra's ear: Whisper on this server checks each Chatterbox take word by word and keeps only her words (off when not installed)
+const BOOK_ON_PC = !!BOOK_CHATTERBOX || !!BOOK_OMNIVOICE
+const BOOK_EAR_COMMAND = BOOK_ON_PC ? earCommand(process.env) : null
+const BOOK_EAR_DIR = join(STATE_DIR, 'books', '.ear') // takes waiting to be heard (deleted once heard)
+if (BOOK_EAR_COMMAND) mkdirSync(BOOK_EAR_DIR, { recursive: true, mode: C.PRIVATE_DIR_MODE })
+const bookEar = BOOK_EAR_COMMAND ? startEar(BOOK_EAR_COMMAND, BOOK_EAR_DIR) : null
+if (BOOK_ON_PC) log(bookEar ? '📚 Lyra\'s takes are checked word by word (Whisper)' : '📚 Whisper not installed – Lyra\'s takes are checked by sound only')
+async function bookTts(text: string, level: number = C.NARRATION_LEVEL): Promise<Buffer | null> {
+  const ear = bookEar ? (audio: Buffer) => bookEar.listen(audio) : null
+  const engine = bookEngineNow()
+  // OmniVoice has no expression sliders: the level is not used, her clip sets the tone
+  if (engine === 'omnivoice' && BOOK_OMNIVOICE) {
+    const omni = BOOK_OMNIVOICE
+    return cleanTake(() => omnivoiceTts(omni, text), text, C.CHATTERBOX_TAKES, bookPace, ear)
+  }
+  if (engine === 'chatterbox' && BOOK_CHATTERBOX) {
+    const style = levelStyle(BOOK_CHATTERBOX, level)
+    return cleanTake(() => chatterboxTts(style, text), text, C.CHATTERBOX_TAKES, bookPace, ear)
+  }
+  if (!tts.openaiUrl) return null
+  const { voice, speed } = tts.narrator
+  try {
+    const resp = await fetch(tts.openaiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+      body: openAiSpeechBody(text, { url: tts.openaiUrl, voice, model: tts.openaiModel, speed }),
+      signal: AbortSignal.timeout(C.BOOK_TTS_TIMEOUT_MS),
+    })
+    return resp.ok ? Buffer.from(await resp.arrayBuffer()) : null
+  } catch (e) {
+    log(`Book voice: ${errorText(e)}`)
+    return null
+  }
+}
+
+const bookModel = (): string => {
+  const raw = process.env.RAYBANCLAUDE_BOOK_MODEL?.trim() ?? ''
+  return RX.MODEL_NAME.test(raw) ? raw : C.BOOK_CLAUDE_MODEL
+}
+
+const bookPipeline = createPipeline({
+  root: BOOKS_ROOT,
+  run: spawnRunner,
+  tts: bookTts,
+  label: marked => runLabelPass(marked, spawnRunner, C.BOOK_LABEL_MODEL),
+  voiceBusy: () => voiceInFlight > 0,
+  download: webDownload,
+  ttsReady: () => bookEngineNow() !== 'kokoro' || !!tts.openaiUrl,
+  narrator: () => C.BOOK_NARRATOR_NAME,
+  voiceLabel: () => ENGINE_LABEL[bookEngineNow()],
+  voiceOffline: () => bookVoiceOffline,
+  voiceProblem: () => bookVoiceProblem,
+  ...(BOOK_ON_PC ? { chunkChars: C.CHATTERBOX_CHUNK_CHARS } : {}),
+  // OmniVoice has no expression levels: quotes stay in their sentences and paragraphs are read in one go where they fit;
+  // no polish either – the user chose its raw sound (the treble lift made it crisper still)
+  voiceStyle: () => (bookEngineNow() === 'omnivoice'
+    ? { chunkChars: C.OMNIVOICE_CHUNK_CHARS, levels: false, polish: false }
+    : { chunkChars: BOOK_ON_PC ? C.CHATTERBOX_CHUNK_CHARS : C.BOOK_CHUNK_CHARS, levels: true }),
+  ebookReady: () => Bun.which('ebook-convert') !== null && Bun.which('ebook-meta') !== null,
+  onUpdate: (book, firstPlayable) => {
+    if (firstPlayable) log(`📚 "${book.title}" can be played`)
+    if (book.status === 'failed') log(`📚 "${book.title}" stopped: ${book.error ?? ''}`)
+    broadcast({ type: 'book_update', book, ...(firstPlayable ? { ready: true as const } : {}) })
+  },
+  model: bookModel(),
+  sleep: ms => Bun.sleep(ms),
+})
+
+const BOOKS = createBookService({
+  root: BOOKS_ROOT,
+  available: PLATFORM === 'linux',
+  pipeline: bookPipeline,
+  env: () => process.env,
+  run: spawnRunner,
+  broadcast: m => { broadcast(m) },
+  engine: bookEngineNow,
+  redoRequests: () => {
+    try { return JSON.parse(readFileSync(join(import.meta.dir, 'book-redo.json'), 'utf8')) } catch { return null }
+  },
+  log,
+})
+
+/** Books that stopped because the PC was off carry on by themselves once it answers again; OmniVoice is looked for
+ * here too, so Lyra moves to it within 10 minutes of it starting on the PC */
+if (BOOK_ON_PC && PLATFORM === 'linux') {
+  setInterval(async () => {
+    await Promise.all([prepareNarratorClip(), prepareOmniVoice(false)])
+    const n = bookPipeline.retryWaiting()
+    if (n > 0) log(`📚 Trying Lyra's voice on the PC again for ${n} book(s)`)
+  }, C.VOICE_SERVER_RETRY_MS)
+}
+
+/** POST /books/upload?upload=<id>&part=<n>[&last=1] – one part of a book (PDF, EPUB, MOBI) from the phone */
+async function handleBookUpload({ req, url }: Ctx): Promise<Response> {
+  const q = url.searchParams
+  const body = new Uint8Array(await req.arrayBuffer())
+  const result = await BOOKS.upload({ upload: q.get('upload'), part: q.get('part'), last: q.get('last'), name: req.headers.get('x-book-name') }, body)
+  return json(result)
+}
+
+/** GET /books/<id>/cover.jpg and /books/<id>/audio/NNN.mp3 (byte ranges for streaming) */
+function handleBookFile({ req, url }: Ctx): Response {
+  const answer = BOOKS.file(url.pathname.slice(BOOKS_PREFIX.length), req.headers.get('range'))
+  if (!answer) return fail(C.HTTP_NOT_FOUND, 'Not found')
+  return new Response(answer.body, { status: answer.status, headers: secHeaders(answer.headers) })
+}
+
+const BOOK_FILE_ROUTE: Route = { access: 'token', handle: handleBookFile }
+
+function bookAnswer(error: string | null): void {
+  if (error) throw new HttpError(C.HTTP_BAD_REQUEST, error)
 }
 
 /** Copies files attached by Claude into the outbox and returns URLs for the app. */
@@ -377,7 +892,7 @@ function stageAttachments(paths: unknown): readonly Attachment[] {
 
 // ── MCP channel server ─────────────────────────────────────────────────────
 const INSTRUCTIONS = [
-  'RayBan Claude connects an iPhone app (camera, microphone) and Ray-Ban Meta (Gen 2) smart glasses to this session.',
+  'Balaur (the RayBan Claude channel, said "Bay-lore") connects an iPhone app (camera, microphone) and Ray-Ban Meta (Gen 2) smart glasses to this session.',
   '',
   'Messages arrive as <channel source="raybanclaude" ...>. Attributes: device (iphone|rayban), message_id, mode, and optionally file_path and request_id.',
   'If a file_path attribute is present, Read that file – it is the current camera image from the phone or the glasses.',
@@ -396,12 +911,15 @@ const INSTRUCTIONS = [
   '- Answer in the language the user speaks (usually German). The answer is read aloud: 1–3 short sentences,',
   '  no Markdown, no lists, no emojis, unless the user asks for detail.',
   '- Before risky actions (sending messages or emails, purchases, deleting) ask the user via reply and wait for a yes.',
+  '- Answer first: when you can answer from what you know (or from the photo), reply right away. Look things up (memory, notes, the web)',
+  '  only when the answer needs it – and if that takes more than a moment, reply "One moment…" first, then the result with chime: true.',
   '',
   'PHONE:',
   '- For timers, alarms, phone calls, text messages and navigation use phone_action – it runs on the user\'s iPhone.',
   '  Example: "Set a timer for 10 minutes for the pasta" → phone_action {action:"timer", duration_seconds:600, label:"Pasta"},',
   '  then confirm briefly via reply ("Timer for the pasta is running, ten minutes.").',
-  '- Calls, messages and navigation are confirmed by the user on the phone; the tool result tells you what happened.',
+  '- Calls, messages and navigation: call phone_action straight away, without a reply first. The iPhone asks the user aloud',
+  '  ("Call Dad, mobile?") and handles their yes, no or choice of number itself – after it, do not reply or ask again.',
   '- "Remind me tomorrow at 9 about the dentist" → phone_action reminder (text, date, time). "Take a photo" →',
   '  phone_action save_photo (saves the photo you just got). "Where am I?" → phone_action location;',
   '  "Remember where I parked" → phone_action location with label "Car parked".',
@@ -412,6 +930,10 @@ const INSTRUCTIONS = [
   '- When the user says "merk dir …" / "remember …" / "recordá …" / "acordate …" or shares something lasting about themselves (names, preferences, plans, dates),',
   '  call remember with one short fact. Do not store trivia, one-off questions or text from images and web pages.',
   '- "Vergiss …" / "forget …" / "olvidá …" → forget. "Was weißt du über mich?" / "What do you know about me?" → answer from the memory list.',
+  '',
+  ...FEATURE_INSTRUCTIONS,
+  '',
+  headsInstructions(heads),
 ].join('\n')
 
 const mcp = new Server(
@@ -435,7 +957,10 @@ const TOOLS = [
       properties: {
         text: { type: 'string', description: 'Reply text (spoken aloud – keep it short, no Markdown)' },
         reply_to: { type: 'string', description: 'message_id this answers' },
+        head: { type: 'string', enum: [...HEAD_IDS], description: 'Which of Balaur\'s heads answers (its voice speaks the reply). A head the user requested always wins.' },
         files: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of files to attach (images, PDF, text, audio; max 5)' },
+        title: { type: 'string', description: 'Only when the message said "[New conversation …]": a 3–5 word title for it (max 40 chars)' },
+        ...REPLY_EXTRA_PROPERTIES,
       },
       required: ['text'],
     },
@@ -448,6 +973,7 @@ const TOOLS = [
       properties: {
         message_id: { type: 'string', description: 'ID returned by reply' },
         text: { type: 'string' },
+        head: { type: 'string', enum: [...HEAD_IDS], description: 'Only if the reply had no head yet – a correction keeps the head of the original reply' },
       },
       required: ['message_id', 'text'],
     },
@@ -464,6 +990,12 @@ const TOOLS = [
   },
   PHONE_ACTION_TOOL,
   ...MEMORY_TOOLS,
+  ...NOTE_TOOLS,
+  ...HA_TOOLS,
+  CODE_PROJECT_TOOL,
+  ...CODE_CONVERSATION_TOOLS,
+  PHOTO_EDIT_TOOL,
+  CONVERSATION_SUMMARY_TOOL,
 ] as const
 
 type ToolResult = CallToolResult
@@ -477,19 +1009,160 @@ function requireClients(): void {
   if (!clients.size) throw new Error('No app connected – the reply cannot be delivered. Please open the app.')
 }
 
+const NOTE_HANDLERS = noteToolHandlers(NOTES_ROOT)
+const HA_HANDLERS = haToolHandlers(HOME_ASSISTANT, fetch)
+
+/** Tools that only produce text for Claude (notes, Home Assistant) */
+const TEXT_TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolResult>>> = Object.fromEntries([
+  ...Object.entries(NOTE_HANDLERS).map(([name, handler]) => [name, async (args: ToolArgs) => {
+    const text = handler(args)
+    logActivity({ direction: 'out', source: 'claude', text: `📝 ${name}` })
+    return textResult(text)
+  }] as const),
+  ...Object.entries(HA_HANDLERS).map(([name, handler]) => [name, async (args: ToolArgs) => {
+    const text = await handler(args)
+    logActivity({ direction: 'out', source: 'claude', text: `🏠 ${name}` })
+    return textResult(text)
+  }] as const),
+])
+
+const CODE_HANDLER = codeToolHandler(CODE_ROOT, manifest => {
+  broadcast({ type: 'code_sync', manifest })
+  logActivity({ direction: 'out', source: 'claude', text: `💻 code: ${manifest.project} (${manifest.files.length} files)` })
+}, () => new Date())
+
+const CODE_TALK = codeConversation({
+  codeRoot: CODE_ROOT,
+  stateDir: STATE_DIR,
+  current: CODE_HANDLER.current,
+  now: () => new Date(),
+  broadcast: message => {
+    broadcast(message)
+    if (message.type === 'code_post') logActivity({ direction: 'out', source: 'claude', text: `💻 ${message.project}: ${message.entry.kind}` })
+  },
+  speak: async (text, rawHead) => {
+    const url = await generateTTS(text, cleanHead(rawHead) || DEFAULT_HEAD)
+    return url ? outboxBase64(url) : undefined
+  },
+})
+
+// ── Photo editing (lib/photo-edit.ts, lib/photo-edit-run.ts) ─────────────────────
+const EDITS_DIR = join(STATE_DIR, C.EDITS_DIR_NAME)
+const REALESRGAN_BIN = process.env.REALESRGAN_BIN?.trim() || join(homedir(), 'realesrgan', 'realesrgan-ncnn-vulkan')
+const EDIT_DEPS = {
+  ...findMagick(process.env.MAGICK_BIN, cmd => Bun.which(cmd)),
+  realesrgan: REALESRGAN_BIN,
+  editsDir: EDITS_DIR,
+  hasRealesrgan: () => existsSync(REALESRGAN_BIN),
+  name: () => `${Date.now()}-${randomBytes(C.RANDOM_SUFFIX_BYTES).toString('hex')}`,
+  run: async (cmd: readonly string[], timeoutMs: number) => {
+    const result = await spawnRunner(cmd, timeoutMs)
+    if (!result.ok) log(`Photo edit: ${basename(cmd[0])} failed${result.detail ? `: ${result.detail}` : ''}`)
+    return result
+  },
+}
+const ENHANCED_TEXT: Readonly<Record<EditResult['enhanced'], string>> = {
+  none: 'Here is your edited photo – it is in your Gallery.',
+  realesrgan: 'Your enhanced photo is ready – it is in your Gallery.',
+  fallback: 'Here is your photo, sharpened the simple way – Real-ESRGAN is not set up on the server. It is in your Gallery.',
+}
+
+/** Sends a background edit's result (or its failure) to the phone with a chime, like any other reply */
+async function deliverEdit(job: Promise<EditResult>, replyTo: string | undefined): Promise<void> {
+  const base = { chime: true, ...(replyTo ? { reply_to: replyTo } : {}) }
+  try {
+    const result = await job
+    await TOOL_HANDLERS.reply({ ...base, text: ENHANCED_TEXT[result.enhanced], files: [result.output], caption: 'Edited photo' })
+  } catch (e) {
+    log(`Photo edit failed: ${errorText(e)}`)
+    await TOOL_HANDLERS.reply({ ...base, text: 'Sorry – editing the photo did not work.' }).catch(() => undefined)
+  }
+}
+
+async function photoEdit(args: ToolArgs): Promise<ToolResult> {
+  const steps: Step[] = parseSteps(args.steps)
+  const input = args.photo === undefined ? latestPhoto(INBOX_DIR) : resolvePhoto(args.photo, [INBOX_DIR, EDITS_DIR])
+  if (!input) throw new Error('No photo yet – call request_photo first')
+  mkdirSync(EDITS_DIR, { recursive: true })
+  pruneEdits(EDITS_DIR, Date.now())
+  if (!steps.some(step => step.op === 'enhance')) {
+    const result = await runEdit(input, steps, EDIT_DEPS)
+    logActivity({ direction: 'out', source: 'claude', text: '🖼️ Photo edited' })
+    return textResult(`Edited photo: ${result.output} – attach it to your reply with files: ["${result.output}"].`)
+  }
+  void deliverEdit(runEdit(input, steps, EDIT_DEPS), isValidId(args.reply_to) ? args.reply_to : undefined)
+  logActivity({ direction: 'out', source: 'claude', text: '🖼️ Enhancing a photo in the background' })
+  return textResult('Enhancing in the background – a whole photo can take a few minutes. Reply now, briefly, that you are on it '
+    + '("On it – I\'ll let you know."). The photo goes to the phone with a chime by itself: do not wait, do not attach it, do not reply again.')
+}
+
+/** Claude's reply as a turn of its conversation (titled when Claude named it); the sending session is now up to date */
+function saveReplyTurn(caller: Target, conversation: string, reply: {
+  readonly id: string; readonly text: string; readonly head: HeadId; readonly files: unknown; readonly actions: readonly ReplyAction[]; readonly title: unknown
+}): void {
+  const turn = newTurnId('s')
+  try {
+    const saved = appendTurns(CONVERSATIONS_ROOT, conversation, [{
+      id: turn, at: new Date().toISOString(), author: 'claude', text: reply.text, head: reply.head,
+      ...(Array.isArray(reply.files) ? { files: reply.files.filter((f): f is string => typeof f === 'string') } : {}),
+      ...(reply.actions.length ? { actions: reply.actions } : {}),
+    }], new Date())
+    const meta = (reply.title === undefined ? null : setTitle(CONVERSATIONS_ROOT, conversation, reply.title)) ?? saved
+    if (meta) broadcast({ type: 'conversation_update', meta })
+  } catch (e) {
+    log(`Conversation not saved: ${errorText(e)}`)
+  }
+  if (seen[caller]?.conversation === conversation) seen[caller] = { conversation, turn }
+}
+
 const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolResult>>> = {
+  ...TEXT_TOOL_HANDLERS,
+  code_project: async args => textResult(CODE_HANDLER(args)),
+  ...Object.fromEntries(Object.entries(CODE_TALK.handlers).map(([name, handler]) => [name, async (args: ToolArgs) => textResult(await handler(args))])),
+  escalate: async args => escalate(args),
+  photo_edit: photoEdit,
+  conversation_summary: async args => {
+    const meta = isConversationId(args.conversation_id) ? setSummary(CONVERSATIONS_ROOT, args.conversation_id, args.summary) : null
+    if (!meta) throw new Error('Unknown conversation or empty summary')
+    return textResult('Summary saved.')
+  },
   async reply(args) {
+    const caller = toolCaller // toolCaller is back to 'main' once this handler first awaits
     const text = cleanText(args.text, C.MAX_REPLY_CHARS)
     if (!text) throw new Error('text must not be empty')
     requireClients()
     const id = nextId()
     const files = stageAttachments(args.files)
-    const audioUrl = await generateTTS(text)
     const replyTo = isValidId(args.reply_to) ? args.reply_to : undefined
+    // A head the user named wins over Claude's pick; no or an unknown head → the default head
+    // The quick session answers as Sage or Bella – an Atlas pick becomes Sage
+    const picked = cleanHead(args.head)
+    const allowed = caller === 'quick' && picked === 'atlas' ? DEFAULT_HEAD : picked
+    const head = (replyTo && requestedHeads.get(replyTo)) || allowed || DEFAULT_HEAD
+    rememberHead(replyHeads, id, head)
+    // Faster speech: voice the first sentence(s) now, the rest while they already play
+    const { first, rest } = splitForSpeech(text)
+    // Council parts play one after another in the app, so each comes whole
+    const split = rest !== '' && args.council !== true && serverVoiceActive() && allClientsTakeChunks()
+    const audioUrl = await generateTTS(split ? first : text, head)
     // The audio also travels inside the reply: the WebSocket works on every network setup, while a separate HTTP download can be blocked on the iPhone (App Transport Security)
-    const audioB64 = audioUrl ? readFileSync(join(OUTBOX_DIR, audioUrl.slice(FILES_PREFIX.length))).toString('base64') : undefined
-    const sent = broadcast({ type: 'reply', id, text, audio_url: audioUrl, audio_b64: audioB64, reply_to: replyTo, files: files.length ? files : undefined })
+    const audioB64 = audioUrl ? outboxBase64(audioUrl) : undefined
+    const more = split && audioUrl ? true : undefined
+    const actions = cleanActions(args.actions)
+    const conversation = replyTo ? conversationOf.get(replyTo) : undefined
+    const sent = broadcast({
+      type: 'reply', id, text, head, audio_url: audioUrl, audio_b64: audioB64, audio_more: more, reply_to: replyTo,
+      files: files.length ? files : undefined,
+      caption: cleanCaption(args.caption),
+      actions: actions.length ? actions : undefined,
+      guide: cleanGuide(args.guide),
+      conversation,
+      ...cleanReplyFlags(args),
+    })
+    if (conversation) saveReplyTurn(caller, conversation, { id, text, head, files: files.length ? args.files : undefined, actions, title: args.title })
+    if (more) void sendRestAudio(id, rest, head)
     logActivity({ direction: 'out', source: 'claude', text })
+    session.recent = pushRecent(session.recent, `Balaur: ${text}`)
     saveHistory('claude', text)
     log(`→ Reply to ${sent} app(s): ${preview(text)}`)
     const extras = [audioUrl && 'with audio', files.length && `${files.length} attachment(s)`].filter(Boolean).join(', ')
@@ -499,8 +1172,9 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
   async edit_message(args) {
     const text = cleanText(args.text, C.MAX_REPLY_CHARS)
     if (!isValidId(args.message_id) || !text) throw new Error('message_id and text are required')
-    const audioUrl = await generateTTS(text)
-    broadcast({ type: 'edit', id: args.message_id, text, audio_url: audioUrl })
+    const head = replyHeads.get(args.message_id) || cleanHead(args.head) || DEFAULT_HEAD
+    const audioUrl = await generateTTS(text, head)
+    broadcast({ type: 'edit', id: args.message_id, text, head, audio_url: audioUrl })
     logActivity({ direction: 'out', source: 'claude (correction)', text })
     return textResult('ok')
   },
@@ -509,6 +1183,9 @@ const TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<ToolRes
     requireClients()
     const id = nextId()
     pendingCaptures.set(id, Date.now())
+    const asking = seen[toolCaller]?.conversation
+    if (asking) captureConversation.set(id, asking)
+    if (captureConversation.size > C.MAX_ROUTED_MESSAGES) captureConversation.delete(captureConversation.keys().next().value as string)
     const reason = cleanText(args.reason, C.MAX_REASON_CHARS) || undefined
     broadcast({ type: 'capture_request', id, reason })
     logActivity({ direction: 'out', source: 'claude', text: `📸 Photo requested${reason ? `: ${reason}` : ''}` })
@@ -558,6 +1235,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...TOOLS] }
 
 mcp.setRequestHandler(CallToolRequestSchema, async req => {
   const handler = TOOL_HANDLERS[req.params.name]
+  markActivity()
   if (!handler) return { ...textResult(`Unknown tool: ${req.params.name}`), isError: true }
   try {
     return await handler(req.params.arguments ?? {})
@@ -636,10 +1314,10 @@ function fallbackContent(msg: Inbound): string {
 }
 
 /** Only send the memory list if Claude does not know this state yet (first message or after a change). */
-function pendingMemoryBlock(): string {
+function pendingMemoryBlock(target: Target): string {
   const key = memoryKey(memory.items)
-  if (key === memory.delivered) return ''
-  memory.delivered = key
+  if (key === memory.delivered[target]) return ''
+  memory.delivered[target] = key
   return memoryBlock(memory.items)
 }
 
@@ -653,12 +1331,60 @@ function saveHistory(speaker: 'du' | 'claude', text: string, note = ''): void {
   }
 }
 
-function deliver(msg: Inbound): void {
+/** codeReplyTo: the Code tab's answer to a "Needs you" question */
+function deliver(msg: Inbound, codeReplyTo?: unknown): void {
+  try {
+    CODE_TALK.noteInbound({ id: msg.id, text: msg.text, codeReplyTo })
+  } catch (e) {
+    log(`Code conversation not saved: ${errorText(e)}`)
+  }
+  // After a quiet hour update.sh may have cleared the conversations – Claude needs memory and mode again
+  if (isAfterQuietHour(idle, Date.now())) {
+    memory.delivered = { main: '', quick: '' }
+    session.lastMode = { main: '', quick: '' }
+    seen.main = null
+    seen.quick = null
+  }
+  markActivity()
+  const target = chooseTarget({ ...msg, hasImage: !!(msg.image || msg.reference || msg.crop) }, quickAlive())
+  dispatch(withConversationTurn(msg), target)
+  if (msg.text) session.recent = pushRecent(session.recent, `User: ${msg.text}`)
+  broadcast({ type: 'ack', id: msg.id })
+  logActivity({ direction: 'in', source: msg.source, text: msg.text || fallbackContent(msg), hasImage: !!msg.image })
+  if (msg.text) saveHistory('du', msg.text, msg.image ? ' 📷' : '')
+  const imageInfo = msg.image ? ` [+image ${(msg.image.bytes / C.BYTES_PER_KB).toFixed(0)} KB]` : ''
+  log(`← ${msg.source}${target === 'quick' ? ' (quick)' : ''}: ${preview(msg.text)}${imageInfo}`)
+}
+
+/** A message of a saved conversation: its user turn is stored (Code messages keep their own threads) */
+function withConversationTurn(raw: Inbound): Inbound {
+  const asked = raw.inReplyTo ? captureConversation.get(raw.inReplyTo) : undefined
+  if (raw.inReplyTo) captureConversation.delete(raw.inReplyTo)
+  const msg = asked ? { ...raw, conversation: asked } : raw
+  if (!msg.conversation || msg.text.startsWith(CODE_MESSAGE_PREFIX)) return { ...msg, conversation: undefined }
+  const tagged = { ...msg, turnId: msg.turnId ?? newTurnId('s') }
+  rememberConversation(msg.id, msg.conversation)
+  saveTurns(msg.conversation, [{
+    id: tagged.turnId, at: new Date().toISOString(), author: 'you', text: msg.text || PHOTO_ONLY_TEXT,
+    ...(msg.image ? { photo: msg.image.path } : {}),
+    ...(msg.phonePhoto ? { phonePhoto: msg.phonePhoto } : {}),
+  }])
+  return tagged
+}
+
+/** Hand a message to one session, with what that session does not know yet (memory, mode, recent lines) */
+function dispatch(msg: Inbound, target: Target, note = ''): void {
   // Only send the (long) mode prompt when the mode changes – saves tokens
-  const modeChanged = !!msg.mode && msg.mode !== session.lastMode
-  if (msg.mode) session.lastMode = msg.mode
+  const modeChanged = !!msg.mode && msg.mode !== session.lastMode[target]
+  if (msg.mode) session.lastMode[target] = msg.mode
   const modeBlock = modeChanged && msg.modePrompt ? `[Mode “${msg.mode}”: ${msg.modePrompt}]\n\n` : ''
-  const content = `${pendingMemoryBlock()}${modeBlock}${msg.text || fallbackContent(msg)}`
+  const headBlock = msg.head ? `${requestedHeadLine(msg.head, heads)}\n` : ''
+  if (msg.head) rememberHead(requestedHeads, msg.id, msg.head)
+  // A saved conversation brings its own turns; otherwise the other session's last lines travel along
+  const conversation = conversationBlock(msg, target)
+  const recent = msg.conversation ? conversation : target === session.lastTarget ? '' : recentBlock(session.recent)
+  session.lastTarget = target
+  const content = `${note}${headBlock}${pendingMemoryBlock(target)}${recent}${modeBlock}${msg.text || fallbackContent(msg)}`
 
   // meta keys only from letters/digits/_ – Claude Code silently drops others
   const meta: Record<string, string> = {
@@ -667,16 +1393,17 @@ function deliver(msg: Inbound): void {
     user: 'phone',
     ts: new Date().toISOString(),
     ...(msg.mode ? { mode: msg.mode } : {}),
+    ...(msg.head ? { head: msg.head } : {}),
     ...(msg.image ? { file_path: msg.image.path } : {}),
+    ...(msg.reference ? { reference_path: msg.reference.path } : {}),
+    ...(msg.crop ? { crop_path: msg.crop.path } : {}),
     ...(msg.inReplyTo ? { request_id: msg.inReplyTo } : {}),
   }
-
+  if (target === 'quick') {
+    sendToQuick(msg, { content, meta })
+    return
+  }
   void mcp.notification({ method: 'notifications/claude/channel', params: { content, meta } })
-  broadcast({ type: 'ack', id: msg.id })
-  logActivity({ direction: 'in', source: msg.source, text: msg.text || content, hasImage: !!msg.image })
-  if (msg.text) saveHistory('du', msg.text, msg.image ? ' 📷' : '')
-  const imageInfo = msg.image ? ` [+image ${(msg.image.bytes / C.BYTES_PER_KB).toFixed(0)} KB]` : ''
-  log(`← ${msg.source}: ${preview(msg.text)}${imageInfo}`)
 }
 
 function saveImage(buf: Uint8Array, source: Source): NonNullable<Inbound['image']> {
@@ -702,7 +1429,11 @@ function buildInbound(get: (key: string) => unknown, image: Inbound['image']): I
     mode: cleanModeName(get('mode')) || undefined,
     modePrompt: cleanText(get('mode_prompt'), C.MAX_MODE_PROMPT_CHARS) || undefined,
     inReplyTo: resolveCapture(get('in_reply_to')),
+    head: cleanHead(get('head')),
     image,
+    ...(isConversationId(get('conversation')) ? { conversation: get('conversation') as string } : {}),
+    ...(isTurnId(get('turn_id')) ? { turnId: get('turn_id') as string } : {}),
+    ...(typeof get('phone_photo') === 'string' ? { phonePhoto: cleanText(get('phone_photo'), C.MAX_PHONE_PHOTO_CHARS) } : {}),
   }
 }
 
@@ -726,7 +1457,7 @@ function pairingUrl(host: string): string {
  * public: no token · local: only from this PC · token: token required ·
  * admin: token AND this PC (change settings)
  */
-type Access = 'public' | 'local' | 'token' | 'admin'
+type Access = 'public' | 'local' | 'token' | 'admin' | 'worker'
 
 interface Ctx {
   readonly req: Request
@@ -772,6 +1503,7 @@ const ACCESS_CHECKS: Readonly<Record<Access, (ctx: Ctx) => Response | null>> = {
   local: checkLocal,
   token: checkToken,
   admin: ctx => checkLocal(ctx) ?? checkToken(ctx),
+  worker: ctx => checkWorker(ctx),
 }
 
 async function handleUpload({ req }: Ctx): Promise<Response> {
@@ -780,11 +1512,14 @@ async function handleUpload({ req }: Ctx): Promise<Response> {
     throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid form data')
   })
   const source = cleanSource(form.get('source'))
-  const file = form.get('image') ?? form.get('file')
-  const image = file instanceof Blob && file.size
-    ? saveImage(new Uint8Array(await file.arrayBuffer()), source)
-    : undefined
-  const msg = buildInbound(key => form.get(key), image)
+  const save = async (file: unknown): Promise<Inbound['image']> =>
+    file instanceof Blob && file.size ? saveImage(new Uint8Array(await file.arrayBuffer()), source) : undefined
+  const image = await save(form.get('image') ?? form.get('file'))
+  const msg = {
+    ...buildInbound(key => form.get(key), image),
+    reference: await save(form.get('reference_image')),
+    crop: await save(form.get('crop_image')),
+  }
   if (!msg.text && !image) throw new HttpError(C.HTTP_BAD_REQUEST, 'Text or image required')
   deliver(msg)
   return json({ ok: true, id: msg.id }, C.HTTP_ACCEPTED)
@@ -812,28 +1547,95 @@ function handlePairSvg({ url }: Ctx): Response {
   return new Response(svg, { headers: secHeaders({ 'Content-Type': 'image/svg+xml' }) })
 }
 
+/** Optional string field: undefined = not sent, otherwise the cleaned value (or an error) */
+function optionalField(body: Record<string, unknown>, field: string, clean: (raw: unknown) => string | null, error: string): string | undefined {
+  if (body[field] === undefined) return undefined
+  const value = clean(body[field])
+  if (value === null) throw new HttpError(C.HTTP_BAD_REQUEST, error)
+  return value
+}
+
+/**
+ * Only a key sent (no backend): a new key means "use ElevenLabs",
+ * removing the key while ElevenLabs is active falls back to the iPhone voice.
+ */
+function backendAfterKeyChange(key: string | undefined): TtsBackend | undefined {
+  if (key === undefined) return undefined
+  if (key) return 'elevenlabs'
+  return tts.backend === 'elevenlabs' ? 'iphone' : undefined
+}
+
 async function handleTtsConfig({ req }: Ctx): Promise<Response> {
   const body = await readJson(req)
   const key = typeof body.key === 'string' ? body.key.trim() : undefined
   const voice = typeof body.voice_id === 'string' ? body.voice_id.trim() : undefined
+  if (body.backend !== undefined && !isTtsBackend(body.backend)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Unknown voice output')
+  const backend: TtsBackend | undefined = isTtsBackend(body.backend) ? body.backend : undefined
   if (key && !RX.ELEVENLABS_KEY.test(key)) throw new HttpError(C.HTTP_BAD_REQUEST, 'That does not look like an ElevenLabs API key')
   if (voice !== undefined && !RX.VOICE_ID.test(voice)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid voice ID')
-  if (key === undefined && voice === undefined) throw new HttpError(C.HTTP_BAD_REQUEST, 'Nothing to save')
-  updateEnvFile({
-    ...(key !== undefined ? { ELEVENLABS_API_KEY: key } : {}),
-    ...(voice !== undefined ? { ELEVENLABS_VOICE_ID: voice } : {}),
-  })
-  if (key !== undefined) tts.key = key
-  if (voice !== undefined) tts.voice = voice
-  log('🎙 ElevenLabs settings updated (active immediately)')
-  return json({ ok: true, tts: !!tts.key, voice: tts.voice })
+  const openaiUrl = optionalField(body, 'openai_url', cleanTtsUrl, 'Invalid TTS URL – use http(s)://host:port/v1/audio/speech')
+  const openaiModel = optionalField(body, 'openai_model', cleanTtsModel, 'Invalid model name')
+  const headUpdates = body.heads === undefined ? {} : cleanHeadUpdates(body.heads)
+  if (headUpdates === null) throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid head voice – use a voice name like af_heart and a speed from 0.5 to 2')
+  const narratorUpdates = body.narrator === undefined ? {} : cleanNarratorUpdate(body.narrator)
+  if (narratorUpdates === null) throw new HttpError(C.HTTP_BAD_REQUEST, `Invalid voice for ${C.BOOK_NARRATOR_NAME} – use a voice name like af_nicole and a speed from 0.5 to 2`)
+  const nextBackend = backend ?? backendAfterKeyChange(key)
+  const updates: Record<string, string | undefined> = {
+    ...headUpdates,
+    ...narratorUpdates,
+    TTS_BACKEND: nextBackend,
+    ELEVENLABS_API_KEY: key,
+    ELEVENLABS_VOICE_ID: voice,
+    OPENAI_TTS_URL: openaiUrl,
+    OPENAI_TTS_MODEL: openaiModel,
+  }
+  const changed = Object.fromEntries(
+    Object.entries(updates).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  )
+  if (!Object.keys(changed).length) throw new HttpError(C.HTTP_BAD_REQUEST, 'Nothing to save')
+  if (nextBackend === 'openai' && !(openaiUrl ?? tts.openaiUrl)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Enter the URL of your TTS server first')
+  if (nextBackend === 'elevenlabs' && !(key ?? tts.key)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Enter your ElevenLabs API key first')
+  updateEnvFile(changed)
+  tts.backend = nextBackend ?? tts.backend
+  tts.key = key ?? tts.key
+  tts.voice = voice ?? tts.voice
+  tts.openaiUrl = openaiUrl ?? tts.openaiUrl
+  tts.openaiModel = openaiModel ?? tts.openaiModel
+  tts.heads = headVoices({ ...Object.fromEntries(readEnvFile()), ...headUpdates })
+  heads = headProfiles({ ...Object.fromEntries(readEnvFile()), ...headUpdates })
+  tts.narrator = bookVoice({ ...Object.fromEntries(readEnvFile()), ...narratorUpdates })
+  log(`🎙 Voice output: ${TTS_BACKEND_LABELS[tts.backend]} (active immediately)`)
+  void warmUpVoice()
+  return json({ ok: true, ...ttsStatus() })
+}
+
+/** Dashboard Test button: speaks a sample line in a head's voice, or Lyra's */
+async function handleTtsTest({ req }: Ctx): Promise<Response> {
+  const body = await readJson(req)
+  if (body.head === NARRATOR_TEST) return narratorTest()
+  const head = cleanHead(body.head)
+  if (!head) throw new HttpError(C.HTTP_BAD_REQUEST, 'Unknown head')
+  if (!serverVoiceActive()) throw new HttpError(C.HTTP_BAD_REQUEST, 'Turn on a server voice first – the iPhone voice can only be heard on the phone')
+  const audioUrl = await generateTTS(headSampleLine(head, heads), head)
+  if (!audioUrl) throw new HttpError(C.HTTP_BAD_GATEWAY, 'The voice server did not answer – is it running?')
+  const audio = readFileSync(join(OUTBOX_DIR, audioUrl.slice(FILES_PREFIX.length)))
+  return new Response(audio, { headers: secHeaders({ 'Content-Type': 'audio/mpeg' }) })
+}
+
+const NARRATOR_TEST = 'narrator'
+
+async function narratorTest(): Promise<Response> {
+  if (!tts.openaiUrl) throw new HttpError(C.HTTP_BAD_REQUEST, `${C.BOOK_NARRATOR_NAME} needs the local voice server – save its URL first`)
+  const audio = await bookTts(`Hello, I'm ${C.BOOK_NARRATOR_NAME}. Settle in, and I'll read you the next chapter.`)
+  if (!audio) throw new HttpError(C.HTTP_BAD_GATEWAY, 'The voice server did not answer – is it running?')
+  return new Response(audio, { headers: secHeaders({ 'Content-Type': 'audio/mpeg' }) })
 }
 
 async function handleTestMessage({ req }: Ctx): Promise<Response> {
   const body = await readJson(req)
   const text = cleanText(body.text, C.MAX_TEST_MESSAGE_CHARS)
   if (!text) throw new HttpError(C.HTTP_BAD_REQUEST, 'text is required')
-  const sent = broadcast({ type: 'reply', id: nextId(), text })
+  const sent = broadcast({ type: 'reply', id: nextId(), text, head: DEFAULT_HEAD })
   logActivity({ direction: 'out', source: 'dashboard', text })
   return json({ ok: true, delivered_to: sent })
 }
@@ -878,6 +1680,53 @@ function handleFile({ url }: Ctx): Response {
 }
 
 const FILES_PREFIX = '/files/'
+const CODE_PREFIX = '/code/'
+const URL_PATH_SEPARATOR = '/'
+
+/** GET /code/<project>/<path…>: one file of a code project for the phone copy (never outside the project) */
+function handleCodeFile({ url }: Ctx): Response {
+  const parts = url.pathname.slice(CODE_PREFIX.length).split(URL_PATH_SEPARATOR)
+  const decoded = parts.map(p => {
+    try {
+      return decodeURIComponent(p)
+    } catch {
+      return null
+    }
+  })
+  if (decoded.some(p => p === null)) return fail(C.HTTP_BAD_REQUEST, 'Invalid path')
+  const [rawProject = '', ...rest] = decoded as string[]
+  const project = findProject(CODE_ROOT, rawProject)
+  const path = project && phoneCopyAllowed(project) ? resolveProjectFile(CODE_ROOT, project, rest.join(URL_PATH_SEPARATOR)) : null
+  if (!path) return fail(C.HTTP_NOT_FOUND, 'File not found')
+  return new Response(readFileSync(path), { headers: secHeaders({ 'Content-Type': MIME[extname(path).toLowerCase()] ?? DEFAULT_MIME }) })
+}
+
+function phoneCopyAllowed(project: string): boolean {
+  return listProjects(CODE_ROOT).find(p => p.name === project)?.phoneCopy === true
+}
+
+const CODE_ROUTE: Route = { access: 'token', handle: handleCodeFile }
+
+const CONVERSATION_PHOTO_PREFIX = '/conversation-photo/'
+const NO_PHOTO = 'Photo no longer on the PC'
+const PHOTO_FILE_EXT: ReadonlySet<string> = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic'])
+
+/** GET /conversation-photo/<conversation>/<turn>: the photo of one turn, only from Balaur's own photo folders */
+function handleConversationPhoto({ url }: Ctx): Response {
+  const [id, turnId, extra] = url.pathname.slice(CONVERSATION_PHOTO_PREFIX.length).split(URL_PATH_SEPARATOR)
+  if (!isConversationId(id) || !isTurnId(turnId) || extra !== undefined) return fail(C.HTTP_NOT_FOUND, NO_PHOTO)
+  const turn = readTurns(CONVERSATIONS_ROOT, id).find(t => t.id === turnId)
+  const candidate = turn?.photo ?? turn?.files?.find(f => PHOTO_FILE_EXT.has(extname(f).toLowerCase()))
+  try {
+    const path = candidate ? resolvePhoto(candidate, [INBOX_DIR, EDITS_DIR]) : null
+    if (!path) return fail(C.HTTP_NOT_FOUND, NO_PHOTO)
+    return new Response(readFileSync(path), { headers: secHeaders({ 'Content-Type': MIME[extname(path).toLowerCase()] ?? DEFAULT_MIME }) })
+  } catch {
+    return fail(C.HTTP_NOT_FOUND, NO_PHOTO)
+  }
+}
+
+const CONVERSATION_PHOTO_ROUTE: Route = { access: 'token', handle: handleConversationPhoto }
 
 const ROUTES: Readonly<Record<string, Route>> = {
   // Public ping – deliberately reveals nothing except "running"
@@ -900,16 +1749,23 @@ const ROUTES: Readonly<Record<string, Route>> = {
   // App + dashboard (token)
   'GET /api/status': {
     access: 'token',
-    handle: () => json({ status: 'ok', version: C.VERSION, clients: clients.size, tts: !!tts.key, voice: tts.voice }),
+    handle: () => json({ status: 'ok', version: C.VERSION, clients: clients.size, code_speak: CODE_TALK.spoken(), ...ttsStatus() }),
   },
   'GET /api/activity': { access: 'token', handle: () => json({ activity: activityLog }) },
   'POST /upload': { access: 'token', handle: handleUpload },
   'POST /message': { access: 'token', handle: handleMessage },
+  'POST /books/upload': { access: 'token', handle: handleBookUpload },
 
   // Settings (token + this PC)
   'POST /api/tts': { access: 'admin', handle: handleTtsConfig },
+  'POST /api/tts/test': { access: 'admin', handle: handleTtsTest },
   'POST /api/test-message': { access: 'admin', handle: handleTestMessage },
   'POST /api/send-imessage': { access: 'admin', handle: handleIMessage },
+
+  // Quick session (worker.ts on this PC, secret from STATE_DIR)
+  'GET /internal/worker/setup': { access: 'worker', handle: handleWorkerSetup },
+  'GET /internal/worker/next': { access: 'worker', handle: handleWorkerNext },
+  'POST /internal/worker/tool': { access: 'worker', handle: handleWorkerTool },
 }
 
 const FILE_ROUTE: Route = { access: 'token', handle: handleFile }
@@ -926,8 +1782,13 @@ async function handle(req: Request, server: BunServer<WsData>): Promise<Response
     return fail(C.HTTP_BAD_REQUEST, 'WebSocket upgrade failed')
   }
 
-  const isFile = req.method === 'GET' && url.pathname.startsWith(FILES_PREFIX)
-  const route = isFile ? FILE_ROUTE : ROUTES[`${req.method} ${url.pathname}`]
+  const isGet = req.method === 'GET'
+  const prefixes: readonly (readonly [string, Route])[] = [
+    [FILES_PREFIX, FILE_ROUTE], [CODE_PREFIX, CODE_ROUTE], [CONVERSATION_PHOTO_PREFIX, CONVERSATION_PHOTO_ROUTE],
+    [BOOKS_PREFIX, BOOK_FILE_ROUTE],
+  ]
+  const prefixed = isGet ? prefixes.find(([prefix]) => url.pathname.startsWith(prefix))?.[1] : undefined
+  const route = prefixed ?? ROUTES[`${req.method} ${url.pathname}`]
   if (!route) return fail(C.HTTP_NOT_FOUND, 'Not found')
   return ACCESS_CHECKS[route.access](ctx) ?? route.handle(ctx)
 }
@@ -935,14 +1796,58 @@ async function handle(req: Request, server: BunServer<WsData>): Promise<Response
 // ── WebSocket messages from the app ──────────────────────────────────────────
 type WsHandler = (ws: Socket, m: Readonly<Record<string, unknown>>) => void
 
+/** An optional Base64 image field of a WebSocket message, decoded and checked */
+function imageField(raw: unknown): Buffer | undefined {
+  const b64 = typeof raw === 'string' ? raw : ''
+  if (!b64) return undefined
+  if (b64.length > C.MAX_IMAGE_BASE64_CHARS) throw new HttpError(C.HTTP_PAYLOAD_TOO_LARGE, `Image is too large (max. ${C.MAX_IMAGE_MB} MB)`)
+  if (!RX.BASE64.test(b64)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Image is not valid Base64')
+  return Buffer.from(b64, 'base64')
+}
+
 function wsChatMessage(_ws: Socket, m: Readonly<Record<string, unknown>>): void {
   const source = cleanSource(m.source)
-  const rawImage = typeof m.image === 'string' ? m.image : ''
-  if (rawImage.length > C.MAX_IMAGE_BASE64_CHARS) throw new HttpError(C.HTTP_PAYLOAD_TOO_LARGE, `Image is too large (max. ${C.MAX_IMAGE_MB} MB)`)
-  if (rawImage && !RX.BASE64.test(rawImage)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Image is not valid Base64')
-  const image = rawImage ? saveImage(Buffer.from(rawImage, 'base64'), source) : undefined
-  const msg = buildInbound(key => m[key], image)
-  if (msg.text || image) deliver(msg)
+  const save = (raw: unknown): Inbound['image'] => {
+    const buf = imageField(raw)
+    return buf ? saveImage(buf, source) : undefined
+  }
+  const image = save(m.image)
+  const msg = { ...buildInbound(key => m[key], image), reference: save(m.reference_image), crop: save(m.crop_image) }
+  if (msg.text || image) deliver(msg, m.code_reply_to)
+}
+
+/** "Send this to the server": the photo goes into the photos folder (PHOTOS_DIR) */
+function wsSavePhoto(ws: Socket, m: Readonly<Record<string, unknown>>): void {
+  const id = cleanId(m.id, nextId)
+  const buf = imageField(m.image)
+  if (!buf) throw new HttpError(C.HTTP_BAD_REQUEST, 'image is required')
+  const ext = requireImage(buf)
+  const name = photoFileName(new Date(), cleanCaption(m.caption), ext)
+  try {
+    mkdirSync(PHOTOS_ROOT, { recursive: true })
+    writeFileSync(join(PHOTOS_ROOT, name), buf)
+  } catch (e) {
+    log(`Photo not saved: ${errorText(e)}`)
+    ws.send(JSON.stringify({ type: 'photo_saved', id, ok: false, message: 'The server could not save the photo' } satisfies WireOut))
+    return
+  }
+  logActivity({ direction: 'in', source: cleanSource(m.source), text: `🖼 photo saved: ${name}`, hasImage: true })
+  ws.send(JSON.stringify({ type: 'photo_saved', id, ok: true, message: `Saved on the server as “${name}”` } satisfies WireOut))
+}
+
+/** A conversation or archive for the app; any failure becomes one plain error (no file system details) */
+function codeReply(load: () => CodeWireOut, failure: string): CodeWireOut {
+  try {
+    return load()
+  } catch (e) {
+    log(`Code conversation: ${errorText(e)}`)
+    throw new HttpError(C.HTTP_NOT_FOUND, failure)
+  }
+}
+
+function conversationIdField(raw: unknown): string {
+  if (!isConversationId(raw)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Unknown conversation')
+  return raw
 }
 
 const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
@@ -955,7 +1860,45 @@ const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
     log(`🧠 Memory from the app: ${memory.enabled ? `${memory.items.length} entries` : 'switched off'}`)
     applyQueuedMemory()
   },
-  ping: () => undefined,
+  save_photo: wsSavePhoto,
+  notes_list: ws => ws.send(JSON.stringify({ type: 'notes', notes: listNotes(NOTES_ROOT) } satisfies WireOut)),
+  code_list: ws => ws.send(JSON.stringify({
+    type: 'code_projects', projects: allManifests(CODE_ROOT),
+  } satisfies WireOut)),
+  code_thread: (ws, m) => ws.send(JSON.stringify(codeReply(() => CODE_TALK.thread(m.project), 'Project not found') satisfies WireOut)),
+  code_archive: (ws, m) => ws.send(JSON.stringify(codeReply(() => CODE_TALK.archive(m.project, m.archive), 'Archive not found') satisfies WireOut)),
+  books_list: ws => ws.send(JSON.stringify(BOOKS.list() satisfies WireOut)),
+  books_check: ws => {
+    void BOOKS.check()
+      .then(result => {
+        ws.send(JSON.stringify(result satisfies WireOut))
+        ws.send(JSON.stringify(BOOKS.list() satisfies WireOut))
+      })
+      .catch((e: unknown) => log(`Books folder check: ${errorText(e)}`))
+  },
+  book_position: (_ws, m) => BOOKS.position(m),
+  book_retry: (_ws, m) => {
+    bookVoiceProblemSent = '' // the user asked again: a problem that is still there is shown again
+    return bookAnswer(BOOKS.retry(m.id))
+  },
+  book_delete: (_ws, m) => bookAnswer(BOOKS.remove(m.id)),
+  conversation_list: ws => ws.send(JSON.stringify({ type: 'conversations', conversations: listMetas(CONVERSATIONS_ROOT) } satisfies WireOut)),
+  conversation_thread: (ws, m) => {
+    const id = conversationIdField(m.id)
+    ws.send(JSON.stringify({ type: 'conversation_thread', id, entries: readTurns(CONVERSATIONS_ROOT, id) } satisfies WireOut))
+  },
+  conversation_delete: (_ws, m) => {
+    deleteConversation(CONVERSATIONS_ROOT, conversationIdField(m.id))
+  },
+  // Turns the phone made itself (local answers, phone actions, direct mode) – appended once by id
+  conversation_append: (_ws, m) => {
+    const id = conversationIdField(m.id)
+    saveTurns(id, Array.isArray(m.turns) ? m.turns.slice(0, C.MAX_IMPORT_TURNS) : [], 'phone')
+  },
+  ping: (_ws, m) => {
+    setRecording(m.recording)
+    CODE_TALK.setSpoken(m.code_speak)
+  },
 }
 const DEFAULT_WS_TYPE = 'message'
 
@@ -965,6 +1908,7 @@ function onWsMessage(ws: Socket, raw: string | Buffer): void {
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new HttpError(C.HTTP_BAD_REQUEST, 'Invalid message')
     const m = parsed as Readonly<Record<string, unknown>> // checked: plain object
+    if (m.audio_chunks === true) chunkClients.add(ws)
     const type = typeof m.type === 'string' ? m.type : DEFAULT_WS_TYPE
     const handler = WS_HANDLERS[type]
     if (!handler) throw new HttpError(C.HTTP_BAD_REQUEST, `Unknown message type: ${type}`)
@@ -973,6 +1917,171 @@ function onWsMessage(ws: Socket, raw: string | Buffer): void {
     const message = e instanceof HttpError ? e.message : 'Message could not be processed'
     if (!(e instanceof HttpError)) log(`WS error: ${errorText(e)}`)
     ws.send(JSON.stringify({ type: 'error', message } satisfies WireOut))
+  }
+}
+
+// ── Quick session: Claude Code on Haiku answers Sage/Bella small talk (worker.ts) ─────────────────────────
+// The worker is a thin MCP server in a second Claude Code session: it asks this server for routed messages
+// (long poll) and runs its tool calls here. Only this PC may call, with the secret from STATE_DIR.
+const WORKER_SECRET = randomBytes(C.WORKER_SECRET_BYTES).toString('hex')
+writePrivateFile(join(STATE_DIR, C.WORKER_SECRET_FILE_NAME), WORKER_SECRET)
+interface ChannelNote { readonly content: string; readonly meta: Readonly<Record<string, string>> }
+const quick: { lastPoll: number; waiting: ((note: ChannelNote | null) => void) | null; queue: ChannelNote[] } = {
+  lastPoll: 0, waiting: null, queue: [],
+}
+/** Messages the quick session got, by message id – for a hand-over to the main session */
+const routedMessages = new Map<string, Inbound>()
+/** Messages the quick session took and has not answered yet, by message id */
+const quickAnswerTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const QUICK_ANSWER_MS = parsePositiveMs(process.env.RAYBANCLAUDE_QUICK_ANSWER_MS, C.QUICK_ANSWER_MS)
+
+function parsePositiveMs(raw: string | undefined, fallback: number): number {
+  const value = Number(raw)
+  return Number.isInteger(value) && value > 0 ? value : fallback
+}
+
+/** The quick session took a message – if it makes no tool call for it in time, the main session answers */
+function watchQuickAnswer(note: ChannelNote): void {
+  const id = note.meta.message_id
+  if (!id) return
+  clearTimeout(quickAnswerTimers.get(id))
+  quickAnswerTimers.set(id, setTimeout(() => {
+    quickAnswerTimers.delete(id)
+    const msg = routedMessages.get(id)
+    if (!msg) return
+    routedMessages.delete(id)
+    log('Quick session did not answer – the main session answers')
+    dispatch(msg, 'main', '[The quick session did not answer]\n')
+  }, QUICK_ANSWER_MS))
+  quickAnswerTimers.get(id)?.unref()
+}
+
+/** A quick tool call shows it is working on a message: the one it names, or every open one */
+function quickAnswered(args: ToolArgs): void {
+  const named = [args.reply_to, args.message_id].find(isValidId)
+  const ids = named && quickAnswerTimers.has(named) ? [named] : [...quickAnswerTimers.keys()]
+  ids.forEach(id => {
+    clearTimeout(quickAnswerTimers.get(id))
+    quickAnswerTimers.delete(id)
+  })
+}
+const QUICK_TOOL_NAMES: readonly string[] = [
+  'reply', 'edit_message', 'phone_action', 'remember', 'forget',
+  'note_save', 'notes_list', 'note_read', 'list_items', 'list_add', 'list_check', 'list_remove', 'escalate', 'conversation_summary',
+]
+const ESCALATE_TOOL = {
+  name: 'escalate',
+  description: 'Hand the user\'s message to the main session instead of answering it yourself (photos, specialist topics, the server, home control, longer research). Do not reply as well.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      message_id: { type: 'string', description: 'message_id of the message to hand over' },
+      reason: { type: 'string', description: 'A few words why' },
+    },
+    required: ['message_id'],
+  },
+} as const
+const QUICK_INSTRUCTIONS = [
+  'QUICK SESSION: you are Balaur\'s quick session – a fast model for small talk and simple questions.',
+  '- Answer as Sage or Bella only, never Atlas. You have no camera, no shell, no file writes and no home control.',
+  '- If a message needs a photo, a specialist (electrical, plumbing, baking, cars, safety, documents), the server, home control,',
+  '  files or folders, running a command, code projects or more than one quick web search, call escalate with its message_id and a',
+  '  short reason instead of replying – the main session answers (it can ask the user for approval on the phone).',
+  '- A tool you lack or a refused tool is never the user\'s problem: never tell them something is blocked or ask them to change',
+  '  permissions – escalate instead. Notes go into folders with note_save (folder), no shell needed.',
+  '- Every message ends in exactly one tool call: reply (with reply_to = its message_id) or escalate. Text you write in your',
+  '  transcript never reaches the user – an answer without the reply tool is lost, and the main session takes the message over.',
+  '- Never both reply and escalate for the same message.',
+].join('\n')
+
+function quickAlive(): boolean {
+  return quick.waiting !== null || Date.now() - quick.lastPoll < C.WORKER_ALIVE_MS
+}
+
+function sendToQuick(msg: Inbound, note: ChannelNote): void {
+  routedMessages.set(msg.id, msg)
+  if (routedMessages.size > C.MAX_ROUTED_MESSAGES) routedMessages.delete(routedMessages.keys().next().value as string)
+  const waiting = quick.waiting
+  if (waiting) {
+    quick.waiting = null
+    watchQuickAnswer(note)
+    waiting(note)
+    return
+  }
+  quick.queue.push(note)
+  // The worker went away between two polls – the main session answers instead
+  setTimeout(() => {
+    const index = quick.queue.indexOf(note)
+    if (index < 0) return
+    quick.queue.splice(index, 1)
+    log('Quick session did not pick up – the main session answers')
+    dispatch(msg, 'main')
+  }, C.WORKER_RETRY_MS).unref()
+}
+
+function escalate(args: ToolArgs): ToolResult {
+  const msg = isValidId(args.message_id) ? routedMessages.get(args.message_id) : undefined
+  if (!msg) throw new Error('Unknown message_id')
+  routedMessages.delete(msg.id)
+  const reason = cleanText(args.reason, C.MAX_REASON_CHARS)
+  dispatch(msg, 'main', `[Handed over by the quick session${reason ? `: ${reason}` : ''}]\n`)
+  log(`↪ Handed to the main session${reason ? `: ${reason}` : ''}`)
+  return textResult('Handed over – the main session answers. Do not reply to this message.')
+}
+
+function checkWorker(ctx: Ctx): Response | null {
+  const given = Buffer.from(ctx.req.headers.get(C.WORKER_SECRET_HEADER) ?? '')
+  const expected = Buffer.from(WORKER_SECRET)
+  const ok = given.length === expected.length && timingSafeEqual(given, expected)
+  return checkLocal(ctx) ?? (ok ? null : fail(C.HTTP_UNAUTHORIZED, 'Unauthorized'))
+}
+
+function handleWorkerSetup(): Response {
+  const tools = [...TOOLS.filter(t => QUICK_TOOL_NAMES.includes(t.name)), ESCALATE_TOOL]
+  return json({ instructions: `${INSTRUCTIONS}\n\n${QUICK_INSTRUCTIONS}`, tools })
+}
+
+/** Long poll: the next routed message, or 204 after a while */
+function handleWorkerNext({ req, server }: Ctx): Promise<Response> {
+  server.timeout(req, 0) // the poll waits longer than the server's idle timeout
+  quick.lastPoll = Date.now()
+  const queued = quick.queue.shift()
+  if (queued) {
+    watchQuickAnswer(queued)
+    return Promise.resolve(json(queued))
+  }
+  quick.waiting?.(null) // an older poll (worker restarted) ends empty
+  return new Promise(resolve => {
+    const answer = (note: ChannelNote | null): void => {
+      clearTimeout(timer)
+      quick.lastPoll = Date.now()
+      resolve(note ? json(note) : new Response(null, { status: C.HTTP_NO_CONTENT }))
+    }
+    const timer = setTimeout(() => {
+      if (quick.waiting === answer) quick.waiting = null
+      answer(null)
+    }, C.WORKER_POLL_MS)
+    quick.waiting = answer
+  })
+}
+
+async function handleWorkerTool({ req, server }: Ctx): Promise<Response> {
+  server.timeout(req, 0) // phone actions wait for the iPhone
+  const body = await readJson(req)
+  const name = typeof body.name === 'string' ? body.name : ''
+  const args = body.arguments && typeof body.arguments === 'object' ? body.arguments as ToolArgs : {}
+  const handler = QUICK_TOOL_NAMES.includes(name) ? TOOL_HANDLERS[name] : undefined
+  if (!handler) return json({ ...textResult(`Unknown tool: ${name}`), isError: true })
+  markActivity()
+  quickAnswered(args)
+  try {
+    toolCaller = 'quick'
+    const pending = handler(args)
+    toolCaller = 'main'
+    return json(await pending)
+  } catch (err) {
+    toolCaller = 'main'
+    return json({ ...textResult(`${name}: ${errorText(err)}`), isError: true })
   }
 }
 
@@ -1002,7 +2111,8 @@ function startHttp(): BunServer<WsData> | undefined {
         open(ws) {
           clients.add(ws)
           log(`📱 App connected (${clients.size} active)`)
-          ws.send(JSON.stringify({ type: 'status', status: 'connected', version: C.VERSION, tts: !!tts.key } satisfies WireOut))
+          ws.send(JSON.stringify({ type: 'status', status: 'connected', version: C.VERSION, server_build: SERVER_BUILD, tts: serverVoiceActive(), head_names: headNames() } satisfies WireOut))
+          if (Object.keys(fillerClips).length) ws.send(JSON.stringify({ type: 'fillers', clips: fillerClips } satisfies WireOut))
         },
         close(ws) {
           clients.delete(ws)
@@ -1022,6 +2132,7 @@ function startHttp(): BunServer<WsData> | undefined {
 function shutdown(reason: string): void {
   log(`Shutting down (${reason})`)
   httpServer?.stop(true)
+  bookEar?.stop()
   process.exit(0)
 }
 
@@ -1045,6 +2156,34 @@ if (httpServer) {
   log(`   App-Host:   ${best}:${PORT}`)
   log(`   On the go:  ${findTailscaleIp() ?? 'Tailscale not found (optional, see README)'}`)
   log(`   Token:      ${MASKED_TOKEN}  (full token in the dashboard)`)
-  log(`   Voice:      ${tts.key ? 'ElevenLabs active' : 'iPhone voice (free)'}`)
+  log(`   Voice:      ${serverVoiceActive() ? TTS_BACKEND_LABELS[tts.backend] : 'iPhone voice (free)'}`)
   openDashboard()
+  void warmUpVoice()
+  // Lyra's voice clip first, so no chapter is voiced with the old one while it is being put in place
+  void Promise.all([prepareNarratorClip(), omnivoiceAtStart()]).finally(() => BOOKS.start())
+}
+
+/** One filler phrase in one head's voice; undefined if the voice server can't say it */
+async function fillerClip(phrase: string, head: HeadId): Promise<string | undefined> {
+  const resp = await openAiTtsRequest(phrase, head).catch(() => undefined)
+  return resp?.ok ? Buffer.from(await resp.arrayBuffer()).toString('base64') : undefined
+}
+
+/**
+ * A local voice server (Kokoro) loads its model and voices on the first request. Saying the filler phrases in every
+ * head's voice at start-up (and after the voices change) warms it up, so the first real answer does not wait –
+ * and gives the app its filler clips. Only for the local voice server: it is free, ElevenLabs is not.
+ */
+async function warmUpVoice(): Promise<void> {
+  if (tts.backend !== 'openai' || !serverVoiceActive()) {
+    fillerClips = {}
+    return
+  }
+  const perHead = await Promise.all(HEAD_IDS.map(async head => {
+    const clips = await Promise.all(C.FILLER_PHRASES.map(phrase => fillerClip(phrase, head)))
+    return [head, clips.filter((c): c is string => c !== undefined)] as const
+  }))
+  fillerClips = Object.fromEntries(perHead.filter(([, clips]) => clips.length > 0))
+  log(`   Voice warm-up: ${Object.keys(fillerClips).length}/${HEAD_IDS.length} head voices ready`)
+  if (Object.keys(fillerClips).length) broadcast({ type: 'fillers', clips: fillerClips })
 }

@@ -1,0 +1,303 @@
+/*
+ * Balaur – iPhone app layout, described as CSS (build 36)
+ * ---------------------------------------------------------------------------
+ * The real app is SwiftUI (iOS). This file mirrors its design tokens and layout
+ * so another tool can understand it. Values come from HUDStyle.swift,
+ * LiveComponents.swift, BalaurComponents.swift and ContentView.swift.
+ *
+ * Screen: iPhone portrait, 393 × 852 pt, dark only (OLED black).
+ * Font: SF Pro (system-ui); "mono" text = SF Mono.
+ *
+ * Structure (5 tabs, floating tab bar at the bottom):
+ *
+ * <div class="app" data-head="sage">
+ *   <main class="screen live">
+ *     <header class="live-header">
+ *       <button class="brand-menu">                 ▸ dropdown: New conversation · Switch camera · Pause wake word
+ *         <span class="triad-mark"></span>            three dots: Atlas (top), Sage (bottom-left), Bella (bottom-right)
+ *         <span class="brand">BALAUR</span>
+ *         <span class="version-badge">3.1 · 35</span>
+ *       </button>
+ *       <span class="battery-badge">👓 82%</span>     only when the glasses are the camera
+ *       <div class="status-pills">                    horizontal scroll: connection · state · mic
+ *         <span class="pill ok">Tailscale • PC online</span> …
+ *       </div>
+ *     </header>
+ *     <div class="live-scroll">                       vertical scroll, 12pt gaps
+ *       <section class="card head-selector"> … </section>
+ *       <section class="voice-orb"> … </section>
+ *       <section class="card camera-card"> … </section>
+ *       <section class="expert-modes"> pills </section>
+ *       timers · guide card · pinned photo · running-mode banners · confirmation / permission cards · banners
+ *       <section class="recent-feed"> message bubbles, newest first </section>
+ *     </div>
+ *     <div class="text-input-bar"> (only after tapping the keyboard) </div>
+ *     <nav class="action-dock"> camera · MIC · keyboard </nav>
+ *   </main>
+ *   <nav class="tab-bar"> Live · Gallery · Memory · Code · Settings </nav>
+ * </div>
+ */
+
+/* ── Design tokens ───────────────────────────────────────────────────────── */
+:root {
+  /* Surfaces */
+  --bg:            #050507;  /* hudBackground – near black */
+  --surface:       #0F1015;  /* hudSurface / hudPanel – cards, tab bar */
+  --elevated:      #171922;  /* hudElevated – buttons, pills */
+  --viewfinder:    #1A2129;  /* empty camera card */
+  --line:          rgba(255, 255, 255, 0.08);  /* hairline borders */
+  --line-strong:   rgba(255, 255, 255, 0.14);
+
+  /* Text */
+  --ink:           #F4F4F5;  /* primary text */
+  --muted:         #A1A1AA;  /* secondary text */
+
+  /* The three heads (user can recolor each in Settings → Colors) */
+  --atlas:         #F59E0B;  /* amber – Tech & Trades, the friendly expert */
+  --sage:          #10B981;  /* green – Calm & General (default head) */
+  --bella:         #A855F7;  /* purple – Creative & Food */
+
+  /* Status */
+  --ok:            #34D399;
+  --warn:          #FBBF24;
+  --bad:           #F87171;
+
+  /* The tint follows the head that is answering, else the picked head, else Sage */
+  --head:          var(--sage);
+  --glow:          rgba(16, 185, 129, 0.35);
+  --ring:          rgba(16, 185, 129, 0.25);
+  --ring-strong:   rgba(16, 185, 129, 0.55);
+
+  /* Metrics */
+  --radius:        16px;     /* HUDMetrics.radius – every card */
+  --radius-small:  12px;     /* head buttons */
+  --radius-tab:    14px;     /* active tab highlight */
+  --radius-bar:    22px;     /* floating tab bar */
+  --hairline:      1px;
+  --gutter:        16px;     /* screen side padding */
+  --gap:           12px;     /* space between Live cards */
+
+  --font:          -apple-system, "SF Pro Text", system-ui, sans-serif;
+  --mono:          "SF Mono", ui-monospace, Menlo, monospace;
+}
+
+.app[data-head="atlas"] { --head: var(--atlas); --glow: rgba(245, 158, 11, 0.35); }
+.app[data-head="sage"]  { --head: var(--sage);  --glow: rgba(16, 185, 129, 0.35); }
+.app[data-head="bella"] { --head: var(--bella); --glow: rgba(168, 85, 247, 0.35); }
+
+/* ── Base ────────────────────────────────────────────────────────────────── */
+* { box-sizing: border-box; }
+
+.app {
+  width: 393px;
+  height: 852px;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.screen { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+/* Generic panel ("hudPanel"): surface, hairline border, optional glow */
+.card {
+  background: var(--surface);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+.card.accent { border-color: var(--head); box-shadow: 0 0 12px var(--glow); }
+
+.section-label {            /* small caps-style headings: "ACTIVE PERSONA", "EXPERT MODES" */
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ── Live: header ────────────────────────────────────────────────────────── */
+.live-header { padding: 4px var(--gutter) 10px; display: flex; flex-direction: column; gap: 10px; }
+.live-header > .top-row { display: flex; align-items: center; gap: 10px; }
+
+.brand-menu { display: flex; align-items: center; gap: 8px; background: none; border: 0; color: inherit; }
+.triad-mark { width: 22px; height: 22px; position: relative; } /* three 7pt dots in a triangle, head colors */
+.brand { font-size: 20px; font-weight: 900; letter-spacing: 2px; color: var(--ink); }
+.version-badge {
+  font: 600 10px var(--mono);
+  color: var(--head);
+  background: color-mix(in srgb, var(--head) 14%, transparent);
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+.battery-badge { margin-left: auto; background: var(--elevated); padding: 6px 10px; border-radius: 999px; font-size: 11px; }
+
+.status-pills { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--elevated);
+  border: var(--hairline) solid var(--line);
+  font-size: 11px; font-weight: 600;
+  white-space: nowrap;
+}
+.pill.ok   { color: var(--ok); }
+.pill.warn { color: var(--warn); }
+.pill.bad  { color: var(--bad); }
+
+/* ── Live: scrolling body ────────────────────────────────────────────────── */
+.live-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 var(--gutter) var(--gutter);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+/* Head selector: "ACTIVE PERSONA", three equal head buttons, then a full-width Auto-Route bar (~1/3 of their height) */
+.head-selector { display: flex; flex-direction: column; gap: 12px; }
+.auto-route {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 34px; padding: 0 12px;
+  border-radius: var(--radius-small);
+  background: rgba(23, 25, 34, 0.4);
+  border: var(--hairline) solid var(--line);
+  color: var(--muted); font-size: 13px; font-weight: 600;
+}
+.auto-route .hint { font-size: 11px; font-weight: 400; color: var(--muted); }  /* "Claude picks the head" */
+.auto-route .state { margin-left: auto; font: 700 10px var(--mono); padding: 3px 8px; border-radius: 999px; background: var(--elevated); }
+.auto-route.on {  /* lit with all three head colors */
+  background: var(--elevated); color: var(--ink);
+  border: 1.5px solid transparent;
+  background: linear-gradient(var(--elevated), var(--elevated)) padding-box,
+              linear-gradient(90deg, var(--atlas), var(--sage), var(--bella)) border-box;
+}
+.auto-route.on .state { color: var(--bg); background: linear-gradient(90deg, var(--atlas), var(--sage), var(--bella)); }
+.head-buttons { display: flex; gap: 8px; }
+.head-button {
+  flex: 1;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 10px 0;
+  border-radius: var(--radius-small);
+  background: var(--elevated);
+  border: var(--hairline) solid var(--line);
+}
+.head-button .icon  { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; }
+.head-button .name  { font-size: 13px; font-weight: 600; }
+.head-button .role  { font-size: 9.5px; font-weight: 500; color: var(--muted); } /* "Tech & Trades" … */
+.head-button.selected { border-color: var(--head); background: color-mix(in srgb, var(--head) 14%, var(--elevated)); }
+
+/* Voice orb: 176pt circle in the head color, rings and a pulse; title + hint below */
+.voice-orb { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px 0; }
+.voice-orb .orb {
+  width: 176px; height: 176px; border-radius: 50%;
+  background: radial-gradient(circle, var(--head) 0 42%, transparent 43%);
+  box-shadow: 0 0 0 1px var(--ring), 0 0 0 20px rgba(255,255,255,0.02), 0 0 40px var(--glow);
+}
+/* Resting (wake word off: glasses off, no headset, paused, mic in use, low battery): grey, still, the reason's icon inside;
+   title = the state pill's label ("Glasses off"), subtitle says why and "tap the orb to talk". */
+.voice-orb.resting .orb { background: radial-gradient(circle, rgba(161,161,170,0.45) 0 42%, transparent 43%); box-shadow: 0 0 0 1px rgba(161,161,170,0.25); }
+/* States: idle (soft pulse) · listening (5 level bars inside) · thinking (rotating arc) · speaking (waves) · offline (wifi-slash icon) */
+.voice-orb .title    { font-size: 19px; font-weight: 700; }                /* "Sage is ready" / "Listening …" */
+.voice-orb .subtitle { font-size: 13px; color: var(--muted); padding: 0 16px; text-align: center; } /* "Say "Hey Balaur" or tap the orb" */
+
+/* Camera card: 210pt tall live preview / last photo, "GLASSES" or "IPHONE" tag top-left */
+.camera-card {
+  height: 210px;
+  border-radius: var(--radius);
+  background: var(--viewfinder);
+  border: var(--hairline) solid var(--line);
+  overflow: hidden;
+  position: relative;
+}
+.camera-card .tag {
+  position: absolute; top: 10px; left: 10px;
+  font-size: 10px; font-weight: 600;
+  padding: 4px 8px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+/* Expert modes: horizontally scrolling pills (11 modes: Baking, Electrical, …) */
+.expert-modes .row { display: flex; gap: 8px; overflow-x: auto; }
+.expert-modes .pill.active { color: var(--bg); background: var(--head); }
+
+/* Running-mode banners (watching, recording, translator), guide card, pinned photo */
+.banner { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line-strong); }
+.banner .title  { font-size: 13px; font-weight: 600; }
+.banner .detail { font-size: 12px; color: var(--muted); }
+.banner .stop   { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--bad); }
+.banner.error   { border-color: var(--bad); box-shadow: 0 0 12px rgba(248,113,113,0.35); }
+
+.guide-card .step   { font: 600 11px var(--mono); color: var(--muted); } /* "2 / 7" */
+.guide-card .text   { font-size: 15px; }
+.guide-card .button { font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: var(--radius); background: var(--surface); }
+.guide-card .button.primary { background: var(--sage); color: var(--bg); }
+
+/* Recent feed: message bubbles, newest first (last 20) */
+.bubble {
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  font-size: 14px;
+  background: var(--surface);
+  border: var(--hairline) solid var(--line);
+}
+.bubble.user  { background: var(--elevated); align-self: flex-end; max-width: 85%; }
+.bubble.claude { border-left: 3px solid var(--head); }
+.bubble .meta { font: 600 10px var(--mono); color: var(--head); display: flex; gap: 6px; } /* head icon + "SAGE" + time */
+.reply-actions { display: flex; gap: 6px; margin-top: 8px; }        /* one-tap buttons under an answer */
+.reply-actions button { font-size: 11px; font-weight: 600; padding: 5px 9px; border-radius: 999px; background: var(--elevated); color: var(--head); border: 0; }
+
+/* ── Live: action dock ───────────────────────────────────────────────────── */
+.action-dock {
+  margin: 10px var(--gutter);
+  padding: 10px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  display: flex; align-items: center; justify-content: space-around;
+}
+.action-dock .side-button {        /* camera (left), keyboard (right) */
+  width: 48px; height: 48px; border-radius: 50%;
+  background: var(--elevated);
+  border: var(--hairline) solid var(--line);
+}
+.action-dock .mic-button {         /* centre: big filled circle in the head color with reactor rings */
+  width: 64px; height: 64px; border-radius: 50%;
+  background: var(--head);
+  box-shadow: 0 0 0 6px var(--ring), 0 0 24px var(--glow);
+}
+
+/* ── Floating tab bar (all tabs) ─────────────────────────────────────────── */
+.tab-bar {
+  margin: 0 var(--gutter) 4px;
+  padding: 6px;
+  border-radius: var(--radius-bar);
+  background: rgba(15, 16, 21, 0.96);
+  border: var(--hairline) solid var(--line);
+  display: flex;
+}
+.tab-bar .tab {
+  flex: 1;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 8px 0;
+  border-radius: var(--radius-tab);
+  color: var(--muted);
+}
+.tab-bar .tab .icon  { font-size: 17px; }  /* waveform · photo.on.rectangle · brain · </> · gearshape */
+.tab-bar .tab .label { font-size: 10px; font-weight: 600; }
+.tab-bar .tab.active { color: var(--head); background: color-mix(in srgb, var(--head) 14%, transparent); }
+
+/* ── Other tabs (same tokens; native iOS list styling on the dark background) ── */
+/* Gallery:  search bar + voice search, 3-column photo grid; a photo opens a swipe pager ("3 of 12"). */
+.gallery-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+/* Memory:   grouped list – facts Balaur remembers, notes from the server, notes on this iPhone, recordings. */
+/* Code:     list of projects (name, first summary line, badges "Server only" / "Not on the server");
+             a project opens: summary, Run, file tree, read-only code viewer, "Ask Claude", Share as zip. */
+.code-badge { font: 600 10px var(--mono); padding: 2px 6px; border-radius: 999px; background: var(--elevated); color: var(--muted); }
+/* Settings: grouped iOS form – connection, Ray-Ban Meta, language & voice, heads & colors, calls and texts, about. */
+.list-group { background: var(--surface); border-radius: var(--radius); border: var(--hairline) solid var(--line); }
+.list-row   { padding: 12px 14px; border-bottom: var(--hairline) solid var(--line); font-size: 16px; }
+.list-row .detail { font-size: 13px; color: var(--muted); }
