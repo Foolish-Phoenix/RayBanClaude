@@ -107,4 +107,29 @@ describe('omnivoiceUpToDate', () => {
     expect(omnivoiceUpToDate(new Headers())).toBe(false)
     expect(omnivoiceUpToDate(new Headers({ 'X-Balaur-OmniVoice': 'speed' }))).toBe(false)
   })
+
+  test('with a retrained model chosen, only an OmniVoice running that model reads for Lyra', () => {
+    expect(omnivoiceUpToDate(new Headers({ 'X-Balaur-OmniVoice': 'denoise,model=lyra-relaxed' }), 'lyra-relaxed')).toBe(true)
+    expect(omnivoiceUpToDate(new Headers({ 'X-Balaur-OmniVoice': 'denoise' }), 'lyra-relaxed')).toBe(false)
+    expect(omnivoiceUpToDate(new Headers({ 'X-Balaur-OmniVoice': 'denoise,model=base' }), 'lyra-relaxed')).toBe(false)
+    expect(omnivoiceUpToDate(new Headers({ 'X-Balaur-OmniVoice': 'model=lyra-relaxed' }), 'lyra-relaxed')).toBe(false)
+  })
+
+  test('without a chosen model any model will do, as before', () => {
+    expect(omnivoiceUpToDate(new Headers({ 'X-Balaur-OmniVoice': 'denoise,model=lyra-relaxed' }))).toBe(true)
+  })
+})
+
+describe('omnivoiceConfig model', () => {
+  test('BOOK_OMNIVOICE_MODEL names the retrained model the PC must run', () => {
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_MODEL: 'lyra-relaxed' }))
+      .toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5, model: 'lyra-relaxed' })
+  })
+
+  test('a model name outside lower-case letters, digits and dashes is ignored', () => {
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_MODEL: '../etc' }))
+      .toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5 })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_MODEL: 'a'.repeat(41) }))
+      .toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5 })
+  })
 })

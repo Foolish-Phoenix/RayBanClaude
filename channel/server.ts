@@ -754,7 +754,8 @@ const chatterboxTts = (config: ChatterboxConfig, text: string): Promise<Buffer |
   pcVoice('Chatterbox', config.url, chatterboxBody(text, narratorClipReady ? { ...config, voice: LYRA_CLIP.name } : config))
 
 const omnivoiceTts = (config: OmniVoiceConfig, text: string): Promise<Buffer | null> =>
-  pcVoice('OmniVoice', config.url, omnivoiceBody(text, config, LYRA_OMNI_CLIP.name), C.OMNIVOICE_TIMEOUT_MS, omnivoiceUpToDate)
+  pcVoice('OmniVoice', config.url, omnivoiceBody(text, config, LYRA_OMNI_CLIP.name), C.OMNIVOICE_TIMEOUT_MS,
+    headers => omnivoiceUpToDate(headers, config.model))
 
 /** Book audio, read by Lyra (never a head): OmniVoice or Chatterbox on the PC (bookEngine), else the local Kokoro (tts.narrator) */
 const bookPace = new Pace() // Lyra's pace, learnt from her clean takes

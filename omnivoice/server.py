@@ -50,6 +50,10 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 MODEL_ID = os.environ.get("OMNIVOICE_MODEL", "k2-fsa/OmniVoice")
+# A retrained model is a folder under /data/models (omnivoice-setup.ps1 -Model); its name goes into every speech
+# answer so the Balaur server only keeps takes from the model it asked for (BOOK_OMNIVOICE_MODEL)
+MODELS_DIR = "/data/models/"
+MODEL_NAME = os.path.basename(MODEL_ID.rstrip("/")) if MODEL_ID.startswith(MODELS_DIR) else "base"
 VOICES_DIR = os.environ.get("OMNIVOICE_VOICES", "/data/voices")
 MAX_INPUT_CHARS = 3000          # the most text one request takes (the channel sends ~300)
 MAX_CLIP_BYTES = 10_000_000     # a 10 s clip at 48 kHz/24-bit is under 3 MB
@@ -198,4 +202,6 @@ def speech(req: Speech):
     out = io.BytesIO()
     sf.write(out, audio, state["model"].sampling_rate, format="WAV", subtype="PCM_16")
     # tells the Balaur server this version applies the denoise setting (an older one would read over-enunciated)
-    return Response(out.getvalue(), media_type="audio/wav", headers={"X-Balaur-OmniVoice": "denoise"})
+    # and which model read it
+    return Response(out.getvalue(), media_type="audio/wav",
+                    headers={"X-Balaur-OmniVoice": f"denoise,model={MODEL_NAME}"})

@@ -87,6 +87,16 @@ bash ~/raybanclaude/omnivoice/server-setup.sh
 or ask Balaur to run `nohup bash ~/raybanclaude/omnivoice/server-setup.sh > ~/omnivoice-setup.log 2>&1 &` (it takes a
 while and restarts Balaur at the end). To undo: `rm -rf ~/omnivoice` and restart the channel.
 
+**A retrained Lyra (relaxed narration):** OmniVoice says every small word fully; the fork
+[Foolish-Phoenix/omni-voice-natural](https://github.com/Foolish-Phoenix/omni-voice-natural) trains a LoRA on relaxed
+LibriTTS-R readers on the PC (`setup-training.ps1`, see its `balaur/README.md`). Once the user has picked a checkpoint and
+merged it (`setup-training.ps1 -Stage merge -Checkpoint N -Name lyra-relaxed`), `omnivoice-setup.ps1 -Model lyra-relaxed`
+copies it to `E:\Balaur\omnivoice\data\models` and starts OmniVoice with it; every speech answer then says
+`X-Balaur-OmniVoice: denoise,model=lyra-relaxed`. Add `BOOK_OMNIVOICE_MODEL=lyra-relaxed` to the server's `.env`: from then
+on the channel keeps only takes from that model (an answer from another model counts as the PC being off – books wait
+and retry every 10 min). Chapters read before are re-voiced with a `book-redo.json` request. Back to the original:
+delete `E:\Balaur\omnivoice\.env`, run `omnivoice-setup.ps1` again and remove `BOOK_OMNIVOICE_MODEL`.
+
 ### Lyra with Chatterbox on the PC (expressive, needs an NVIDIA graphics card)
 
 Chatterbox reads with far more feeling than Kokoro ("Whoa!" sounds like "Whoa!"). It runs on the Windows PC's graphics

@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import * as C from './constants.ts'
 import { wordCheck, type Heard } from './book-words.ts'
+import * as P from './patterns.ts'
 import { VOICE_SERVER_UNREACHABLE } from './patterns.ts'
 import { cleanTtsUrl, cleanTtsVoice } from './tts.ts'
 
@@ -69,6 +70,8 @@ export interface OmniVoiceConfig {
   readonly guidance: number
   /** Speaking speed (1 = her own pace); none → her own */
   readonly speed?: number
+  /** The retrained model the PC must run (BOOK_OMNIVOICE_MODEL); none → any */
+  readonly model?: string
 }
 
 /** OmniVoice settings from the .env: BOOK_OMNIVOICE_URL, else OmniVoice on this server (`local`, when
@@ -87,7 +90,8 @@ export function omnivoiceConfig(env: Readonly<Record<string, string | undefined>
   if (!url) return null
   const speed = numberIn(env.BOOK_OMNIVOICE_SPEED, C.OMNIVOICE_MIN_SPEED, C.OMNIVOICE_MAX_SPEED)
   const guidance = numberIn(env.BOOK_OMNIVOICE_GUIDANCE, C.OMNIVOICE_MIN_GUIDANCE, C.OMNIVOICE_MAX_GUIDANCE) ?? C.OMNIVOICE_GUIDANCE
-  return { url, guidance, ...(speed !== null ? { speed } : {}) }
+  const model = env.BOOK_OMNIVOICE_MODEL?.trim() ?? ''
+  return { url, guidance, ...(speed !== null ? { speed } : {}), ...(P.OMNIVOICE_MODEL_NAME.test(model) ? { model } : {}) }
 }
 
 /** JSON body of an OmniVoice speech request (it answers with WAV) */
@@ -101,10 +105,12 @@ export function omnivoiceBody(text: string, config: OmniVoiceConfig, voice: stri
   })
 }
 
-/** Whether the OmniVoice that answered applies the denoise setting: an older server.py ignores it and would read
- * over-enunciated, so its takes are not kept (the book waits until the PC runs omnivoice-setup.ps1 again) */
-export function omnivoiceUpToDate(headers: Headers): boolean {
-  return (headers.get(C.OMNIVOICE_FEATURES_HEADER) ?? '').split(',').map(f => f.trim()).includes(C.OMNIVOICE_DENOISE_FEATURE)
+/** Whether the OmniVoice that answered applies the denoise setting (an older server.py ignores it and would read
+ * over-enunciated) and, when a retrained model is chosen, runs that model – otherwise its takes are not kept and the
+ * book waits until the PC runs omnivoice-setup.ps1 (with -Model) again */
+export function omnivoiceUpToDate(headers: Headers, model?: string): boolean {
+  const features = (headers.get(C.OMNIVOICE_FEATURES_HEADER) ?? '').split(',').map(f => f.trim())
+  return features.includes(C.OMNIVOICE_DENOISE_FEATURE) && (!model || features.includes(`${C.OMNIVOICE_MODEL_FEATURE}${model}`))
 }
 
 /** OmniVoice on this server: the address the channel starts it on */

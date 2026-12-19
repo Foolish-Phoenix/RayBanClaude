@@ -7,7 +7,9 @@ param(
   [string]$Server = '192.168.1.190',            # the Balaur server - the only machine let in
   [string]$Dir = 'E:\Balaur\omnivoice',          # never C: - the user keeps C: free
   [int]$Port = 4124,
-  [string]$Branch = 'claude/affectionate-mendel-kv55w9'
+  [string]$Branch = 'claude/affectionate-mendel-kv55w9',
+  [string]$Model = '',                           # a retrained model from E:\Balaur\lyra-training\merged (setup-training.ps1 -Stage merge)
+  [string]$Training = 'E:\Balaur\lyra-training'
 )
 $ErrorActionPreference = 'Stop'
 $RuleName = 'OmniVoice for Balaur'
@@ -39,6 +41,18 @@ foreach ($f in 'server.py', 'Dockerfile', 'docker-compose.yml') {
   Invoke-WebRequest "$Raw/$f" -OutFile (Join-Path $Dir $f) -UseBasicParsing
 }
 Set-Location $Dir
+
+if ($Model) {
+  Step "Retrained model: $Model"
+  if ($Model -notmatch '^[a-z0-9-]{1,40}$') { Stop-With 'The model name may only have lower-case letters, digits and dashes.' }
+  $merged = Join-Path $Training "merged\$Model"
+  if (-not (Test-Path (Join-Path $merged 'config.json'))) { Stop-With "No merged model at $merged - run setup-training.ps1 -Stage merge first." }
+  $target = Join-Path $Dir "data\models\$Model"
+  New-Item -ItemType Directory -Force -Path $target | Out-Null
+  Copy-Item -Recurse -Force (Join-Path $merged '*') $target
+  Set-Content -Path (Join-Path $Dir '.env') -Value "OMNIVOICE_MODEL=/data/models/$Model" -Encoding ascii
+  Write-Host "OmniVoice will read with $Model. Back to the original: delete $Dir\.env and run this again."
+}
 
 Step 'Building and starting OmniVoice (the first build downloads a few GB)'
 docker compose up -d --build

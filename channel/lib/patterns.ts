@@ -423,3 +423,8 @@ export const SENTENCE_END = /[.!?…]/
 // "she said, turning".
 // https://regex101.com/?flavor=javascript&regex=%5B.%21%3F%E2%80%A6%5D%5B%22%E2%80%9D%E2%80%99%27%29%5C%5D%5Cs%5D*%24&flags=m&testString=Crystal%20said.%0A%E2%80%9CLook%20right%20here%21%E2%80%9D%0AIs%20it%3F%20%0A%E2%80%9CChastity%20restored%20it%2C%E2%80%9D%0Ashe%20said%2C%20turning
 export const CLOSES_SENTENCE = /[.!?…]["”’')\]\s]*$/
+
+// A retrained OmniVoice model's name (BOOK_OMNIVOICE_MODEL, a folder on the PC): 1–40 lower-case letters, digits and dashes.
+// Matches: "lyra-relaxed"; rejects: "../etc", "Lyra Relaxed".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Ba-z0-9-%5D%7B1%2C40%7D%24&flags=m&testString=lyra-relaxed%0A..%2Fetc%0ALyra%20Relaxed
+export const OMNIVOICE_MODEL_NAME = /^[a-z0-9-]{1,40}$/
