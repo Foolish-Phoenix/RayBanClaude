@@ -599,6 +599,33 @@ describe('book pipeline', () => {
       expect(voiced.find(v => v.text.startsWith('said Anne.'))?.voice).toBeUndefined()
     })
 
+    test('each chapter\'s natural breaks are asked once and saved; the voice never sees the mark', async () => {
+      const said: (string | undefined)[] = []
+      const texts: string[] = []
+      const asked: string[] = []
+      const { f } = castFake({
+        tts: async (text, _l, _v, _s, s) => { texts.push(text); said.push(s); return Buffer.from('mp3') },
+        cast: { ask: async prompt => {
+          if (!prompt.includes('natural pause')) return null
+          asked.push(prompt)
+          return '{"1": ["1 begins"], "2": ["1 begins"]}'
+        } },
+      })
+      const p = createPipeline(f.deps)
+      const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+      await p.idle()
+      expect(texts.some(t => t.includes('Page 1| begins.'))).toBe(true)
+      expect(said.filter(s => s !== undefined).every(s => !s!.includes('|'))).toBe(true)
+      expect(said.some(s => s?.includes('Page 1 begins.'))).toBe(true)
+      expect(existsSync(join(f.deps.root, id, 'chapters', '000.breaks.json'))).toBe(true)
+      const count = asked.length
+      writeBook(f.deps.root, redoFrom(f.deps.root, readBook(f.deps.root, id)!, 1))
+      const again = createPipeline(f.deps)
+      again.resume()
+      await again.idle()
+      expect(asked.length).toBe(count)
+    })
+
     test('the bank out of reach (an older server on the PC): the book waits instead of being read without its cast', async () => {
       const { f, voiced } = castFake({ cast: { bank: async () => null, ask: async () => null } })
       const p = createPipeline(f.deps)

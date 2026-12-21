@@ -123,9 +123,14 @@ by Lyra.
   `omnivoice-setup.ps1` again.
 - **Even spacing between words:** OmniVoice sometimes leaves a long gap after a word. Every pause in a take is found in
   the sound itself (10 ms steps) – Whisper stretches a word over the pause after it, so its word times rarely show
-  where a pause is – and cut down in its middle to what the punctuation next to it allows: 0.1 s between words,
-  0.35 s after a comma, semicolon, colon or dash, 0.7 s between sentences in a piece. Words that run together stay
-  together, and voice is never cut.
+  where a pause is – and cut down in its middle to what the text allows at the word boundary nearest it: 0.05 s inside
+  a phrase, her own pause (up to 0.7 s) at a natural break between word strings, 0.35 s after a comma, semicolon, colon
+  or dash, 0.7 s between sentences in a piece. Words that run together stay together, and voice is never cut.
+- **Natural breaks:** before a chapter is voiced with OmniVoice, Claude (the book model) marks where a reader pauses
+  without punctuation – between clauses, before a long prepositional phrase – as word pairs per paragraph ("couch
+  trying"); code keeps only pairs that stand in their paragraph with nothing but a space between and saves them in
+  `chapters/NNN.breaks.json` (asked once; Claude unreachable → no breaks, asked again next time). They are marked in
+  the text Whisper checks ("couch| trying"), never in what the voice reads.
 - **Another reader for a book:** a redo request with `"readBy": "<character>"` has the book read, from that tab on,
   in the voice the cast gave that character (`cast.json`; "Colton" also finds "Colton Reed") – narration and every
   quote. No voice for them in the cast → Lyra reads as before. The app then shows "Read by Colton's voice".

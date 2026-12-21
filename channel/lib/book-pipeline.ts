@@ -13,11 +13,12 @@ import { join } from 'path'
 import * as C from './constants.ts'
 import { applyStructure, cleanLines, splitPages, withoutRepeatedTitle, type Chapter } from './book-text.ts'
 import {
-  labelsFile, labelsFromFile, labelsUpToDate, markChapter, namesIn, runsOn, voicePieces, type CastVoices, type Labels, type Level,
+  labelsFile, labelsFromFile, labelsUpToDate, markChapter, namesIn, plainParagraphs, runsOn, voicePieces, type CastVoices, type Labels, type Level,
   type MarkedChapter, type VoicePiece,
 } from './book-labels.ts'
 import { castVoices, readCast, readerVoice, settleCast, tally, writeCast, type BankVoice } from './book-cast.ts'
 import { nameWords, readNames, settleNames, writeNames } from './book-names.ts'
+import { breaksPrompt, parseBreaks, readBreaks, writeBreaks, type Breaks } from './book-breaks.ts'
 import { runStructurePass } from './book-claude.ts'
 import { spokenForm } from './speech.ts'
 import { findCover, type Download } from './book-cover.ts'
@@ -186,6 +187,19 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     return labels
   }
 
+  /** A chapter's natural breaks (OmniVoice only): asked of Claude once and saved; none when Claude can't be reached */
+  const chapterBreaks = async (id: string, n: number, marked: MarkedChapter): Promise<Breaks> => {
+    const file = join(bookDir(root, id), CHAPTERS, `${pad(n)}.${C.BREAKS_FILE}`)
+    const saved = readBreaks(file)
+    if (saved) return saved
+    const paragraphs = plainParagraphs(marked)
+    const raw = deps.cast ? await deps.cast.ask(breaksPrompt(paragraphs)).catch(() => null) : null
+    if (raw === null) return {}
+    const breaks = parseBreaks(raw, paragraphs)
+    writeBreaks(file, breaks)
+    return breaks
+  }
+
   /** What the voice reads of a chapter: its title, then its text, marked for Claude */
   const markedOf = (book: Book, n: number): MarkedChapter =>
     markChapter(spokenForm(spoken({ title: book.chapters[n]!.title, text: readFileSync(chapterText(root, book.id, n), 'utf8') })))
@@ -304,7 +318,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const marked = markChapter(spokenForm(spoken({ title: chapter.title, text })))
     const labels = await chapterLabels(book.id, n, marked, cast ? Object.keys(cast.voices) : [])
     const style = deps.voiceStyle?.() ?? { chunkChars: deps.chunkChars ?? C.BOOK_CHUNK_CHARS, levels: true }
-    const pieces = voicePieces(marked, style.levels ? labels : { ...labels, quotes: {} }, style.chunkChars, cast)
+    const breaks = style.cast ? await chapterBreaks(book.id, n, marked) : undefined
+    const pieces = voicePieces(marked, style.levels ? labels : { ...labels, quotes: {} }, style.chunkChars, cast, breaks)
     const files = await renderParts(pieces, 0, work, [], progressSaver(book, n, pieces.length), style.polish ?? true)
     if (!files) return null
     const silence = files.some(f => f.pause) && files[0]

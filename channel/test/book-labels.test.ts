@@ -236,6 +236,14 @@ describe('voicePieces with a cast', () => {
     ])
   })
 
+  test('natural breaks are marked in the text the ear checks, never in what the voice reads', () => {
+    const plain: Labels = { quotes: {}, words: {} }
+    const pieces = voicePieces(markChapter('He sat on the couch trying not to laugh.\n\nAgatha left.'), plain, 600, { voices: {}, names: { Agatha: 'AE1 G AH0 TH AH0' } },
+      { 1: ['couch trying'], 2: ['nothing here'] })
+    expect(pieces[0]).toMatchObject({ text: 'He sat on the couch| trying not to laugh.', said: 'He sat on the couch trying not to laugh.' })
+    expect(pieces[1]).toMatchObject({ text: 'Agatha left.', said: '[AE1 G AH0 TH AH0] left.' })
+  })
+
   test('a quote read by Lyra but at another pace is its own piece too', () => {
     const slow: Labels = { quotes: {}, words: {}, speakers: { 1: 'Bob' }, paces: { 1: -1 } }
     expect(voicePieces(markChapter('“Wait.” Bob sat down.'), slow, 600, { voices: {} })).toEqual([

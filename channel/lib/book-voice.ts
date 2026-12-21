@@ -477,7 +477,8 @@ export function snapKeep(audio: Buffer, keep: ReadonlyArray<readonly [number, nu
  * The take with each pause between words cut down to what its punctuation allows (OmniVoice gives some words a long
  * gap: "odd spacing"). The pauses are found in the sound itself (10 ms quiet runs: below the quiet floor, or faint),
  * since Whisper stretches a word over the pause after it and rarely leaves a gap where the pause is. Each pause takes
- * the limit of Whisper's word boundaries in or next to it (the largest), else of the nearest one on each side; quiet at
+ * the limit of Whisper's word boundary nearest it (within 0.2 s; the largest of equally near ones), else the larger of
+ * the nearest one on each side; quiet at
  * the take's start and end is left alone. Its middle goes, so the fade out of the word before and into the word after
  * stay. Voice is never cut. Not a 16-bit mono WAV, or nothing too long → the take as it is.
  */
@@ -496,9 +497,11 @@ export function tightenGaps(audio: Buffer, gaps: readonly WordGap[]): Buffer {
   }, []).filter(([a, b]) => a > 0 && b < frames.length).map(([a, b]): [number, number] => [a * C.GAP_FRAME_S, b * C.GAP_FRAME_S])
   /** The longest a pause from `a` to `b` may be */
   const allowed = (a: number, b: number): number => {
-    const near = gaps.filter(g => g.to >= a - C.GAP_SEARCH_S && g.from <= b + C.GAP_SEARCH_S)
+    const distance = (g: WordGap): number => Math.max(0, a - g.to, g.from - b)
+    const near = gaps.filter(g => distance(g) <= C.GAP_SEARCH_S)
+    const closest = Math.min(...near.map(distance))
     const sides = [gaps.filter(g => g.to < a).at(-1), gaps.find(g => g.from > b)].filter(g => g !== undefined)
-    return Math.max(...(near.length > 0 ? near : sides).map(g => g.max), C.GAP_MAX_WORD_S)
+    return Math.max(...(near.length > 0 ? near.filter(g => distance(g) === closest) : sides).map(g => g.max), C.GAP_MAX_WORD_S)
   }
   // seconds to take out, as [from, to), in order
   const cuts = runs.flatMap(([a, b]): Array<[number, number]> => {

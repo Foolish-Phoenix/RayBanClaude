@@ -12,6 +12,7 @@ import * as C from './constants.ts'
 import { withNames, type NameSounds } from './book-names.ts'
 import { claudeCommand, objectIn } from './book-claude.ts'
 import { speechChunks } from './book-text.ts'
+import { unbroken, withBreaks, type Breaks } from './book-breaks.ts'
 import { CHARACTER_NAME, CLOSES_SENTENCE, ELLIPSIS_BREAK, HETERONYM, QUOTED_SPEECH, SPEAKABLE, TRAILING_ELLIPSIS } from './patterns.ts'
 import type { Runner } from './photo-edit-run.ts'
 
@@ -164,7 +165,7 @@ const joinPieces = (a: string, b: string): string => (CLOSING_PUNCTUATION.includ
  * characters; the pause follows a paragraph's last piece (not the chapter's last). Without labels every paragraph is
  * one run at the narration level – the reading of before.
  */
-export function voicePieces(marked: MarkedChapter, labels: Labels, max: number, cast?: CastVoices): VoicePiece[] {
+export function voicePieces(marked: MarkedChapter, labels: Labels, max: number, cast?: CastVoices, breaks?: Breaks): VoicePiece[] {
   /** A quote's voice and speed, with a cast only (Chatterbox and Kokoro read as before) */
   const castOf = (quote: number | null): { voice?: string; speed?: number } => {
     if (!cast) return {}
@@ -189,7 +190,7 @@ export function voicePieces(marked: MarkedChapter, labels: Labels, max: number, 
   return marked.flatMap((segments, i) => {
     const runs = segments
       .map((s): Run => ({
-        text: s.bits.map(b => spokenBit(b, labels)).join('').trim(),
+        text: withBreaks(s.bits.map(b => spokenBit(b, labels)).join('').trim(), breaks?.[i + 1] ?? []),
         level: s.quote === null ? C.NARRATION_LEVEL as Level : labels.quotes[s.quote] ?? C.NARRATION_LEVEL as Level,
         ...castOf(s.quote),
       }))
@@ -203,10 +204,16 @@ export function voicePieces(marked: MarkedChapter, labels: Labels, max: number, 
     return pieces.map((p, j) => {
       const pause = !lastParagraph && j === pieces.length - 1
       const { text, level, ...voiced } = p
-      const said = cast?.names ? withNames(text, cast.names) : text
+      const plain = unbroken(text)
+      const said = cast?.names ? withNames(plain, cast.names) : plain
       return { text, level, ...voiced, ...(said === text ? {} : { said }), pause, beat: !pause && j < pieces.length - 1 && TRAILING_ELLIPSIS.test(p.text) }
     })
   })
+}
+
+/** The chapter's paragraphs as plain text (what Claude marks natural breaks in) */
+export function plainParagraphs(marked: MarkedChapter): string[] {
+  return marked.map(segments => segments.map(s => s.bits.map(b => (isWord(b) ? b.word : b)).join('')).join('').trim())
 }
 
 /** The instructions for one section of a chapter; `known`: characters named in earlier sections and chapters */

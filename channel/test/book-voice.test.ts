@@ -131,7 +131,7 @@ describe('hiss in a take', () => {
   const take = (...parts: Array<[ 'voice' | 'hum' | 'hiss' | 'quiet' | 'blast' | 'whisper' | 'blip', number ]>): Buffer => {
     const samples = parts.flatMap(([kind, seconds]) => Array.from({ length: Math.round(seconds * RATE) }, (_, i) => {
       const tone = Math.sin(2 * Math.PI * 200 * i / RATE)
-      if (kind === 'voice') return (i / RATE) % 0.25 < 0.15 ? Math.round(8000 * tone) : 0
+      if (kind === 'voice') return (i / RATE) % 0.25 < 0.2 ? Math.round(8000 * tone) : 0 // syllables with 0.05 s between them
       if (kind === 'blip') return Math.round(600 * tone) // about 22 dB under the voice, as the bits left at 0:30 of tab 17
       if (kind === 'whisper') return (i % 3 === 0 ? 60 : -60) * (i % 7 === 0 ? 0.5 : 1) // about −55 dBFS, as heard at 2:10 of Ch. 14
       if (kind === 'blast') return Math.round(30000 * Math.sin(2 * Math.PI * 90 * i / RATE))
@@ -245,14 +245,14 @@ describe('hiss in a take', () => {
 
   test('where a sentence runs on into the next piece, the silence at that edge shrinks to a breath (heard as odd pauses mid-sentence)', () => {
     const audio = take(['quiet', 0.4], ['voice', 1], ['quiet', 0.35])
-    // the last syllable ends 0.9 s into the voice; up to a frame and a half of silence is kept at a tightened edge
+    // the last syllable ends 0.95 s into the voice; up to a frame and a half of silence is kept at a tightened edge
     const both = tightEdges(audio, true, true)
-    expect(wavSeconds(both)!).toBeGreaterThan(0.9)
-    expect(wavSeconds(both)!).toBeLessThan(0.9 + 2 * 0.1)
+    expect(wavSeconds(both)!).toBeGreaterThan(0.95)
+    expect(wavSeconds(both)!).toBeLessThan(0.95 + 2 * 0.1)
     expect(level(both, 0.1, 0.8)).toBeGreaterThan(1000)
     const end = wavSeconds(tightEdges(audio, false, true))!
-    expect(end).toBeGreaterThan(1.3)
-    expect(end).toBeLessThan(1.4 + 0.01)
+    expect(end).toBeGreaterThan(1.35)
+    expect(end).toBeLessThan(1.45 + 0.01)
     expect(tightEdges(audio, false, false)).toBe(audio)
     expect(tightEdges(take(['quiet', 1]), true, true)).toEqual(take(['quiet', 1])) // nothing to say: left as it is
   })
@@ -260,13 +260,13 @@ describe('hiss in a take', () => {
   test('a pause longer than its punctuation allows is shortened in its middle; words are never cut (heard as odd spacing)', () => {
     const audio = take(['voice', 1], ['quiet', 0.6], ['voice', 1])
     const tight = tightenGaps(audio, [{ from: 1, to: 1.6, max: 0.12 }])
-    // the first word trails into 0.1 s of quiet, so the pause is 0.7 s: cut to 0.12 s, the take is 2.02 s
-    expect(wavSeconds(tight)!).toBeGreaterThan(2)
-    expect(wavSeconds(tight)!).toBeLessThan(2.06)
+    // the first word trails into 0.05 s of quiet, so the pause is 0.65 s: cut to 0.12 s, the take is 2.07 s
+    expect(wavSeconds(tight)!).toBeGreaterThan(2.05)
+    expect(wavSeconds(tight)!).toBeLessThan(2.09)
     expect(level(tight, 1.1, 1.9)).toBeGreaterThan(1000) // the second word follows soon after
     const comma = tightenGaps(audio, [{ from: 1, to: 1.6, max: 0.35 }])
-    expect(wavSeconds(comma)!).toBeGreaterThan(2.23)
-    expect(wavSeconds(comma)!).toBeLessThan(2.29)
+    expect(wavSeconds(comma)!).toBeGreaterThan(2.28)
+    expect(wavSeconds(comma)!).toBeLessThan(2.32)
     expect(tightenGaps(audio, [{ from: 1, to: 1.6, max: 0.7 }])).toBe(audio)
     // Whisper's times off: the "gap" is really voice, so nothing is taken out
     expect(tightenGaps(take(['voice', 3]), [{ from: 1, to: 1.6, max: 0.12 }])).toEqual(take(['voice', 3]))
@@ -276,16 +276,24 @@ describe('hiss in a take', () => {
     const audio = take(['voice', 1], ['quiet', 0.6], ['voice', 1])
     // Whisper: the first word runs to 1.65, the second starts there – no gap where the pause is
     const glued = tightenGaps(audio, [{ from: 1.65, to: 1.65, max: 0.1 }])
-    // the first word trails into 0.1 s of quiet, so the pause is 0.7 s: cut to 0.1 s, the take is 2.0 s
-    expect(wavSeconds(glued)!).toBeGreaterThan(1.99)
-    expect(wavSeconds(glued)!).toBeLessThan(2.04)
+    // the first word trails into 0.05 s of quiet, so the pause is 0.65 s: cut to 0.1 s, the take is 2.05 s
+    expect(wavSeconds(glued)!).toBeGreaterThan(2.03)
+    expect(wavSeconds(glued)!).toBeLessThan(2.07)
     // the boundary next to the pause is a comma: it may stay 0.35 s
     const comma = wavSeconds(tightenGaps(audio, [{ from: 0.4, to: 0.4, max: 0.1 }, { from: 1.65, to: 1.65, max: 0.35 }]))!
-    expect(comma).toBeGreaterThan(2.23)
-    expect(comma).toBeLessThan(2.29)
+    expect(comma).toBeGreaterThan(2.28)
+    expect(comma).toBeLessThan(2.32)
     // no boundary near: the nearest one on each side decides
     const far = wavSeconds(tightenGaps(audio, [{ from: 0.2, to: 0.2, max: 0.1 }, { from: 2.5, to: 2.5, max: 0.7 }]))!
     expect(far).toBeCloseTo(2.6, 2) // 0.7 s is allowed: nothing cut
+  })
+
+  test('the boundary nearest a pause decides it: a break a moment later does not let a word gap stay long', () => {
+    const audio = take(['voice', 1], ['quiet', 0.3], ['voice', 1])
+    // the pause is 0.95–1.3 s; Whisper puts a word gap at its end and a break 0.15 s after: cut to 0.05 s, 2.0 s in all
+    const near = wavSeconds(tightenGaps(audio, [{ from: 1.3, to: 1.3, max: 0.05 }, { from: 1.45, to: 1.45, max: 0.7 }]))!
+    expect(near).toBeGreaterThan(1.98)
+    expect(near).toBeLessThan(2.02)
   })
 
   test('quiet at the very start or end of a take is not a pause between words', () => {

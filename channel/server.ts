@@ -66,6 +66,7 @@ import { findMagick, latestPhoto, pruneEdits, resolvePhoto, runEdit, spawnRunner
 import { FEATURE_INSTRUCTIONS, HANDBOOK_FILE, handbookMarkdown } from './lib/instructions.ts'
 import type { HeadId, HeadVoice } from './lib/heads.ts'
 import { createPipeline } from './lib/book-pipeline.ts'
+import { unbroken } from './lib/book-breaks.ts'
 import { webDownload } from './lib/book-cover.ts'
 import { earCommand, startEar } from './lib/book-ear.ts'
 import { installNarratorClip, LYRA_CLIP, LYRA_OMNI_CLIP } from './lib/narrator-clip.ts'
@@ -801,11 +802,11 @@ async function bookTts(text: string, level: number = C.NARRATION_LEVEL, castVoic
   // OmniVoice has no expression sliders: the level is not used, her clip (or a cast character's voice) sets the tone
   if (engine === 'omnivoice' && BOOK_OMNIVOICE) {
     const omni = BOOK_OMNIVOICE
-    return cleanTake(() => omnivoiceTts(omni, said ?? text, castVoice, pace), text, C.CHATTERBOX_TAKES, castVoice ? paceOf(castVoice) : bookPace, ear)
+    return cleanTake(() => omnivoiceTts(omni, unbroken(said ?? text), castVoice, pace), text, C.CHATTERBOX_TAKES, castVoice ? paceOf(castVoice) : bookPace, ear)
   }
   if (engine === 'chatterbox' && BOOK_CHATTERBOX) {
     const style = levelStyle(BOOK_CHATTERBOX, level)
-    return cleanTake(() => chatterboxTts(style, text), text, C.CHATTERBOX_TAKES, bookPace, ear)
+    return cleanTake(() => chatterboxTts(style, unbroken(text)), unbroken(text), C.CHATTERBOX_TAKES, bookPace, ear)
   }
   if (!tts.openaiUrl) return null
   const { voice, speed } = tts.narrator
@@ -813,7 +814,7 @@ async function bookTts(text: string, level: number = C.NARRATION_LEVEL, castVoic
     const resp = await fetch(tts.openaiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-      body: openAiSpeechBody(text, { url: tts.openaiUrl, voice, model: tts.openaiModel, speed }),
+      body: openAiSpeechBody(unbroken(text), { url: tts.openaiUrl, voice, model: tts.openaiModel, speed }),
       signal: AbortSignal.timeout(C.BOOK_TTS_TIMEOUT_MS),
     })
     return resp.ok ? Buffer.from(await resp.arrayBuffer()) : null

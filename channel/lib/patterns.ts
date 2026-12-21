@@ -462,3 +462,12 @@ export const POSSESSIVE_END = /['’]s$/
 // Matches ", " in "Well, I", "; ", ": ", "— "; rejects the space in "I think".
 // https://regex101.com/?flavor=javascript&regex=%5B%2C%3B%3A%E2%80%94%E2%80%93%5D&flags=&testString=Well%2C%20I%0Aone%3B%20two%0Anote%3A%20this%0Aand%E2%80%94%20then%0AI%20think%20so
 export const PHRASE_BREAK = /[,;:—–]/
+
+// A natural break mark between two words ("couch| trying"): where a reader pauses without punctuation. Matches the "|"
+// in "couch| trying" and "road| had"; rejects "no bar here". Global: every mark is removed before the voice reads.
+// https://regex101.com/?flavor=javascript&regex=%5C%7C&flags=&testString=couch%7C%20trying%0Aroad%7C%20had%0Ano%20bar%20here
+export const BREAK_MARK = /\|/g
+
+// Only spaces between two words (no punctuation): " ", "  ", a line break. Rejects ", " and "—".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Cs%2B%24&flags=&testString=%20%0A%20%20%0A%2C%20%0A%E2%80%94
+export const ONLY_SPACE = /^\s+$/

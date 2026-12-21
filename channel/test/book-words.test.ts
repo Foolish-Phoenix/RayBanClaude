@@ -80,14 +80,19 @@ describe('wordGaps', () => {
       { word: 'so.', start: 2, end: 2.3 }, { word: 'Go', start: 3.5, end: 3.7 },
     ]
     expect(wordGaps('Well, I think so. Go!', h)).toEqual([
-      { from: 0.3, to: 0.9, max: 0.35 }, { from: 1, to: 1.6, max: 0.1 }, { from: 1.9, to: 2, max: 0.1 }, { from: 2.3, to: 3.5, max: 0.7 },
+      { from: 0.3, to: 0.9, max: 0.35 }, { from: 1, to: 1.6, max: 0.05 }, { from: 1.9, to: 2, max: 0.05 }, { from: 2.3, to: 3.5, max: 0.7 },
     ])
+  })
+
+  test('at a natural break (marked |) her own pause stays, up to a sentence pause', () => {
+    const h: Heard[] = [{ word: 'the', start: 0, end: 0.2 }, { word: 'couch', start: 0.25, end: 0.6 }, { word: 'trying', start: 0.9, end: 1.2 }]
+    expect(wordGaps('the couch| trying', h).map(g => g.max)).toEqual([0.05, 0.7])
   })
 
   test('a word Whisper missed: the gap may be as long as any punctuation it could stand for', () => {
     const h: Heard[] = [{ word: 'Well', start: 0, end: 0.3 }, { word: 'think', start: 1.6, end: 1.9 }]
     expect(wordGaps('Well, I think.', h)).toEqual([{ from: 0.3, to: 1.6, max: 0.35 }])
     const misheard: Heard[] = [{ word: 'Go', start: 0, end: 0.3 }, { word: 'hum', start: 0.4, end: 0.6 }, { word: 'now', start: 0.7, end: 1 }]
-    expect(wordGaps('Go home now', misheard)).toEqual([{ from: 0.3, to: 0.4, max: 0.1 }, { from: 0.6, to: 0.7, max: 0.1 }])
+    expect(wordGaps('Go home now', misheard)).toEqual([{ from: 0.3, to: 0.4, max: 0.05 }, { from: 0.6, to: 0.7, max: 0.05 }])
   })
 })

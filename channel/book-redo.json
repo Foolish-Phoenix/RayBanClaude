@@ -26,5 +26,6 @@
   { "id": "2026-12-21-tpe-feel-hold-21", "title": "Trailer Park Elves", "fromTab": 21, "hold": true, "engine": "omnivoice" },
   { "id": "2026-12-21-fbaa-feel-hold", "title": "From Blood and Ash", "fromTab": 1, "hold": true, "engine": "omnivoice" },
   { "id": "2026-12-21-tpe-even-gaps-18-20", "title": "Trailer Park Elves", "fromTab": 18, "toTab": 20, "engine": "omnivoice" },
-  { "id": "2026-12-21-tpe-colton-18-20", "title": "Trailer Park Elves", "fromTab": 18, "toTab": 20, "readBy": "Colton", "engine": "omnivoice" }
+  { "id": "2026-12-21-tpe-colton-18-20", "title": "Trailer Park Elves", "fromTab": 18, "toTab": 20, "readBy": "Colton", "engine": "omnivoice" },
+  { "id": "2026-12-21-tpe-breaks-18-20", "title": "Trailer Park Elves", "fromTab": 18, "toTab": 20, "readBy": "Colton", "engine": "omnivoice" }
 ]

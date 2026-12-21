@@ -427,11 +427,15 @@ export const BLAST_RUN_S = 0.2                   // …when it lasts this long (
  */
 export const BOOK_VOICE_POLISH = 'highpass=f=80,equalizer=f=3500:t=q:w=1.2:g=2.5,acompressor=threshold=-24dB:ratio=2:attack=10:release=150:makeup=2.15,alimiter=limit=0.708:level=disabled'
 export const HELD_AUDIO = 'held'                 // a held chapter's audio field: kept back, not voiced until released
-export const GAP_MAX_WORD_S = 0.1               // the longest silence between two words of a phrase (the user's pick; a stop like the t in "at" is under that)
+export const GAP_MAX_WORD_S = 0.05              // the longest silence between two words of a phrase (the user's pick)
+export const GAP_MAX_BREAK_S = 0.7              // …at a natural break between word strings: her own pause stays, up to a sentence pause
 export const GAP_MAX_PHRASE_S = 0.35            // …after a comma, semicolon, colon or dash
 export const GAP_MAX_SENTENCE_S = 0.7           // …between two sentences in one piece
+export const BREAK_MARK_CHAR = '|'                // marks a natural break in the text Whisper checks
+export const BREAK_PAIR_MAX_CHARS = 60           // a break's two words, at most
+export const BREAKS_FILE = 'breaks.json'
 export const GAP_FRAME_S = 0.01                 // pauses between words are measured in 10 ms frames
-export const GAP_SLACK_S = 0.02                 // a pause this little over its limit stays (a stop in a word, as in "at", measures about 0.1 s)
+export const GAP_SLACK_S = 0.01                 // a pause this little over its limit stays (10 ms frames measure a little long)
 export const GAP_SEARCH_S = 0.2                 // Whisper's word times are off by up to this: the pause is looked for this far around them
 export const WORD_KEEP_BEFORE_S = 0.1            // Lyra's audio kept from this long before the first word Whisper hears…
 export const WORD_KEEP_AFTER_S = 0.15            // …to this long after a sentence's last word, then moved to where her voice really stops:

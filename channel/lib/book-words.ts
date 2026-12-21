@@ -40,7 +40,8 @@ export function wordGaps(text: string, heard: readonly Heard[]): WordGap[] {
   const limits = found.map((m, i) => {
     const next = found[i + 1]
     const gap = text.slice(m.index! + m[0].length, next ? next.index : text.length)
-    return SENTENCE_END.test(gap) ? C.GAP_MAX_SENTENCE_S : PHRASE_BREAK.test(gap) ? C.GAP_MAX_PHRASE_S : C.GAP_MAX_WORD_S
+    return SENTENCE_END.test(gap) ? C.GAP_MAX_SENTENCE_S : gap.includes(C.BREAK_MARK_CHAR) ? C.GAP_MAX_BREAK_S
+      : PHRASE_BREAK.test(gap) ? C.GAP_MAX_PHRASE_S : C.GAP_MAX_WORD_S
   })
   const said = heard.map(h => [...h.word.matchAll(WORD_TOKEN)].map(m => normal(m[0])).join(' '))
   const pairs = matchInOrder(textWords(text).map(w => w.word), said)
