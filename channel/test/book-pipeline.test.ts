@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { createPipeline, VOICE_OFFLINE, type PipelineDeps } from '../lib/book-pipeline.ts'
-import { listBooks, readBook, redoFrom, writeBook, type Book } from '../lib/books.ts'
+import { allBooks, applySampleRequests, listBooks, readBook, redoFrom, writeBook, type Book } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
 import { BOOK_VOICE_POLISH, CAST_PIECE_FILTER } from '../lib/constants.ts'
 import type { BankVoice } from '../lib/book-cast.ts'
@@ -584,6 +584,23 @@ describe('book pipeline', () => {
       expect(voiced.length).toBeGreaterThan(0)
       expect(voiced.every(v => v.voice === 'bank-f12')).toBe(true)
       expect(readFileSync(join(f.deps.root, id, 'cast.json'), 'utf8')).toBe(castBefore)
+    })
+
+    test('a sample made from a text is read through to the end in the borrowed voice', async () => {
+      const { f, voiced } = castFake()
+      const p = createPipeline(f.deps)
+      await p.add(pdf(), 'hobbit.pdf')
+      await p.idle()
+      voiced.length = 0
+      expect(applySampleRequests(f.deps.root, [{ id: 's', sample: { title: 'Moby-Dick (sample)', from: 'hobbit', text: 'Call me Ishmael. Some years ago I went to sea.' }, readBy: 'Anne' }])).toHaveLength(1)
+      const again = createPipeline({ ...f.deps, cast: { ask: async () => null } })
+      again.resume()
+      await again.idle()
+      const sample = allBooks(f.deps.root).find(b => b.title === 'Moby-Dick (sample)')!
+      expect(sample.status).toBe('ready')
+      expect(sample.chapters[0]!.audio).toBeDefined()
+      expect(voiced.length).toBeGreaterThan(0)
+      expect(voiced.every(v => v.voice === 'bank-f12')).toBe(true)
     })
 
     test('a character with no voice in the cast: Lyra reads as before', async () => {

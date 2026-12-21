@@ -417,6 +417,8 @@ export const HUM_FLOOR = 0.003                   // a hum is clearly audible: ab
 export const HUM_STEP_DB = 4.5                   // words jump more than this between frames; a moan glides
 export const HUM_RUN_S = 0.8                     // a held vowel is shorter; a glide this long is a hum
 export const DB_PER_DECADE = 20
+export const SAMPLE_TEXT_MAX_CHARS = 20000       // the longest text a voice sample in book-redo.json may have
+export const CHAPTERS_DIR = 'chapters'           // a book's chapter texts and labels
 export const REDO_ID_MAX = 200                   // longest id or title in a book-redo request
 export const BLAST_VOICE_FLOOR = 0.01            // frames above −40 dBFS make up a take's usual voice
 export const BLAST_ABOVE_DB = 10                 // this far above the usual voice is a blast…
@@ -427,7 +429,7 @@ export const BLAST_RUN_S = 0.2                   // …when it lasts this long (
  */
 export const BOOK_VOICE_POLISH = 'highpass=f=80,equalizer=f=3500:t=q:w=1.2:g=2.5,acompressor=threshold=-24dB:ratio=2:attack=10:release=150:makeup=2.15,alimiter=limit=0.708:level=disabled'
 export const HELD_AUDIO = 'held'                 // a held chapter's audio field: kept back, not voiced until released
-export const GAP_MAX_WORD_S = 0.05              // the longest silence between two words of a phrase (the user's pick)
+export const GAP_MAX_WORD_S = 0.1               // the longest silence between two words of a phrase (the user's pick: 0.05 was a touch too tight)
 export const GAP_MAX_BREAK_S = 0.7              // …at a natural break between word strings: her own pause stays, up to a sentence pause
 export const GAP_MAX_PHRASE_S = 0.35            // …after a comma, semicolon, colon or dash
 export const GAP_MAX_SENTENCE_S = 0.7           // …between two sentences in one piece

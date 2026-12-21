@@ -5,7 +5,8 @@
  * folder check never adds it again.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
+import { createHash } from 'crypto'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import * as C from './constants.ts'
 import { BOOK_ID, ISO_TIME, SHARE_BOOK_NAME, SMB_BOOK_LINE, SMB_UNREACHABLE } from './patterns.ts'
@@ -213,6 +214,56 @@ export function applyRedoRequests(root: string, raw: unknown, engine?: RedoEngin
   }))
   markRedoDone(root, todo.map(r => r.id))
   return redone
+}
+
+/** A sample to hear a voice on: a short text made into a one-chapter book, read by a character of another book */
+interface SampleRequest {
+  readonly id: string
+  readonly title: string
+  /** Part of the title of the book whose cast lends the voice */
+  readonly from: string
+  readonly text: string
+  readonly readBy: string
+  readonly engine?: RedoEngine
+}
+
+function cleanSampleRequests(raw: unknown): SampleRequest[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap(r => {
+    if (typeof r !== 'object' || r === null) return []
+    const { id, sample, readBy, engine } = r as Record<string, unknown>
+    if (typeof sample !== 'object' || sample === null) return []
+    const { title, from, text } = sample as Record<string, unknown>
+    const short = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= C.REDO_ID_MAX
+    return short(id) && short(title) && short(from) && short(readBy) && typeof text === 'string'
+      && text.trim().length > 0 && text.length <= C.SAMPLE_TEXT_MAX_CHARS && (engine === undefined || isRedoEngine(engine))
+      ? [{ id, title: title.trim(), from: from.trim(), text: text.trim(), readBy: readBy.trim(), ...(isRedoEngine(engine) ? { engine } : {}) }] : []
+  })
+}
+
+/**
+ * Makes each sample once: a book of one chapter holding the text, with the cast of the book it borrows the voice from,
+ * read by `readBy`'s voice. Waits for its engine, and while the other book (or its cast) is missing. The titles made.
+ */
+export function applySampleRequests(root: string, raw: unknown, engine?: RedoEngine): string[] {
+  const done = redoneIds(root)
+  const made = cleanSampleRequests(raw).filter(r => !done.has(r.id) && (r.engine === undefined || r.engine === engine)).flatMap(r => {
+    const lender = allBooks(root).find(b => b.title.toLowerCase().includes(r.from.toLowerCase()))
+    const cast = lender ? join(bookDir(root, lender.id), C.CAST_FILE) : null
+    if (!cast || !existsSync(cast)) return []
+    const sha256 = createHash('sha256').update(`${r.id}\n${r.text}`).digest('hex')
+    const id = bookIdFor(sha256)
+    mkdirSync(join(bookDir(root, id), C.CHAPTERS_DIR), { recursive: true })
+    writeFileSync(join(bookDir(root, id), C.CHAPTERS_DIR, `${'0'.padStart(C.CHAPTER_FILE_DIGITS, '0')}.txt`), r.text)
+    copyFileSync(cast, join(bookDir(root, id), C.CAST_FILE))
+    writeBook(root, {
+      id, title: r.title, sha256, added: new Date().toISOString(), status: 'rendering',
+      chapters: [{ title: r.title, chars: r.text.length }], readBy: r.readBy, narrator: `${r.readBy}'s voice`,
+    })
+    markRedoDone(root, [r.id])
+    return [r.title]
+  })
+  return made
 }
 
 /** "Quiet" requests not yet applied: the audio files of the voiced chapters from their tab on (held ones stay as they are) */

@@ -3,12 +3,12 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
-  applyRedoRequests, markRedoDone, quietRequests, bookIdFor, bookVoice, cleanNarratorUpdate, cleanRedoRequests, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
-  readBook, rememberFingerprint, shareConfig, shareError, voicedPercent, writeBook, type Book,
+  applyRedoRequests, applySampleRequests, markRedoDone, quietRequests, bookIdFor, bookVoice, cleanNarratorUpdate, cleanRedoRequests, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
+  allBooks, readBook, rememberFingerprint, shareConfig, shareError, voicedPercent, writeBook, type Book,
 } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
 
@@ -214,6 +214,24 @@ describe('voicing a book again from a tab (one-time requests shipped with the co
     expect(b.readBy).toBe('Colton')
     expect(b.narrator).toBe('Colton\'s voice')
     expect(b.chapters.map(c => c.audio)).toEqual(['000.mp3', 'held', '002.mp3', undefined, undefined])
+  })
+
+  test('a sample request makes a one-chapter book from its text, read by a character of another book in their cast voice', () => {
+    const dir = setUp()
+    writeFileSync(join(dir, bookIdFor(SHA), 'cast.json'), '{"characters":{"Colton":{"gender":"m","age":"adult","manner":"","lines":40,"voice":"m07"}}}')
+    const REQ = [{ id: 'moby', sample: { title: 'Moby-Dick (sample)', from: 'trailer park', text: 'Call me Ishmael. Some years ago I went to sea.' }, readBy: 'Colton', engine: 'omnivoice' }]
+    expect(applySampleRequests(dir, REQ, 'chatterbox')).toEqual([])
+    expect(applySampleRequests(dir, REQ, 'omnivoice')).toEqual(['Moby-Dick (sample)'])
+    const sample = allBooks(dir).find(b => b.title === 'Moby-Dick (sample)')!
+    expect(sample).toMatchObject({ status: 'rendering', readBy: 'Colton', narrator: 'Colton\'s voice', chapters: [{ title: 'Moby-Dick (sample)', chars: 46 }] })
+    expect(readFileSync(join(dir, sample.id, 'chapters', '000.txt'), 'utf8')).toBe('Call me Ishmael. Some years ago I went to sea.')
+    expect(readFileSync(join(dir, sample.id, 'cast.json'), 'utf8')).toContain('"m07"')
+    expect(applySampleRequests(dir, REQ, 'omnivoice')).toEqual([])
+    // the book it borrows the voice from is not there: nothing made, asked again next time
+    const other = root()
+    expect(applySampleRequests(other, REQ, 'omnivoice')).toEqual([])
+    expect(allBooks(other)).toEqual([])
+    expect(applySampleRequests(dir, [{ id: 'bad', sample: { title: 'x', from: 'y', text: '' }, readBy: 'Colton' }], 'omnivoice')).toEqual([])
   })
 
   test('an unknown engine makes the request invalid', () => {

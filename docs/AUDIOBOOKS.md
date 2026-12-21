@@ -123,7 +123,7 @@ by Lyra.
   `omnivoice-setup.ps1` again.
 - **Even spacing between words:** OmniVoice sometimes leaves a long gap after a word. Every pause in a take is found in
   the sound itself (10 ms steps) – Whisper stretches a word over the pause after it, so its word times rarely show
-  where a pause is – and cut down in its middle to what the text allows at the word boundary nearest it: 0.05 s inside
+  where a pause is – and cut down in its middle to what the text allows at the word boundary nearest it: 0.1 s inside
   a phrase, her own pause (up to 0.7 s) at a natural break between word strings, 0.35 s after a comma, semicolon, colon
   or dash, 0.7 s between sentences in a piece. Words that run together stay together, and voice is never cut.
 - **Natural breaks:** before a chapter is voiced with OmniVoice, Claude (the book model) marks where a reader pauses
@@ -134,6 +134,9 @@ by Lyra.
 - **Another reader for a book:** a redo request with `"readBy": "<character>"` has the book read, from that tab on,
   in the voice the cast gave that character (`cast.json`; "Colton" also finds "Colton Reed") – narration and every
   quote. No voice for them in the cast → Lyra reads as before. The app then shows "Read by Colton's voice".
+- **Voice samples:** a request with `"sample": {"title", "from", "text"}` and `"readBy"` makes a one-chapter book of
+  the text (up to 20,000 characters), borrows the cast of the book `from` names and has it read by that character's
+  voice – through the same clean-up as any chapter. It waits while that book or its cast is missing.
 - **Names said the same way throughout:** once the cast is set, Claude gives each character's name its sounds as CMU
   dictionary phonemes (`books/<id>/names.json`, e.g. `{"Agatha": "AE1 G AH0 TH AH0"}`; names that are ordinary words are
   left out). Code checks them, never changes a saved one, and sends the name to OmniVoice as `[AE1 G AH0 TH AH0]`

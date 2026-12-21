@@ -290,10 +290,10 @@ describe('hiss in a take', () => {
 
   test('the boundary nearest a pause decides it: a break a moment later does not let a word gap stay long', () => {
     const audio = take(['voice', 1], ['quiet', 0.3], ['voice', 1])
-    // the pause is 0.95–1.3 s; Whisper puts a word gap at its end and a break 0.15 s after: cut to 0.05 s, 2.0 s in all
-    const near = wavSeconds(tightenGaps(audio, [{ from: 1.3, to: 1.3, max: 0.05 }, { from: 1.45, to: 1.45, max: 0.7 }]))!
-    expect(near).toBeGreaterThan(1.98)
-    expect(near).toBeLessThan(2.02)
+    // the pause is 0.95–1.3 s; Whisper puts a word gap at its end and a break 0.15 s after: cut to 0.1 s, 2.05 s in all
+    const near = wavSeconds(tightenGaps(audio, [{ from: 1.3, to: 1.3, max: 0.1 }, { from: 1.45, to: 1.45, max: 0.7 }]))!
+    expect(near).toBeGreaterThan(2.03)
+    expect(near).toBeLessThan(2.07)
   })
 
   test('quiet at the very start or end of a take is not a pause between words', () => {
