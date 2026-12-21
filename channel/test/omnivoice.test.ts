@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bookEngine, localOmnivoiceCommand, omnivoiceBody, omnivoiceConfig, omnivoiceUpToDate } from '../lib/book-voice.ts'
+import { bookEngine, localOmnivoiceCommand, omnivoiceBankUrl, omnivoiceBody, omnivoiceConfig, omnivoiceUpToDate } from '../lib/book-voice.ts'
 
 const CHATTERBOX_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 const OMNIVOICE_ON_PC = 'http://192.168.1.85:4124/v1/audio/speech'
@@ -45,6 +45,15 @@ describe('omnivoiceBody', () => {
   test('text and voice, speed only when set', () => {
     expect(JSON.parse(omnivoiceBody('Hello.', { url: OMNIVOICE_ON_PC, guidance: 1.5 }, 'lyra-ov'))).toEqual({ input: 'Hello.', voice: 'lyra-ov', guidance: 1.5, denoise: false })
     expect(JSON.parse(omnivoiceBody('Hello.', { url: OMNIVOICE_ON_PC, guidance: 1.5, speed: 0.9 }, 'lyra-ov'))).toEqual({ input: 'Hello.', voice: 'lyra-ov', guidance: 1.5, denoise: false, speed: 0.9 })
+  })
+
+  test("a quote's pace multiplies Lyra's own speed; a speed of 1 adds nothing", () => {
+    const body = (config: { url: string, guidance: number, speed?: number }, pace?: number) =>
+      JSON.parse(omnivoiceBody('Run!', config, 'bank-f12', pace))
+    expect(body({ url: OMNIVOICE_ON_PC, guidance: 1.5 }, 1.15).speed).toBe(1.15)
+    expect(body({ url: OMNIVOICE_ON_PC, guidance: 1.5, speed: 0.9 }, 1.15).speed).toBeCloseTo(1.035, 6)
+    expect(body({ url: OMNIVOICE_ON_PC, guidance: 1.5 }, 1).speed).toBeUndefined()
+    expect(body({ url: OMNIVOICE_ON_PC, guidance: 1.5 }).voice).toBe('bank-f12')
   })
 
   test('long text is cut to what one request takes', () => {
@@ -138,5 +147,11 @@ describe('omnivoiceConfig model', () => {
       .toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5, model: LYRA_MODEL })
     expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_MODEL: 'a'.repeat(41) }))
       .toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5, model: LYRA_MODEL })
+  })
+})
+
+describe('omnivoiceBankUrl', () => {
+  test('the voice bank sits beside the speech endpoint', () => {
+    expect(omnivoiceBankUrl({ url: OMNIVOICE_ON_PC, guidance: 1.5 })).toBe('http://192.168.1.85:4124/voicebank')
   })
 })

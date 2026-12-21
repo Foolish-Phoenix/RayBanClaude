@@ -95,15 +95,25 @@ export function omnivoiceConfig(env: Readonly<Record<string, string | undefined>
   return { url, guidance, ...(speed !== null ? { speed } : {}), ...(model ? { model } : {}) }
 }
 
-/** JSON body of an OmniVoice speech request (it answers with WAV) */
-export function omnivoiceBody(text: string, config: OmniVoiceConfig, voice: string): string {
+/** JSON body of an OmniVoice speech request (it answers with WAV); `pace`: a quote's speed (Claude's pass), on top of
+ * Lyra's own (BOOK_OMNIVOICE_SPEED) */
+export function omnivoiceBody(text: string, config: OmniVoiceConfig, voice: string, pace?: number): string {
+  const speed = (config.speed ?? 1) * (pace ?? 1)
   return JSON.stringify({
     input: text.slice(0, C.CHATTERBOX_MAX_CHARS),
     voice,
     guidance: config.guidance,
     denoise: C.OMNIVOICE_DENOISE,
-    ...(config.speed !== undefined ? { speed: config.speed } : {}),
+    ...(config.speed !== undefined || speed !== 1 ? { speed } : {}),
   })
+}
+
+/** Where the PC's OmniVoice lists the voice bank (server.py GET /voicebank) */
+export function omnivoiceBankUrl(config: OmniVoiceConfig): string {
+  const url = new URL(config.url)
+  url.pathname = C.OMNIVOICE_BANK_PATH
+  url.search = ''
+  return url.toString()
 }
 
 /** Whether the OmniVoice that answered applies the denoise setting (an older server.py ignores it and would read

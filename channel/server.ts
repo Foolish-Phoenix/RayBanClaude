@@ -19,7 +19,7 @@ import type { CallToolResult, Notification } from '@modelcontextprotocol/sdk/typ
 import {
   chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync,
 } from 'fs'
-import { homedir, platform } from 'os'
+import { homedir, platform, tmpdir } from 'os'
 import { basename, extname, join } from 'path'
 import { randomBytes, timingSafeEqual } from 'crypto'
 import type { Server as BunServer, ServerWebSocket } from 'bun'
@@ -69,7 +69,9 @@ import { createPipeline } from './lib/book-pipeline.ts'
 import { webDownload } from './lib/book-cover.ts'
 import { earCommand, startEar } from './lib/book-ear.ts'
 import { installNarratorClip, LYRA_CLIP, LYRA_OMNI_CLIP } from './lib/narrator-clip.ts'
-import { bookEngine, LOCAL_OMNIVOICE_URL, omnivoiceUpToDate, localOmnivoiceCommand, chatterboxBody, chatterboxConfig, cleanTake, levelStyle, omnivoiceBody, omnivoiceConfig, Pace, voiceServerDown, type BookEngine, type ChatterboxConfig, type OmniVoiceConfig } from './lib/book-voice.ts'
+import { bookEngine, LOCAL_OMNIVOICE_URL, omnivoiceBankUrl, omnivoiceUpToDate, localOmnivoiceCommand, chatterboxBody, chatterboxConfig, cleanTake, levelStyle, omnivoiceBody, omnivoiceConfig, Pace, voiceServerDown, type BookEngine, type ChatterboxConfig, type OmniVoiceConfig } from './lib/book-voice.ts'
+import { parseBank, type BankVoice } from './lib/book-cast.ts'
+import { claudeCommand } from './lib/book-claude.ts'
 import { runLabelPass } from './lib/book-labels.ts'
 import { bookVoice, cleanNarratorUpdate } from './lib/books.ts'
 import { createBookService, type BooksWire } from './lib/book-service.ts'
@@ -753,12 +755,37 @@ async function pcVoice(label: string, url: string, body: string, timeoutMs: numb
 const chatterboxTts = (config: ChatterboxConfig, text: string): Promise<Buffer | null> =>
   pcVoice('Chatterbox', config.url, chatterboxBody(text, narratorClipReady ? { ...config, voice: LYRA_CLIP.name } : config))
 
-const omnivoiceTts = (config: OmniVoiceConfig, text: string): Promise<Buffer | null> =>
-  pcVoice('OmniVoice', config.url, omnivoiceBody(text, config, LYRA_OMNI_CLIP.name), C.OMNIVOICE_TIMEOUT_MS,
+const omnivoiceTts = (config: OmniVoiceConfig, text: string, voice: string = LYRA_OMNI_CLIP.name, pace?: number): Promise<Buffer | null> =>
+  pcVoice('OmniVoice', config.url, omnivoiceBody(text, config, voice, pace), C.OMNIVOICE_TIMEOUT_MS,
     headers => omnivoiceUpToDate(headers, config.model))
+
+/** The voice bank's voices on the PC's OmniVoice (for a book's cast); null when it can't be listed – the PC is off, or
+ * its server.py is older than the bank (omnivoice-setup.ps1 again) – so the book waits instead of losing its cast */
+async function voiceBank(config: OmniVoiceConfig): Promise<readonly BankVoice[] | null> {
+  try {
+    const resp = await fetch(omnivoiceBankUrl(config), { signal: AbortSignal.timeout(C.OMNIVOICE_BANK_TIMEOUT_MS) })
+    if (!resp.ok) {
+      log(`📚 The voice bank on the PC answered HTTP ${resp.status} – run omnivoice-setup.ps1 there; books wait until then`)
+      noteBookVoiceProblem(`OmniVoice on the PC has no voice bank yet – run its setup again`)
+      return null
+    }
+    return parseBank(await resp.json())
+  } catch (e) {
+    log(`📚 Voice bank: ${errorText(e)}`)
+    return null
+  }
+}
+
+/** Claude's voice picks for a book's cast (the book model, no tools, outside the repo) */
+async function askCast(prompt: string): Promise<string | null> {
+  const result = await spawnRunner(claudeCommand(bookModel()), C.LABEL_PASS_TIMEOUT_MS, prompt, tmpdir())
+  return result.ok ? result.stdout : null
+}
 
 /** Book audio, read by Lyra (never a head): OmniVoice or Chatterbox on the PC (bookEngine), else the local Kokoro (tts.narrator) */
 const bookPace = new Pace() // Lyra's pace, learnt from her clean takes
+const castPaces = new Map<string, Pace>() // each cast voice's own pace (a reader is quicker or slower than Lyra)
+const paceOf = (voice: string): Pace => castPaces.get(voice) ?? castPaces.set(voice, new Pace()).get(voice)!
 // Lyra's ear: Whisper on this server checks each Chatterbox take word by word and keeps only her words (off when not installed)
 const BOOK_ON_PC = !!BOOK_CHATTERBOX || !!BOOK_OMNIVOICE
 const BOOK_EAR_COMMAND = BOOK_ON_PC ? earCommand(process.env) : null
@@ -766,13 +793,13 @@ const BOOK_EAR_DIR = join(STATE_DIR, 'books', '.ear') // takes waiting to be hea
 if (BOOK_EAR_COMMAND) mkdirSync(BOOK_EAR_DIR, { recursive: true, mode: C.PRIVATE_DIR_MODE })
 const bookEar = BOOK_EAR_COMMAND ? startEar(BOOK_EAR_COMMAND, BOOK_EAR_DIR) : null
 if (BOOK_ON_PC) log(bookEar ? '📚 Lyra\'s takes are checked word by word (Whisper)' : '📚 Whisper not installed – Lyra\'s takes are checked by sound only')
-async function bookTts(text: string, level: number = C.NARRATION_LEVEL): Promise<Buffer | null> {
+async function bookTts(text: string, level: number = C.NARRATION_LEVEL, castVoice?: string, pace?: number): Promise<Buffer | null> {
   const ear = bookEar ? (audio: Buffer) => bookEar.listen(audio) : null
   const engine = bookEngineNow()
-  // OmniVoice has no expression sliders: the level is not used, her clip sets the tone
+  // OmniVoice has no expression sliders: the level is not used, her clip (or a cast character's voice) sets the tone
   if (engine === 'omnivoice' && BOOK_OMNIVOICE) {
     const omni = BOOK_OMNIVOICE
-    return cleanTake(() => omnivoiceTts(omni, text), text, C.CHATTERBOX_TAKES, bookPace, ear)
+    return cleanTake(() => omnivoiceTts(omni, text, castVoice, pace), text, C.CHATTERBOX_TAKES, castVoice ? paceOf(castVoice) : bookPace, ear)
   }
   if (engine === 'chatterbox' && BOOK_CHATTERBOX) {
     const style = levelStyle(BOOK_CHATTERBOX, level)
@@ -803,7 +830,9 @@ const bookPipeline = createPipeline({
   root: BOOKS_ROOT,
   run: spawnRunner,
   tts: bookTts,
-  label: marked => runLabelPass(marked, spawnRunner, C.BOOK_LABEL_MODEL),
+  label: (marked, known) => runLabelPass(marked, spawnRunner, C.BOOK_LABEL_MODEL, C.LABEL_SECTION_CHARS, known),
+  // a cast from the voice bank: OmniVoice only (voiceStyle says when)
+  ...(BOOK_OMNIVOICE ? { cast: { bank: () => voiceBank(BOOK_OMNIVOICE), ask: askCast } } : {}),
   voiceBusy: () => voiceInFlight > 0,
   download: webDownload,
   ttsReady: () => bookEngineNow() !== 'kokoro' || !!tts.openaiUrl,
@@ -815,7 +844,7 @@ const bookPipeline = createPipeline({
   // OmniVoice has no expression levels: quotes stay in their sentences and paragraphs are read in one go where they fit;
   // no polish either – the user chose its raw sound (the treble lift made it crisper still)
   voiceStyle: () => (bookEngineNow() === 'omnivoice'
-    ? { chunkChars: C.OMNIVOICE_CHUNK_CHARS, levels: false, polish: false }
+    ? { chunkChars: C.OMNIVOICE_CHUNK_CHARS, levels: false, polish: false, cast: true }
     : { chunkChars: BOOK_ON_PC ? C.CHATTERBOX_CHUNK_CHARS : C.BOOK_CHUNK_CHARS, levels: true }),
   ebookReady: () => Bun.which('ebook-convert') !== null && Bun.which('ebook-meta') !== null,
   onUpdate: (book, firstPlayable) => {

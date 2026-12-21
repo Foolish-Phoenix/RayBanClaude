@@ -330,6 +330,8 @@ export const CHATTERBOX_TEMPERATURE = 0.8        // sampling randomness (its def
 // OmniVoice (Lyra's voice since 2026-12-17, omnivoice/ in the repo – on the PC next to Chatterbox)
 export const OMNIVOICE_PORT = 4124               // its port on the PC; the address is BOOK_TTS_URL's host unless BOOK_OMNIVOICE_URL says otherwise
 export const OMNIVOICE_SPEECH_PATH = '/v1/audio/speech'
+export const OMNIVOICE_BANK_PATH = '/voicebank'     // the voice bank's voices (server.py), for a book's cast
+export const OMNIVOICE_BANK_TIMEOUT_MS = 15_000
 export const LOCAL_HOST = '127.0.0.1'               // a service on this machine only
 export const OMNIVOICE_VENV = 'omnivoice'          // ~/omnivoice: OmniVoice installed on the Balaur server (omnivoice/server-setup.sh)
 export const OMNIVOICE_START_WAIT_MS = 600_000      // at start, the books wait this long for OmniVoice on this server to load

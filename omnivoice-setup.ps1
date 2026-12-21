@@ -54,6 +54,21 @@ if ($Model) {
   Write-Host "OmniVoice will read with $Model. Back to the original: delete $Dir\.env and run this again."
 }
 
+# The voice bank (setup-training.ps1 -Stage voicebank): its voices beside Lyra's as bank-<id>, and its list, so the
+# Balaur server can cast a book's characters from it. Without a bank every character is read by Lyra.
+$bank = Join-Path $Training 'voicebank'
+if (Test-Path (Join-Path $bank 'voicebank.json')) {
+  Step 'Voice bank for characters'
+  $voices = Join-Path $Dir 'data\voices'
+  New-Item -ItemType Directory -Force -Path $voices | Out-Null
+  Get-ChildItem (Join-Path $bank 'prompts') -Filter '*.pt' | Where-Object { $_.BaseName -match '^[mf]\d{2}$' } |
+    ForEach-Object { Copy-Item -Force $_.FullName (Join-Path $voices "bank-$($_.BaseName).pt") }
+  Copy-Item -Force (Join-Path $bank 'voicebank.json') (Join-Path $Dir 'data\voicebank.json')
+  Write-Host "$((Get-ChildItem $voices -Filter 'bank-*.pt').Count) bank voices ready for characters."
+} else {
+  Write-Host "`nNo voice bank at $bank yet - characters are read by Lyra (setup-training.ps1 -Stage voicebank makes one)."
+}
+
 Step 'Building and starting OmniVoice (the first build downloads a few GB)'
 docker compose up -d --build
 if ($LASTEXITCODE -ne 0) { Stop-With 'Starting OmniVoice failed - send Claude the lines above.' }

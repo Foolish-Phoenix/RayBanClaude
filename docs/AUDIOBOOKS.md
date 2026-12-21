@@ -97,6 +97,28 @@ on the channel keeps only takes from that model (an answer from another model co
 and retry every 10 min). Chapters read before are re-voiced with a `book-redo.json` request. Back to the original:
 delete `E:\Balaur\omnivoice\.env`, run `omnivoice-setup.ps1` again and remove `BOOK_OMNIVOICE_MODEL`.
 
+### Characters in their own voices (the cast, with OmniVoice)
+
+Lyra narrates; each character with 3 or more lines in the book speaks in a voice of their own from the **voice bank**
+(30 real readers, omni-voice-natural `setup-training.ps1 -Stage voicebank`, in `E:\Balaur\lyra-training\voicebank`).
+`omnivoice-setup.ps1` copies the bank into OmniVoice (`bank-m07` …) each time it runs; without a bank everyone is read
+by Lyra.
+
+- **Who says what, and how fast:** Claude's chapter pass names each quote's speaker and its pace (−2 slow … +2 rushed;
+  speed 0.85 … 1.15, quotes only) and describes each character (gender, age, manner). The whole book is labelled before
+  its first chapter is voiced; labels from before speakers existed are asked again.
+- **Casting:** Claude picks a bank voice per character from the bank's descriptions and the user's notes
+  (`voicebank.json` → `notes`; a note with "skip" keeps a voice out). Code checks every pick: the voice exists, its gender
+  matches, no voice twice in a book. Characters with fewer lines, an unknown gender, or more characters than voices of
+  their gender stay with Lyra.
+- **The cast file:** `books/<id>/cast.json` – `{"characters": {"Matthew": {"gender": "m", "age": "elderly", "manner": …,
+  "lines": 40, "voice": "m07"}}}`. A voice once given never changes. To change one, edit `voice` (a bank id) and
+  re-voice the book with a `book-redo.json` request.
+- **Sound:** a character's piece has rumble below 80 Hz filtered out and short fades at both ends (the readers recorded
+  at home; their mic pops and cut edges clicked in the test).
+- If the PC's OmniVoice has no `/voicebank` yet (an older `server.py`), books wait as if the PC were off – run
+  `omnivoice-setup.ps1` again.
+
 ### Lyra with Chatterbox on the PC (expressive, needs an NVIDIA graphics card)
 
 Chatterbox reads with far more feeling than Kokoro ("Whoa!" sounds like "Whoa!"). It runs on the Windows PC's graphics
