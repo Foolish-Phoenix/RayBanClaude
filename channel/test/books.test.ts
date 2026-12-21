@@ -203,6 +203,19 @@ describe('voicing a book again from a tab (one-time requests shipped with the co
     expect(applyRedoRequests(dir, OMNI, 'omnivoice')).toEqual([])
   })
 
+  test('"readBy" has the book read in the voice cast for that character from then on', () => {
+    const dir = setUp()
+    const REQ = [{ id: 'tpe-colton', title: 'trailer park', fromTab: 4, readBy: ' Colton ' }]
+    expect(cleanRedoRequests(REQ)).toEqual([{ id: 'tpe-colton', title: 'trailer park', fromTab: 4, readBy: 'Colton' }])
+    expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 1, readBy: 7 }])).toEqual([])
+    expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 1, readBy: ' ' }])).toEqual([])
+    applyRedoRequests(dir, REQ)
+    const b = readBook(dir, bookIdFor(SHA))!
+    expect(b.readBy).toBe('Colton')
+    expect(b.narrator).toBe('Colton\'s voice')
+    expect(b.chapters.map(c => c.audio)).toEqual(['000.mp3', 'held', '002.mp3', undefined, undefined])
+  })
+
   test('an unknown engine makes the request invalid', () => {
     expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 1, engine: 'robot' }])).toEqual([])
   })

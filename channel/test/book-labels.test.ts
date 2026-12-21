@@ -228,6 +228,14 @@ describe('voicePieces with a cast', () => {
     ])
   })
 
+  test('with a narrator voice, the narration and every uncast quote are read in it', () => {
+    const pieces = voicePieces(markChapter('“Hi!” said Anne. “Hello,” said Matthew.'), labels, 600, { voices: { Anne: 'bank-f12' }, narrator: 'bank-m07' })
+    expect(pieces).toEqual([
+      { text: '“Hi!”', level: 1, voice: 'bank-f12', speed: 1.15, pause: false, beat: false },
+      { text: 'said Anne. “Hello,” said Matthew.', level: 1, voice: 'bank-m07', pause: false, beat: false },
+    ])
+  })
+
   test('a quote read by Lyra but at another pace is its own piece too', () => {
     const slow: Labels = { quotes: {}, words: {}, speakers: { 1: 'Bob' }, paces: { 1: -1 } }
     expect(voicePieces(markChapter('“Wait.” Bob sat down.'), slow, 600, { voices: {} })).toEqual([

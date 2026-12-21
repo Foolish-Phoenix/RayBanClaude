@@ -126,6 +126,9 @@ by Lyra.
   where a pause is – and cut down in its middle to what the punctuation next to it allows: 0.1 s between words,
   0.35 s after a comma, semicolon, colon or dash, 0.7 s between sentences in a piece. Words that run together stay
   together, and voice is never cut.
+- **Another reader for a book:** a redo request with `"readBy": "<character>"` has the book read, from that tab on,
+  in the voice the cast gave that character (`cast.json`; "Colton" also finds "Colton Reed") – narration and every
+  quote. No voice for them in the cast → Lyra reads as before. The app then shows "Read by Colton's voice".
 - **Names said the same way throughout:** once the cast is set, Claude gives each character's name its sounds as CMU
   dictionary phonemes (`books/<id>/names.json`, e.g. `{"Agatha": "AE1 G AH0 TH AH0"}`; names that are ordinary words are
   left out). Code checks them, never changes a saved one, and sends the name to OmniVoice as `[AE1 G AH0 TH AH0]`

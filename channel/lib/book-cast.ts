@@ -133,6 +133,18 @@ export function castVoices(cast: Cast): CastVoices {
     (c.voice ? [[name, `${C.BANK_VOICE_PREFIX}${c.voice}`]] : []))) }
 }
 
+/**
+ * The voice cast for a character, to read a whole book ("Colton" finds "Colton" or "Colton Reed", any case); undefined
+ * when the cast has no voice for them
+ */
+export function readerVoice(cast: Cast, name: string): string | undefined {
+  const wanted = name.trim().toLowerCase()
+  const voices = castVoices(cast).voices
+  const key = Object.keys(voices).find(k => k.toLowerCase() === wanted)
+    ?? Object.keys(voices).find(k => k.toLowerCase().split(' ').includes(wanted))
+  return key ? voices[key] : undefined
+}
+
 /** One saved character through the same checks as Claude's answers (the user may have edited the file) */
 function memberOf(v: unknown): CastMember {
   const o = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>

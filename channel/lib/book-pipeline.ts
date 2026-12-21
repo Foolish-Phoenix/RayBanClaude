@@ -16,7 +16,7 @@ import {
   labelsFile, labelsFromFile, labelsUpToDate, markChapter, namesIn, runsOn, voicePieces, type CastVoices, type Labels, type Level,
   type MarkedChapter, type VoicePiece,
 } from './book-labels.ts'
-import { castVoices, readCast, settleCast, tally, writeCast, type BankVoice } from './book-cast.ts'
+import { castVoices, readCast, readerVoice, settleCast, tally, writeCast, type BankVoice } from './book-cast.ts'
 import { nameWords, readNames, settleNames, writeNames } from './book-names.ts'
 import { runStructurePass } from './book-claude.ts'
 import { spokenForm } from './speech.ts'
@@ -213,7 +213,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const characters = [...new Set([...Object.keys(existing.characters), ...Object.keys(tallied)])]
     const names = await settleNames(readNames(namesFile(root, book.id)), nameWords(characters), deps.cast.ask)
     writeNames(namesFile(root, book.id), names)
-    return { voices: cast ? castVoices(cast).voices : {}, names }
+    const narrator = book.readBy ? readerVoice(existing, book.readBy) : undefined
+    return { voices: cast ? castVoices(cast).voices : {}, names, ...(narrator ? { narrator } : {}) }
   }
 
   /** One part's audio as an MP3 work file: Kokoro's MP3 as it is, a WAV with silent pauses, polished (Chatterbox, not

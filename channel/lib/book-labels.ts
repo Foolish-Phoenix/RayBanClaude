@@ -43,7 +43,12 @@ export interface VoicePiece {
   readonly said?: string
 }
 /** A book's cast for voicing: character name → voice name on the voice server, and the book's name sounds */
-export interface CastVoices { readonly voices: Readonly<Record<string, string>>; readonly names?: NameSounds }
+export interface CastVoices {
+  readonly voices: Readonly<Record<string, string>>
+  readonly names?: NameSounds
+  /** The voice for the narration and every quote without one of its own (none: Lyra) */
+  readonly narrator?: string
+}
 interface Run { readonly text: string; readonly level: Level; readonly voice?: string; readonly speed?: number }
 
 interface Word { readonly id: number; readonly word: string }
@@ -162,8 +167,9 @@ const joinPieces = (a: string, b: string): string => (CLOSING_PUNCTUATION.includ
 export function voicePieces(marked: MarkedChapter, labels: Labels, max: number, cast?: CastVoices): VoicePiece[] {
   /** A quote's voice and speed, with a cast only (Chatterbox and Kokoro read as before) */
   const castOf = (quote: number | null): { voice?: string; speed?: number } => {
-    if (!cast || quote === null) return {}
-    const voice = cast.voices[labels.speakers?.[quote] ?? '']
+    if (!cast) return {}
+    if (quote === null) return cast.narrator ? { voice: cast.narrator } : {}
+    const voice = cast.voices[labels.speakers?.[quote] ?? ''] ?? cast.narrator
     const speed = C.PACE_SPEEDS[labels.paces?.[quote] ?? C.NORMAL_PACE]
     return { ...(voice ? { voice } : {}), ...(speed !== undefined && speed !== 1 ? { speed } : {}) }
   }

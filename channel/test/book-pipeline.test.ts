@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { createPipeline, VOICE_OFFLINE, type PipelineDeps } from '../lib/book-pipeline.ts'
-import { listBooks, readBook, writeBook, type Book } from '../lib/books.ts'
+import { listBooks, readBook, redoFrom, writeBook, type Book } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
 import { BOOK_VOICE_POLISH, CAST_PIECE_FILTER } from '../lib/constants.ts'
 import type { BankVoice } from '../lib/book-cast.ts'
@@ -566,6 +566,37 @@ describe('book pipeline', () => {
       expect(voiced).toContainEqual({ text: '“Hi!”', voice: undefined, speed: 1.15 })
       expect(said.some(s => s?.startsWith('said [AE1 N].'))).toBe(true)
       expect(existsSync(join(f.deps.root, id, 'cast.json'))).toBe(false)
+    })
+
+    test('a book read by a character\'s voice: every piece in the voice cast for them, the cast left as it is', async () => {
+      const { f, voiced } = castFake()
+      const p = createPipeline(f.deps)
+      const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+      await p.idle()
+      const castBefore = readFileSync(join(f.deps.root, id, 'cast.json'), 'utf8')
+      writeBook(f.deps.root, { ...redoFrom(f.deps.root, readBook(f.deps.root, id)!, 1), readBy: 'anne' })
+      voiced.length = 0
+      f.deps = { ...f.deps }
+      const again = createPipeline({ ...f.deps, cast: { ask: async () => null } })
+      again.resume()
+      await again.idle()
+      expect(readBook(f.deps.root, id)?.status).toBe('ready')
+      expect(voiced.length).toBeGreaterThan(0)
+      expect(voiced.every(v => v.voice === 'bank-f12')).toBe(true)
+      expect(readFileSync(join(f.deps.root, id, 'cast.json'), 'utf8')).toBe(castBefore)
+    })
+
+    test('a character with no voice in the cast: Lyra reads as before', async () => {
+      const { f, voiced } = castFake()
+      const p = createPipeline(f.deps)
+      const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+      await p.idle()
+      writeBook(f.deps.root, { ...redoFrom(f.deps.root, readBook(f.deps.root, id)!, 1), readBy: 'Nobody' })
+      voiced.length = 0
+      const again = createPipeline({ ...f.deps, cast: { ask: async () => null } })
+      again.resume()
+      await again.idle()
+      expect(voiced.find(v => v.text.startsWith('said Anne.'))?.voice).toBeUndefined()
     })
 
     test('the bank out of reach (an older server on the PC): the book waits instead of being read without its cast', async () => {
