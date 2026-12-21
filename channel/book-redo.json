@@ -13,5 +13,6 @@
   { "id": "2026-12-18-tpe-omnivoice-denoise-off", "title": "Trailer Park Elves", "fromTab": 18, "engine": "omnivoice" },
   { "id": "2026-12-18-fbaa-omnivoice-denoise-off", "title": "From Blood and Ash", "fromTab": 1, "engine": "omnivoice" },
   { "id": "2026-12-21-tpe-cast-from-18", "title": "Trailer Park Elves", "fromTab": 18, "engine": "omnivoice" },
-  { "id": "2026-12-21-fbaa-cast", "title": "From Blood and Ash", "fromTab": 1, "engine": "omnivoice" }
+  { "id": "2026-12-21-fbaa-cast", "title": "From Blood and Ash", "fromTab": 1, "engine": "omnivoice" },
+  { "id": "2026-12-21-tpe-cast-14-16", "title": "Trailer Park Elves", "fromTab": 14, "before": "2026-12-16T00:00:00Z", "release": true, "engine": "omnivoice" }
 ]
