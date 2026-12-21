@@ -31,7 +31,10 @@ export function textWords(text: string): TextWord[] {
 /** A pause between two words heard in a row (seconds in the take) and the longest it may be by its punctuation */
 export interface WordGap { readonly from: number; readonly to: number; readonly max: number }
 
-/** The gaps between words heard in a row, each with its limit: a word gap, a phrase break or a sentence end */
+/**
+ * Every boundary between two words Whisper heard, with the longest pause it may have by the text's punctuation. Where
+ * Whisper misheard or missed a word, the boundary may be as long as any punctuation in the stretch of text it stands for.
+ */
 export function wordGaps(text: string, heard: readonly Heard[]): WordGap[] {
   const found = [...text.matchAll(WORD_TOKEN)]
   const limits = found.map((m, i) => {
@@ -41,9 +44,13 @@ export function wordGaps(text: string, heard: readonly Heard[]): WordGap[] {
   })
   const said = heard.map(h => [...h.word.matchAll(WORD_TOKEN)].map(m => normal(m[0])).join(' '))
   const pairs = matchInOrder(textWords(text).map(w => w.word), said)
-  return pairs.slice(0, -1).flatMap(([t, h], k) => {
-    const [nt, nh] = pairs[k + 1]!
-    return nt === t + 1 && nh === h + 1 ? [{ from: heard[h]!.end, to: heard[nh]!.start, max: limits[t]! }] : []
+  return heard.slice(0, -1).map((h, k): WordGap => {
+    const before = pairs.filter(([, j]) => j <= k).at(-1)
+    const after = pairs.find(([, j]) => j > k)
+    const max = before && after && before[1] === k && after[1] === k + 1 && after[0] === before[0] + 1
+      ? limits[before[0]]!
+      : Math.max(C.GAP_MAX_WORD_S, ...limits.slice(before ? before[0] : 0, after ? after[0] : limits.length))
+    return { from: h.end, to: heard[k + 1]!.start, max }
   })
 }
 

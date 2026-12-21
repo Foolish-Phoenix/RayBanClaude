@@ -179,10 +179,10 @@ const is16BitMono = (buf: Buffer): boolean =>
   buf.readUInt16LE(C.WAV_CHANNELS_OFFSET) === 1 && buf.readUInt16LE(C.WAV_BITS_OFFSET) === C.PCM16_BITS
 
 /** Loudness (RMS, full scale 1) and share of samples crossing zero, per 40 ms frame; [] if not 16-bit mono WAV */
-export function takeFrames(audio: Uint8Array): { level: number, crossings: number }[] {
+export function takeFrames(audio: Uint8Array, frameSeconds = C.TAKE_FRAME_S): { level: number, crossings: number }[] {
   const pcm = pcmOf(audio)
   if (!pcm || !is16BitMono(pcm.buf)) return []
-  const size = Math.max(1, Math.round(pcm.rate * C.TAKE_FRAME_S))
+  const size = Math.max(1, Math.round(pcm.rate * frameSeconds))
   const count = Math.floor((pcm.buf.length - pcm.data) / C.PCM16_BYTES / size)
   const sample = (i: number): number => pcm.buf.readInt16LE(pcm.data + i * C.PCM16_BYTES) / C.PCM16_FULL_SCALE
   return Array.from({ length: count }, (_, f) => {
@@ -475,40 +475,37 @@ export function snapKeep(audio: Buffer, keep: ReadonlyArray<readonly [number, nu
 
 /**
  * The take with each pause between words cut down to what its punctuation allows (OmniVoice gives some words a long
- * gap: "odd spacing"). The pause is the longest quiet run (below the quiet floor, or faint) around Whisper's gap; its
- * middle goes, so the fade out of the word before and into the word after stay. Voice is never cut: where Whisper's gap
- * is really voice, nothing is taken out. Not a 16-bit mono WAV, or nothing too long → the take as it is.
+ * gap: "odd spacing"). The pauses are found in the sound itself (10 ms quiet runs: below the quiet floor, or faint),
+ * since Whisper stretches a word over the pause after it and rarely leaves a gap where the pause is. Each pause takes
+ * the limit of Whisper's word boundaries in or next to it (the largest), else of the nearest one on each side; quiet at
+ * the take's start and end is left alone. Its middle goes, so the fade out of the word before and into the word after
+ * stay. Voice is never cut. Not a 16-bit mono WAV, or nothing too long → the take as it is.
  */
 export function tightenGaps(audio: Buffer, gaps: readonly WordGap[]): Buffer {
   const pcm = pcmOf(audio)
-  const frames = takeFrames(audio)
+  const frames = takeFrames(audio, C.GAP_FRAME_S)
   if (!pcm || frames.length === 0 || gaps.length === 0) return audio
-  const audible = frames.map(f => f.level).filter(l => l > C.BLAST_VOICE_FLOOR).sort((x, y) => x - y)
+  const audible = takeFrames(audio).map(f => f.level).filter(l => l > C.BLAST_VOICE_FLOOR).sort((x, y) => x - y)
   const faint = audible.length > 0 ? decibels(audible[Math.floor(audible.length / 2)]!) - C.QUIET_ISLAND_BELOW_DB : -Infinity
   const quiet = frames.map(f => f.level < C.QUIET_FLOOR || decibels(f.level) < faint)
-  const frameAt = (s: number): number => Math.min(frames.length, Math.max(0, Math.round(s / C.TAKE_FRAME_S)))
-  /** Quiet runs [first, end) of frames within a window */
-  const runsIn = (a: number, b: number): Array<[number, number]> =>
-    Array.from({ length: Math.max(0, b - a) }, (_, k) => a + k).reduce<Array<[number, number]>>((runs, i) => {
-      if (!quiet[i]) return runs
-      const last = runs[runs.length - 1]
-      return last && last[1] === i ? [...runs.slice(0, -1), [last[0], i + 1]] : [...runs, [i, i + 1]]
-    }, [])
-  // seconds to take out, as [from, to), sorted and apart
-  const cuts = gaps.flatMap(({ from, to, max }): Array<[number, number]> => {
-    const lo = frameAt(from - C.GAP_SEARCH_S)
-    const hi = frameAt(to + C.GAP_SEARCH_S)
-    const touching = runsIn(lo, hi).filter(([a, b]) => b > frameAt(from) && a < frameAt(to))
-    const run = touching.reduce<[number, number] | null>((best, r) => (!best || r[1] - r[0] > best[1] - best[0] ? r : best), null)
-    if (!run) return []
-    const length = (run[1] - run[0]) * C.TAKE_FRAME_S
-    if (length <= max) return []
-    const start = run[0] * C.TAKE_FRAME_S + max / 2
-    return [[start, start + length - max]]
-  }).sort((x, y) => x[0] - y[0]).reduce<Array<[number, number]>>((out, c) => {
-    const prev = out[out.length - 1]
-    return prev && c[0] < prev[1] ? out : [...out, c]
-  }, [])
+  // quiet runs [from, to) in seconds, not touching the take's start or end
+  const runs = quiet.reduce<Array<[number, number]>>((out, q, i) => {
+    if (!q) return out
+    const last = out[out.length - 1]
+    return last && last[1] === i ? [...out.slice(0, -1), [last[0], i + 1]] : [...out, [i, i + 1]]
+  }, []).filter(([a, b]) => a > 0 && b < frames.length).map(([a, b]): [number, number] => [a * C.GAP_FRAME_S, b * C.GAP_FRAME_S])
+  /** The longest a pause from `a` to `b` may be */
+  const allowed = (a: number, b: number): number => {
+    const near = gaps.filter(g => g.to >= a - C.GAP_SEARCH_S && g.from <= b + C.GAP_SEARCH_S)
+    const sides = [gaps.filter(g => g.to < a).at(-1), gaps.find(g => g.from > b)].filter(g => g !== undefined)
+    return Math.max(...(near.length > 0 ? near : sides).map(g => g.max), C.GAP_MAX_WORD_S)
+  }
+  // seconds to take out, as [from, to), in order
+  const cuts = runs.flatMap(([a, b]): Array<[number, number]> => {
+    const max = allowed(a, b)
+    const start = a + max / 2
+    return b - a > max + C.GAP_SLACK_S ? [[start, start + (b - a) - max]] : []
+  })
   if (cuts.length === 0) return audio
   const samples = (pcm.buf.length - pcm.data) / C.PCM16_BYTES
   const at = (seconds: number): number => Math.min(samples, Math.max(0, Math.round(seconds * pcm.rate)))

@@ -121,9 +121,11 @@ by Lyra.
   at home; their mic pops and cut edges clicked in the test).
 - If the PC's OmniVoice has no `/voicebank` yet (an older `server.py`), books wait as if the PC were off – run
   `omnivoice-setup.ps1` again.
-- **Even spacing between words:** OmniVoice sometimes leaves a long gap after a word. Each take's pauses are measured
-  from Whisper's word times and the sound, and cut down in their middle to what the punctuation allows: 0.1 s between
-  words, 0.35 s after a comma, semicolon, colon or dash, 0.7 s between sentences in a piece. Voice is never cut.
+- **Even spacing between words:** OmniVoice sometimes leaves a long gap after a word. Every pause in a take is found in
+  the sound itself (10 ms steps) – Whisper stretches a word over the pause after it, so its word times rarely show
+  where a pause is – and cut down in its middle to what the punctuation next to it allows: 0.1 s between words,
+  0.35 s after a comma, semicolon, colon or dash, 0.7 s between sentences in a piece. Words that run together stay
+  together, and voice is never cut.
 - **Names said the same way throughout:** once the cast is set, Claude gives each character's name its sounds as CMU
   dictionary phonemes (`books/<id>/names.json`, e.g. `{"Agatha": "AE1 G AH0 TH AH0"}`; names that are ordinary words are
   left out). Code checks them, never changes a saved one, and sends the name to OmniVoice as `[AE1 G AH0 TH AH0]`

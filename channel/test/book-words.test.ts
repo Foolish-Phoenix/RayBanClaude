@@ -84,8 +84,10 @@ describe('wordGaps', () => {
     ])
   })
 
-  test('a word Whisper missed leaves its gaps alone', () => {
+  test('a word Whisper missed: the gap may be as long as any punctuation it could stand for', () => {
     const h: Heard[] = [{ word: 'Well', start: 0, end: 0.3 }, { word: 'think', start: 1.6, end: 1.9 }]
-    expect(wordGaps('Well, I think.', h)).toEqual([])
+    expect(wordGaps('Well, I think.', h)).toEqual([{ from: 0.3, to: 1.6, max: 0.35 }])
+    const misheard: Heard[] = [{ word: 'Go', start: 0, end: 0.3 }, { word: 'hum', start: 0.4, end: 0.6 }, { word: 'now', start: 0.7, end: 1 }]
+    expect(wordGaps('Go home now', misheard)).toEqual([{ from: 0.3, to: 0.4, max: 0.1 }, { from: 0.6, to: 0.7, max: 0.1 }])
   })
 })

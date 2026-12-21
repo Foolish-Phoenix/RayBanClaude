@@ -272,6 +272,27 @@ describe('hiss in a take', () => {
     expect(tightenGaps(take(['voice', 3]), [{ from: 1, to: 1.6, max: 0.12 }])).toEqual(take(['voice', 3]))
   })
 
+  test('a pause Whisper put inside a word is found all the same (Whisper stretches the word before over the pause)', () => {
+    const audio = take(['voice', 1], ['quiet', 0.6], ['voice', 1])
+    // Whisper: the first word runs to 1.65, the second starts there – no gap where the pause is
+    const glued = tightenGaps(audio, [{ from: 1.65, to: 1.65, max: 0.1 }])
+    // the first word trails into 0.1 s of quiet, so the pause is 0.7 s: cut to 0.1 s, the take is 2.0 s
+    expect(wavSeconds(glued)!).toBeGreaterThan(1.99)
+    expect(wavSeconds(glued)!).toBeLessThan(2.04)
+    // the boundary next to the pause is a comma: it may stay 0.35 s
+    const comma = wavSeconds(tightenGaps(audio, [{ from: 0.4, to: 0.4, max: 0.1 }, { from: 1.65, to: 1.65, max: 0.35 }]))!
+    expect(comma).toBeGreaterThan(2.23)
+    expect(comma).toBeLessThan(2.29)
+    // no boundary near: the nearest one on each side decides
+    const far = wavSeconds(tightenGaps(audio, [{ from: 0.2, to: 0.2, max: 0.1 }, { from: 2.5, to: 2.5, max: 0.7 }]))!
+    expect(far).toBeCloseTo(2.6, 2) // 0.7 s is allowed: nothing cut
+  })
+
+  test('quiet at the very start or end of a take is not a pause between words', () => {
+    const audio = take(['quiet', 0.5], ['voice', 1], ['quiet', 0.5])
+    expect(tightenGaps(audio, [{ from: 0.5, to: 0.5, max: 0.1 }])).toBe(audio)
+  })
+
   test('a noise after a real pause stays outside; a voice going on and on is cut off at half a second', () => {
     const noisy = take(['voice', 2], ['quiet', 0.3], ['blip', 0.5], ['quiet', 0.5])
     expect(snapKeep(noisy, [[0, 2.15]])[0]![1]).toBeLessThan(2.25)
