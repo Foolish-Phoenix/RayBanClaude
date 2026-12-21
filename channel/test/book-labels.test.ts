@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
-  labelPrompt, markChapter, parseLabels, promptText, runLabelPass, runsOn, voicePieces, type Labels,
+  labelPrompt, labelsFile, labelsFromFile, labelsUpToDate, markChapter, parseLabels, promptText, runLabelPass, runsOn, voicePieces, type Labels,
 } from '../lib/book-labels.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
 
@@ -145,5 +145,107 @@ describe('runsOn', () => {
     expect(runsOn('Crystal said.')).toBe(false)
     expect(runsOn('“Look right here!”')).toBe(false)
     expect(runsOn('Is it? ')).toBe(false)
+  })
+})
+
+describe('speaker, pace and characters (the cast)', () => {
+  test('a quote can carry its speaker and pace; new characters come with gender, age and manner', () => {
+    const raw = '{"Q":{"1":{"l":2,"s":"Matthew","p":-1},"2":{"l":1,"s":"?","p":0},"3":3},"H":{},'
+      + '"C":{"Matthew":{"g":"m","a":"elderly","m":"shy, slow-spoken"},"Anne":{"g":"f","a":"child","m":"chatty"}}}'
+    expect(parseLabels(raw, 3, 0)).toEqual({
+      quotes: { 1: 2, 2: 1, 3: 3 },
+      words: {},
+      speakers: { 1: 'Matthew' },
+      paces: { 1: -1 },
+      characters: {
+        Matthew: { gender: 'm', age: 'elderly', manner: 'shy, slow-spoken' },
+        Anne: { gender: 'f', age: 'child', manner: 'chatty' },
+      },
+    })
+  })
+
+  test('odd speakers, paces and character details are dropped, not guessed', () => {
+    const raw = '{"Q":{"1":{"l":1,"s":"<script>","p":5},"2":{"l":1,"s":"  Mrs. O\'Hara-Smith ","p":2}},'
+      + '"C":{"Bob":{"g":"x","a":"ancient","m":"' + 'very '.repeat(30) + '"},"":{"g":"m"}}}'
+    expect(parseLabels(raw, 2, 0)).toEqual({
+      quotes: { 1: 1, 2: 1 },
+      words: {},
+      speakers: { 2: "Mrs. O'Hara-Smith" },
+      paces: { 2: 2 },
+      characters: { Bob: { gender: '?', age: '?', manner: 'very '.repeat(30).trim().slice(0, 60) } },
+    })
+  })
+
+  test('the prompt asks for speaker and pace and names the characters already known', () => {
+    const prompt = labelPrompt('[Q1]“Hi”[/Q1]', ['Matthew', 'Anne'])
+    expect(prompt).toContain('speaker')
+    expect(prompt).toContain('pace')
+    expect(prompt).toContain('Known characters: Matthew, Anne')
+    expect(labelPrompt('[Q1]“Hi”[/Q1]')).not.toContain('Known characters')
+  })
+
+  test('the pass merges speakers and characters, and later sections know the names found earlier', async () => {
+    const prompts: string[] = []
+    const run: Runner = async (_cmd, _ms, stdin) => {
+      prompts.push(stdin ?? '')
+      return {
+        ok: true,
+        stdout: stdin?.includes('[Q1]')
+          ? '{"Q":{"1":{"l":1,"s":"Anne","p":1}},"C":{"Anne":{"g":"f","a":"child","m":"chatty"}}}'
+          : '{"Q":{"2":{"l":1,"s":"Anne","p":0}}}',
+      }
+    }
+    const para = (s: string): string => `${s} ${'Filler words go on here. '.repeat(30)}`
+    const labels = await runLabelPass(markChapter([para('“Hi!”'), para('“Bye.”')].join('\n\n')), run, 'haiku', 900, ['Matthew'])
+    expect(prompts[0]).toContain('Known characters: Matthew')
+    expect(prompts[1]).toContain('Known characters: Matthew, Anne')
+    expect(labels?.speakers).toEqual({ 1: 'Anne', 2: 'Anne' })
+    expect(labels?.paces).toEqual({ 1: 1 })
+    expect(labels?.characters).toEqual({ Anne: { gender: 'f', age: 'child', manner: 'chatty' } })
+  })
+
+  test('a labels file from before speakers existed is not up to date; a new one is', () => {
+    expect(labelsUpToDate('{"quotes":{"1":2},"words":{}}')).toBe(false)
+    expect(labelsUpToDate(labelsFile({ quotes: { 1: 2 }, words: {}, speakers: { 1: 'Anne' } }))).toBe(true)
+    expect(labelsUpToDate('not json')).toBe(false)
+  })
+
+  test('a labels file keeps speakers, paces and characters', () => {
+    const labels: Labels = { quotes: { 1: 2 }, words: {}, speakers: { 1: 'Anne' }, paces: { 1: -2 },
+      characters: { Anne: { gender: 'f', age: 'child', manner: 'chatty' } } }
+    expect(labelsFromFile(labelsFile(labels))).toEqual(labels)
+  })
+})
+
+describe('voicePieces with a cast', () => {
+  const labels: Labels = { quotes: {}, words: {}, speakers: { 1: 'Anne', 2: 'Matthew' }, paces: { 1: 2 } }
+
+  test('a cast character\'s quote is its own piece in their voice, at its pace; others stay with the narration', () => {
+    const pieces = voicePieces(markChapter('“Hi!” said Anne. “Hello,” said Matthew.'), labels, 600, { voices: { Anne: 'bank-f12' } })
+    expect(pieces).toEqual([
+      { text: '“Hi!”', level: 1, voice: 'bank-f12', speed: 1.15, pause: false, beat: false },
+      { text: 'said Anne. “Hello,” said Matthew.', level: 1, pause: false, beat: false },
+    ])
+  })
+
+  test('a quote read by Lyra but at another pace is its own piece too', () => {
+    const slow: Labels = { quotes: {}, words: {}, speakers: { 1: 'Bob' }, paces: { 1: -1 } }
+    expect(voicePieces(markChapter('“Wait.” Bob sat down.'), slow, 600, { voices: {} })).toEqual([
+      { text: '“Wait.”', level: 1, speed: 0.93, pause: false, beat: false },
+      { text: 'Bob sat down.', level: 1, pause: false, beat: false },
+    ])
+  })
+
+  test('two quotes of the same character in a row stay one piece', () => {
+    const both: Labels = { quotes: {}, words: {}, speakers: { 1: 'Anne', 2: 'Anne' } }
+    expect(voicePieces(markChapter('“Oh!” “It isn’t heavy.”'), both, 600, { voices: { Anne: 'bank-f12' } })).toEqual([
+      { text: '“Oh!” “It isn’t heavy.”', level: 1, voice: 'bank-f12', pause: false, beat: false },
+    ])
+  })
+
+  test('without a cast, speakers and paces change nothing (Chatterbox and Kokoro read as before)', () => {
+    expect(voicePieces(markChapter('“Hi!” said Anne.'), labels, 600)).toEqual([
+      { text: '“Hi!” said Anne.', level: 1, pause: false, beat: false },
+    ])
   })
 })

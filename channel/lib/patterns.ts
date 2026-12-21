@@ -428,3 +428,18 @@ export const CLOSES_SENTENCE = /[.!?…]["”’')\]\s]*$/
 // Matches: "lyra-relaxed"; rejects: "../etc", "Lyra Relaxed".
 // https://regex101.com/?flavor=javascript&regex=%5E%5Ba-z0-9-%5D%7B1%2C40%7D%24&flags=m&testString=lyra-relaxed%0A..%2Fetc%0ALyra%20Relaxed
 export const OMNIVOICE_MODEL_NAME = /^[a-z0-9-]{1,40}$/
+
+// A book character's name as Claude's chapter pass gives it (who speaks a quote): a letter, then up to 39 letters, spaces,
+// dots, apostrophes or dashes. Matches: "Matthew", "Mrs. O'Hara-Smith", "Zoë"; rejects: "?" (unsure), "<script>", "".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Cp%7BL%7D%5B%5Cp%7BL%7D%20.%27%E2%80%99-%5D%7B0%2C39%7D%24&flags=mu&testString=Matthew%0AMrs.%20O%27Hara-Smith%0AZo%C3%AB%0A%3F%0A%3Cscript%3E%0A
+export const CHARACTER_NAME = /^\p{L}[\p{L} .'’-]{0,39}$/u
+
+// A voice bank id (omni-voice-natural's voicebank.json): m or f and two digits. Matches: "m07", "f12";
+// rejects: "x7", "m7", "bank-m07".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Bmf%5D%5Cd%7B2%7D%24&flags=m&testString=m07%0Af12%0Ax7%0Am7%0Abank-m07
+export const BANK_VOICE_ID = /^[mf]\d{2}$/
+
+// The user's note on a bank voice says not to use it. Matches "skip" in "too similar to Lyra - skip", "Skip this one";
+// rejects: "skipping rope", "warm, older".
+// https://regex101.com/?flavor=javascript&regex=%5Cbskip%5Cb&flags=gim&testString=too%20similar%20to%20Lyra%20-%20skip%0ASkip%20this%20one%0Askipping%20rope%0Awarm%2C%20older
+export const SKIP_NOTE = /\bskip\b/i

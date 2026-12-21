@@ -369,6 +369,11 @@ export const BOOK_LABEL_MODEL = 'haiku'          // a simple rating task – the
 export const LABEL_SECTION_CHARS = 12_000        // chapter text Claude rates in one call
 export const LABEL_PASS_TIMEOUT_MS = 300_000
 export const NARRATION_LEVEL = 1                 // narration, and a spoken line said in a normal voice
+export const LABELS_VERSION = 2                  // labels files with speakers, paces and characters (version 1 had none: asked again)
+export const MANNER_MAX_CHARS = 60               // a character's manner of speaking, as Claude describes it
+export const NORMAL_PACE = 0                     // a quote's pace: −2 very slow … 0 normal … +2 rushed
+/** OmniVoice speed for a quote's pace (−2 … +2); kept gentle so nothing sounds sped up or slowed down */
+export const PACE_SPEEDS: Readonly<Record<number, number>> = { [-2]: 0.85, [-1]: 0.93, 0: 1, 1: 1.07, 2: 1.15 }
 export const MAX_LEVEL = 3                       // shouting, shocked, delighted
 export const QUIET_EXPRESSION = 0.4              // level 0 (flat, whispered, sad): exaggeration / cfg_weight
 export const QUIET_PACE = 0.5
