@@ -142,7 +142,7 @@ describe('MCP side', () => {
     expect(caps.experimental?.['claude/channel/permission']).toEqual({})
     const tools = (await rpc('tools/list')).tools as { name: string }[]
     expect(tools.map(t => t.name).sort()).toEqual([
-      'code_compact', 'code_post', 'code_project', 'code_thread_read', 'conversation_summary', 'edit_message', 'forget', 'home_control', 'home_find', 'list_add', 'list_check', 'list_items', 'list_remove',
+      'books_list', 'code_compact', 'code_post', 'code_project', 'code_thread_read', 'conversation_summary', 'edit_message', 'forget', 'home_control', 'home_find', 'list_add', 'list_check', 'list_items', 'list_remove',
       'note_read', 'note_save', 'notes_list', 'phone_action', 'photo_edit', 'remember', 'reply', 'request_photo',
     ])
   })
@@ -524,6 +524,65 @@ describe('Audiobooks', () => {
     const error = await waitFor(() => inbox.find(m => m.type === 'error'), 'error')
     expect(String(error.message)).toMatch(/Unknown book|Linux server/)
     ws.close()
+  })
+})
+
+describe('Balaur Books door', () => {
+  /** The Books app's own token, from the dashboard data (this PC only) */
+  async function booksToken(): Promise<string> {
+    const local = (await (await fetch(`${BASE}/api/local`)).json()) as { books_token: string } // response shape of /api/local
+    return local.books_token
+  }
+
+  test('the books token is its own and opens only the book routes', async () => {
+    const token = await booksToken()
+    // https://regex101.com/?flavor=javascript&regex=%5E%5B0-9a-f%5D%7B48%7D%24&flags=m&testString=0123456789abcdef0123456789abcdef0123456789abcdef%0Akurz
+    expect(token).toMatch(/^[0-9a-f]{48}$/)
+    expect(token).not.toBe(state.token)
+    const as = (path: string, init: RequestInit = {}): Promise<Response> =>
+      fetch(BASE + path, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init.headers ?? {}) } })
+    expect((await as('/books/b-000000000000/cover.jpg')).status).toBe(HTTP_NOT_FOUND)
+    const bad = await as('/books/upload?upload=../x&part=0', { method: 'POST', body: '%PDF' })
+    expect([HTTP_BAD_REQUEST, 501]).toContain(bad.status) // eslint-disable-line ts-patterns/no-magic-numbers
+    // A real books token on a glasses route is refused, but not counted as a guess (no lock-out)
+    expect((await as('/api/status')).status).toBe(HTTP_FORBIDDEN)
+    expect((await as('/message', { method: 'POST', body: JSON.stringify({ text: 'hi' }) })).status).toBe(HTTP_FORBIDDEN)
+    expect((await as('/ws')).status).toBe(HTTP_FORBIDDEN)
+  })
+
+  test('/books/ws sends the list, takes book messages only and does not count as the glasses app', async () => {
+    const token = await booksToken()
+    const before = ((await (await authed('/api/status')).json()) as { clients: number }).clients // shape of /api/status
+    const inbox: Record<string, unknown>[] = []
+    const ws = new WebSocket(`ws://127.0.0.1:${TEST_PORT}/books/ws`, { headers: { Authorization: `Bearer ${token}` } })
+    ws.onmessage = ev => inbox.push(JSON.parse(String(ev.data)))
+    const status = await waitFor(() => inbox.find(m => m.type === 'status'), 'books status')
+    expect(status.app).toBe('books')
+    await waitFor(() => inbox.find(m => m.type === 'books'), 'books list')
+    const after = ((await (await authed('/api/status')).json()) as { clients: number }).clients // shape of /api/status
+    expect(after).toBe(before)
+    ws.send(JSON.stringify({ type: 'message', text: 'Was siehst du?' }))
+    const error = await waitFor(() => inbox.find(m => m.type === 'error'), 'error')
+    expect(String(error.message)).toContain('Unknown message type')
+    ws.close()
+  })
+
+  test('Claude can list the books (books_list)', async () => {
+    const result = await rpc('tools/call', { name: 'books_list', arguments: {} })
+    expect(result.isError).toBeFalsy()
+    expect((result.content as { text: string }[])[0]?.text ?? '').toMatch(/no audiobooks yet|Linux server/)
+  })
+
+  test('the pairing link for Balaur Books carries the books token, never the channel token', async () => {
+    const token = await booksToken()
+    const { link } = (await (await fetch(`${BASE}/api/books-pair-link?host=192.168.1.190`)).json()) as { link: string } // shape
+    expect(link.startsWith('balaurbooks://pair?')).toBe(true)
+    const q = new URL(link).searchParams
+    expect(q.get('token')).toBe(token)
+    expect(q.get('host')).toBe('192.168.1.190')
+    expect(link).not.toContain(state.token)
+    const svg = await fetch(`${BASE}/api/books-pair.svg?host=192.168.1.190`)
+    expect(svg.headers.get('content-type')).toContain('svg')
   })
 })
 

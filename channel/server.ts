@@ -76,6 +76,8 @@ import { claudeCommand } from './lib/book-claude.ts'
 import { runLabelPass } from './lib/book-labels.ts'
 import { bookVoice, cleanNarratorUpdate } from './lib/books.ts'
 import { createBookService, type BooksWire } from './lib/book-service.ts'
+import { BOOK_TOOLS, booksSummary } from './lib/book-tool.ts'
+import { BOOKS_WS_TYPES, booksPairingUrl, type TokenKind } from './lib/books-door.ts'
 import type { PhoneActionPayload } from './lib/phone-actions.ts'
 
 // ── Paths & platform ───────────────────────────────────────────────────────
@@ -83,6 +85,8 @@ const INBOX_DIR = join(STATE_DIR, 'inbox')    // Images from the phone/glasses
 const OUTBOX_DIR = join(STATE_DIR, 'outbox')  // TTS audio and attachments from Claude
 const ENV_FILE = join(STATE_DIR, '.env')
 const TOKEN_FILE = join(STATE_DIR, '.channel-token')
+/** The Balaur Books app's own token: book routes and /books/ws only */
+const BOOKS_TOKEN_FILE = join(STATE_DIR, '.books-token')
 const PLATFORM = platform()
 const IS_WINDOWS = PLATFORM === 'win32'
 const IS_MAC = PLATFORM === 'darwin'
@@ -221,25 +225,39 @@ function ttsStatus(): Record<string, unknown> {
 // ── Token ───────────────────────────────────────────────────────────────────
 interface TokenInfo { readonly token: string; readonly created: boolean }
 
-function loadOrCreateToken(): TokenInfo {
-  const fromEnv = process.env.RAYBANCLAUDE_TOKEN?.trim()
+function loadOrCreateToken(file: string, envName: string): TokenInfo {
+  const fromEnv = process.env[envName]?.trim()
   if (fromEnv && RX.TOKEN.test(fromEnv)) return { token: fromEnv, created: false }
-  const existing = existsSync(TOKEN_FILE) ? readFileSync(TOKEN_FILE, 'utf8').trim() : ''
+  const existing = existsSync(file) ? readFileSync(file, 'utf8').trim() : ''
   if (RX.TOKEN.test(existing)) return { token: existing, created: false }
   const token = randomBytes(C.TOKEN_BYTES).toString('hex')
-  writePrivateFile(TOKEN_FILE, token)
+  writePrivateFile(file, token)
   return { token, created: true }
 }
 
-const { token: CHANNEL_TOKEN, created: FIRST_RUN } = loadOrCreateToken()
+const { token: CHANNEL_TOKEN, created: FIRST_RUN } = loadOrCreateToken(TOKEN_FILE, 'RAYBANCLAUDE_TOKEN')
 const TOKEN_BUF = Buffer.from(CHANNEL_TOKEN)
+const { token: BOOKS_TOKEN } = loadOrCreateToken(BOOKS_TOKEN_FILE, 'BALAUR_BOOKS_TOKEN')
+const BOOKS_TOKEN_BUF = Buffer.from(BOOKS_TOKEN)
 const MASKED_TOKEN = `${CHANNEL_TOKEN.slice(0, C.TOKEN_PREVIEW_CHARS)}…${CHANNEL_TOKEN.slice(C.TOKEN_PREVIEW_TAIL)}`
 
 /** Constant-time comparison so the token cannot be guessed via timing. */
 function tokenMatches(candidate: string | null | undefined): boolean {
-  if (!candidate) return false
+  return tokenKind(candidate) === 'channel'
+}
+
+function sameToken(buf: Buffer, wanted: Buffer): boolean {
+  return buf.length === wanted.length && timingSafeEqual(buf, wanted)
+}
+
+/** Both tokens are compared every time, so timing tells nothing about which one was close */
+function tokenKind(candidate: string | null | undefined): TokenKind {
+  if (!candidate) return null
   const buf = Buffer.from(candidate)
-  return buf.length === TOKEN_BUF.length && timingSafeEqual(buf, TOKEN_BUF)
+  const channel = sameToken(buf, TOKEN_BUF)
+  const books = sameToken(buf, BOOKS_TOKEN_BUF)
+  if (channel) return 'channel'
+  return books ? 'books' : null
 }
 
 // ── Brute-force protection ─────────────────────────────────────────────────────
@@ -310,6 +328,7 @@ interface Attachment { readonly name: string; readonly url: string }
 
 type WireOut =
   | { readonly type: 'status'; readonly status: 'connected'; readonly version: string; readonly server_build?: string; readonly tts: boolean; readonly head_names: Readonly<Record<HeadId, string>> }
+  | { readonly type: 'status'; readonly status: 'connected'; readonly app: 'books'; readonly version: string; readonly server_build?: string }
   | { readonly type: 'notes'; readonly notes: ReturnType<typeof listNotes> }
   | { readonly type: 'code_sync'; readonly manifest: Manifest }
   | { readonly type: 'code_projects'; readonly projects: readonly Manifest[] }
@@ -331,7 +350,8 @@ type WireOut =
   | { readonly type: 'conversation_thread'; readonly id: string; readonly entries: readonly Turn[] }
   | { readonly type: 'conversation_update'; readonly meta: ConversationMeta }
 
-interface WsData { readonly ip: string }
+/** books: a Balaur Books app on /books/ws – book messages only, never counted as the glasses app */
+interface WsData { readonly ip: string; readonly books: boolean }
 type Socket = ServerWebSocket<WsData>
 
 interface ActivityEntry {
@@ -363,6 +383,9 @@ interface Inbound {
 }
 
 const clients = new Set<Socket>()
+/** Balaur Books apps (/books/ws): they get the book messages only */
+const bookClients = new Set<Socket>()
+const BOOKS_WS_PATH = '/books/ws'
 /** Apps that said they play a reply's voice in parts (`audio_chunks: true` on any message) */
 const chunkClients = new WeakSet<Socket>()
 
@@ -502,11 +525,21 @@ function logActivity(entry: Omit<ActivityEntry, 'ts'>): void {
   activityLog.length = Math.min(activityLog.length, C.MAX_ACTIVITY_ENTRIES)
 }
 
-function broadcast(m: WireOut): number {
+function sendAll(sockets: ReadonlySet<Socket>, m: WireOut): number {
   const data = JSON.stringify(m)
-  const open = [...clients].filter(ws => ws.readyState === C.WS_OPEN)
+  const open = [...sockets].filter(ws => ws.readyState === C.WS_OPEN)
   open.forEach(ws => ws.send(data))
   return open.length
+}
+
+function broadcast(m: WireOut): number {
+  return sendAll(clients, m)
+}
+
+/** Book news goes to the glasses app's Books tab and to every Balaur Books app */
+function broadcastBooks(m: WireOut): void {
+  sendAll(clients, m)
+  sendAll(bookClients, m)
 }
 
 function expireOld(map: Map<string, number>, ttlMs: number): void {
@@ -717,7 +750,7 @@ function noteBookVoiceProblem(problem: string): void {
   bookVoiceProblem = problem
   if (!problem || problem === bookVoiceProblemSent) return
   bookVoiceProblemSent = problem
-  broadcast({ type: 'error', message: `${C.BOOK_NARRATOR_NAME}'s voice: ${problem}` })
+  broadcastBooks({ type: 'error', message: `${C.BOOK_NARRATOR_NAME}'s voice: ${problem}` })
 }
 /** "192.168.1.85:4124" from a voice server's address, for the reason shown to the user */
 const hostOf = (url: string): string => {
@@ -855,7 +888,7 @@ const bookPipeline = createPipeline({
   onUpdate: (book, firstPlayable) => {
     if (firstPlayable) log(`📚 "${book.title}" can be played`)
     if (book.status === 'failed') log(`📚 "${book.title}" stopped: ${book.error ?? ''}`)
-    broadcast({ type: 'book_update', book, ...(firstPlayable ? { ready: true as const } : {}) })
+    broadcastBooks({ type: 'book_update', book, ...(firstPlayable ? { ready: true as const } : {}) })
   },
   model: bookModel(),
   sleep: ms => Bun.sleep(ms),
@@ -867,7 +900,7 @@ const BOOKS = createBookService({
   pipeline: bookPipeline,
   env: () => process.env,
   run: spawnRunner,
-  broadcast: m => { broadcast(m) },
+  broadcast: m => { broadcastBooks(m) },
   engine: bookEngineNow,
   redoRequests: () => {
     try { return JSON.parse(readFileSync(join(import.meta.dir, 'book-redo.json'), 'utf8')) } catch { return null }
@@ -900,7 +933,7 @@ function handleBookFile({ req, url }: Ctx): Response {
   return new Response(answer.body, { status: answer.status, headers: secHeaders(answer.headers) })
 }
 
-const BOOK_FILE_ROUTE: Route = { access: 'token', handle: handleBookFile }
+const BOOK_FILE_ROUTE: Route = { access: 'books', handle: handleBookFile }
 
 function bookAnswer(error: string | null): void {
   if (error) throw new HttpError(C.HTTP_BAD_REQUEST, error)
@@ -1026,6 +1059,7 @@ const TOOLS = [
   PHONE_ACTION_TOOL,
   ...MEMORY_TOOLS,
   ...NOTE_TOOLS,
+  ...BOOK_TOOLS,
   ...HA_TOOLS,
   CODE_PROJECT_TOOL,
   ...CODE_CONVERSATION_TOOLS,
@@ -1054,6 +1088,11 @@ const TEXT_TOOL_HANDLERS: Readonly<Record<string, (args: ToolArgs) => Promise<To
     logActivity({ direction: 'out', source: 'claude', text: `📝 ${name}` })
     return textResult(text)
   }] as const),
+  ['books_list', async () => {
+    const list = BOOKS.list()
+    logActivity({ direction: 'out', source: 'claude', text: '📚 books_list' })
+    return textResult(booksSummary(list.books, list.available))
+  }] as const,
   ...Object.entries(HA_HANDLERS).map(([name, handler]) => [name, async (args: ToolArgs) => {
     const text = await handler(args)
     logActivity({ direction: 'out', source: 'claude', text: `🏠 ${name}` })
@@ -1476,6 +1515,11 @@ function buildInbound(get: (key: string) => unknown, image: Inbound['image']): I
  * Pairing link for the app. If Tailscale is running, its address is added as `remote`
  * – the app then uses Wi-Fi at home and Tailscale automatically on the go.
  */
+/** Pairing link for the Balaur Books app – its own token, never the channel's */
+function booksPairing(host: string): string {
+  return booksPairingUrl({ host, port: PORT, token: BOOKS_TOKEN, remote: findTailscaleIp() })
+}
+
 function pairingUrl(host: string): string {
   const remote = findTailscaleIp()
   const q = new URLSearchParams({
@@ -1492,7 +1536,7 @@ function pairingUrl(host: string): string {
  * public: no token · local: only from this PC · token: token required ·
  * admin: token AND this PC (change settings)
  */
-type Access = 'public' | 'local' | 'token' | 'admin' | 'worker'
+type Access = 'public' | 'local' | 'token' | 'books' | 'admin' | 'worker'
 
 interface Ctx {
   readonly req: Request
@@ -1518,13 +1562,24 @@ function staticFile(file: string, type: string, csp?: string): Route {
 }
 
 /** Token only in the Authorization header – never in the URL (it would end up in logs and proxies). */
-function checkToken(ctx: Ctx): Response | null {
-  if (isLocked(ctx.ip)) return fail(C.HTTP_TOO_MANY_REQUESTS, 'Too many failed attempts – please try again later')
+function bearerOf(ctx: Ctx): string | null {
   const header = ctx.req.headers.get('authorization') ?? ''
-  const bearer = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : null
-  if (tokenMatches(bearer)) return null
+  return header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : null
+}
+
+/** The token check; `books` routes also take the Balaur Books token. A real books token on a glasses route is
+ * refused without counting as a guess. */
+function checkTokenFor(ctx: Ctx, allowBooks: boolean): Response | null {
+  if (isLocked(ctx.ip)) return fail(C.HTTP_TOO_MANY_REQUESTS, 'Too many failed attempts – please try again later')
+  const kind = tokenKind(bearerOf(ctx))
+  if (kind === 'channel' || (kind === 'books' && allowBooks)) return null
+  if (kind === 'books') return fail(C.HTTP_FORBIDDEN, 'This token is for Balaur Books only')
   noteAuthFail(ctx.ip)
   return fail(C.HTTP_UNAUTHORIZED, 'Unauthorized – check the token in the app or scan the QR code again')
+}
+
+function checkToken(ctx: Ctx): Response | null {
+  return checkTokenFor(ctx, false)
 }
 
 const LOCAL_ONLY = `Only available on this PC (http://localhost:${PORT})`
@@ -1537,6 +1592,7 @@ const ACCESS_CHECKS: Readonly<Record<Access, (ctx: Ctx) => Response | null>> = {
   public: () => null,
   local: checkLocal,
   token: checkToken,
+  books: ctx => checkTokenFor(ctx, true),
   admin: ctx => checkLocal(ctx) ?? checkToken(ctx),
   worker: ctx => checkWorker(ctx),
 }
@@ -1774,12 +1830,18 @@ const ROUTES: Readonly<Record<string, Route>> = {
   'GET /api/local': {
     access: 'local',
     handle: () => json({
-      token: CHANNEL_TOKEN, port: PORT, ips: listLanIps(), tailscale: findTailscaleIp() ?? null,
+      token: CHANNEL_TOKEN, books_token: BOOKS_TOKEN, port: PORT, ips: listLanIps(), tailscale: findTailscaleIp() ?? null,
       platform: PLATFORM, version: C.VERSION, imessage: IS_MAC,
     }),
   },
   'GET /api/pair-link': { access: 'local', handle: ({ url }) => json({ link: pairingUrl(requireHost(url)) }) },
   'GET /api/pair.svg': { access: 'local', handle: handlePairSvg },
+  'GET /api/books-pair-link': { access: 'local', handle: ({ url }) => json({ link: booksPairing(requireHost(url)) }) },
+  'GET /api/books-pair.svg': {
+    access: 'local',
+    handle: ({ url }) => new Response(renderSVG(booksPairing(requireHost(url)), { ecc: 'M', border: QR_BORDER_MODULES }),
+      { headers: secHeaders({ 'Content-Type': 'image/svg+xml' }) }),
+  },
 
   // App + dashboard (token)
   'GET /api/status': {
@@ -1789,7 +1851,7 @@ const ROUTES: Readonly<Record<string, Route>> = {
   'GET /api/activity': { access: 'token', handle: () => json({ activity: activityLog }) },
   'POST /upload': { access: 'token', handle: handleUpload },
   'POST /message': { access: 'token', handle: handleMessage },
-  'POST /books/upload': { access: 'token', handle: handleBookUpload },
+  'POST /books/upload': { access: 'books', handle: handleBookUpload },
 
   // Settings (token + this PC)
   'POST /api/tts': { access: 'admin', handle: handleTtsConfig },
@@ -1810,10 +1872,11 @@ async function handle(req: Request, server: BunServer<WsData>): Promise<Response
   const ctx: Ctx = { req, url, server, ip: server.requestIP(req)?.address ?? 'unknown' }
 
   // WebSocket (app) – token in the Authorization header
-  if (url.pathname === '/ws') {
-    const denied = checkToken(ctx)
+  if (url.pathname === '/ws' || url.pathname === BOOKS_WS_PATH) {
+    const books = url.pathname === BOOKS_WS_PATH
+    const denied = checkTokenFor(ctx, books)
     if (denied) return denied
-    if (server.upgrade(req, { data: { ip: ctx.ip } })) return undefined
+    if (server.upgrade(req, { data: { ip: ctx.ip, books } })) return undefined
     return fail(C.HTTP_BAD_REQUEST, 'WebSocket upgrade failed')
   }
 
@@ -1930,7 +1993,8 @@ const WS_HANDLERS: Readonly<Record<string, WsHandler>> = {
     const id = conversationIdField(m.id)
     saveTurns(id, Array.isArray(m.turns) ? m.turns.slice(0, C.MAX_IMPORT_TURNS) : [], 'phone')
   },
-  ping: (_ws, m) => {
+  ping: (ws, m) => {
+    if (ws.data.books) return // a Books app only keeps its connection alive
     setRecording(m.recording)
     CODE_TALK.setSpoken(m.code_speak)
   },
@@ -1945,7 +2009,8 @@ function onWsMessage(ws: Socket, raw: string | Buffer): void {
     const m = parsed as Readonly<Record<string, unknown>> // checked: plain object
     if (m.audio_chunks === true) chunkClients.add(ws)
     const type = typeof m.type === 'string' ? m.type : DEFAULT_WS_TYPE
-    const handler = WS_HANDLERS[type]
+    const allowed = !ws.data.books || BOOKS_WS_TYPES.has(type)
+    const handler = allowed ? WS_HANDLERS[type] : undefined
     if (!handler) throw new HttpError(C.HTTP_BAD_REQUEST, `Unknown message type: ${type}`)
     handler(ws, m)
   } catch (e) {
@@ -2002,7 +2067,7 @@ function quickAnswered(args: ToolArgs): void {
 }
 const QUICK_TOOL_NAMES: readonly string[] = [
   'reply', 'edit_message', 'phone_action', 'remember', 'forget',
-  'note_save', 'notes_list', 'note_read', 'list_items', 'list_add', 'list_check', 'list_remove', 'escalate', 'conversation_summary',
+  'note_save', 'notes_list', 'note_read', 'books_list', 'list_items', 'list_add', 'list_check', 'list_remove', 'escalate', 'conversation_summary',
 ]
 const ESCALATE_TOOL = {
   name: 'escalate',
@@ -2144,12 +2209,23 @@ function startHttp(): BunServer<WsData> | undefined {
         maxPayloadLength: C.MAX_REQUEST_BYTES,
         idleTimeout: C.WS_IDLE_TIMEOUT_SECONDS,
         open(ws) {
+          if (ws.data.books) {
+            bookClients.add(ws)
+            log(`📚 Balaur Books connected (${bookClients.size} active)`)
+            ws.send(JSON.stringify({ type: 'status', status: 'connected', app: 'books', version: C.VERSION, server_build: SERVER_BUILD } satisfies WireOut))
+            ws.send(JSON.stringify(BOOKS.list() satisfies WireOut))
+            return
+          }
           clients.add(ws)
           log(`📱 App connected (${clients.size} active)`)
           ws.send(JSON.stringify({ type: 'status', status: 'connected', version: C.VERSION, server_build: SERVER_BUILD, tts: serverVoiceActive(), head_names: headNames() } satisfies WireOut))
           if (Object.keys(fillerClips).length) ws.send(JSON.stringify({ type: 'fillers', clips: fillerClips } satisfies WireOut))
         },
         close(ws) {
+          if (ws.data.books) {
+            bookClients.delete(ws)
+            return
+          }
           clients.delete(ws)
           log(`📱 App disconnected (${clients.size} active)`)
         },

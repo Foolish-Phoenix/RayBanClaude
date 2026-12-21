@@ -55,6 +55,24 @@
     </div>
   </section>
 
+  <section class="card pair">
+    <h2>Balaur Books</h2>
+    <div class="pair-grid">
+      <div class="qr-box">
+        <img id="books-qr" alt="QR code for pairing Balaur Books" width="220" height="220">
+        <p class="hint" id="books-qr-hint">Loading QR code …</p>
+      </div>
+      <div>
+        <p>The audiobook app pairs with its own key: it can play, add and remove books, nothing else.</p>
+        <ol class="steps">
+          <li>Point the iPhone <b>Camera app</b> at this code.</li>
+          <li>Tap “Open in Balaur Books” – done.</li>
+        </ol>
+        <p class="hint">No screen on the server? Run <code>bun scripts/books-pair.ts</code> in the <code>channel</code> folder over SSH.</p>
+      </div>
+    </div>
+  </section>
+
   <section class="card">
     <h2>2 · Start Claude</h2>
     <p>Run this in the Balaur project folder (<code>RayBanClaude</code>) (or just double-click <code>start.cmd</code>):</p>

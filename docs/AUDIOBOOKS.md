@@ -280,3 +280,20 @@ Open Library (openlibrary.org) by the title and author Claude read from the titl
 `~/.claude/channels/raybanclaude/books/<id>/` holds `book.json` (title, chapters, position), `source.pdf`, `cover.jpg`,
 `chapters/NNN.txt` and `audio/NNN.mp3`. Deleting a book in the app removes the folder; its fingerprint stays, so the
 folder check does not bring it back. The app streams chapters by default and can download a book for offline listening.
+
+## Balaur Books (the separate audiobook app)
+
+Balaur Books is its own iPhone app (private repository `balaur-books`). It talks to this channel's book service but
+never through the glasses app's connection:
+
+- **Its own key:** the channel makes `~/.claude/channels/raybanclaude/.books-token` on start (`BALAUR_BOOKS_TOKEN`
+  overrides). It opens only `/books/…` (covers, chapter audio, uploads) and the WebSocket `/books/ws`; every other
+  route answers 403 and does not count as a failed guess.
+- **Its own socket:** `/books/ws` takes `books_list`, `books_check`, `book_position`, `book_retry`, `book_delete` and
+  `ping` only. Book news (`books`, `book_update`, voice problems) goes to both apps; replies, photos and phone
+  actions never reach Balaur Books, and it does not count as the glasses app being connected.
+- **Pairing:** dashboard card "Balaur Books", or on the headless server
+  `cd ~/raybanclaude/channel && bun scripts/books-pair.ts` – a QR code in the terminal with
+  `balaurbooks://pair?host=…&port=…&token=…&remote=<Tailscale>`.
+
+Claude can also see the books: the tool `books_list` (read-only) answers "what books do I have?" in both sessions.

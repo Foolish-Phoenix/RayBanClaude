@@ -25,7 +25,7 @@ if [[ "${1:-}" == "--worker" ]]; then
   quick_allowed=(
     "mcp__raybanclaude__reply" "mcp__raybanclaude__edit_message" "mcp__raybanclaude__phone_action"
     "mcp__raybanclaude__remember" "mcp__raybanclaude__forget" "mcp__raybanclaude__escalate"
-    "mcp__raybanclaude__note_save" "mcp__raybanclaude__notes_list" "mcp__raybanclaude__note_read"
+    "mcp__raybanclaude__note_save" "mcp__raybanclaude__notes_list" "mcp__raybanclaude__note_read" "mcp__raybanclaude__books_list"
     "mcp__raybanclaude__list_items" "mcp__raybanclaude__list_add" "mcp__raybanclaude__list_check" "mcp__raybanclaude__list_remove"
     "WebSearch" "WebFetch" "Read(~/.claude/channels/raybanclaude/handbook.md)"
   )
@@ -76,7 +76,7 @@ allowed=(
   "Read(~/Balaur Projects/**)" "Edit(~/Balaur Projects/**)"
   "mcp__raybanclaude__reply" "mcp__raybanclaude__edit_message" "mcp__raybanclaude__request_photo"
   "mcp__raybanclaude__phone_action" "mcp__raybanclaude__remember" "mcp__raybanclaude__forget"
-  "mcp__raybanclaude__note_save" "mcp__raybanclaude__notes_list" "mcp__raybanclaude__note_read"
+  "mcp__raybanclaude__note_save" "mcp__raybanclaude__notes_list" "mcp__raybanclaude__note_read" "mcp__raybanclaude__books_list"
   "mcp__raybanclaude__list_items" "mcp__raybanclaude__list_add" "mcp__raybanclaude__list_check" "mcp__raybanclaude__list_remove"
   "mcp__raybanclaude__home_find"
   # Google Docs from a photo: creating a file in the user's claude.ai Google Drive connector needs no phone approval;

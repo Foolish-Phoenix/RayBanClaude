@@ -40,6 +40,10 @@ function renderPairing() {
   img.src = '/api/pair.svg?host=' + encodeURIComponent(state.host)
   img.onload = () => setStatus($('qr-hint'), 'Scan with the iPhone camera')
   img.onerror = () => setStatus($('qr-hint'), 'Could not generate QR code', 'bad')
+  const books = $('books-qr')
+  books.src = '/api/books-pair.svg?host=' + encodeURIComponent(state.host)
+  books.onload = () => setStatus($('books-qr-hint'), 'Scan with the iPhone camera')
+  books.onerror = () => setStatus($('books-qr-hint'), 'Could not generate QR code', 'bad')
   renderRemote()
 }
 
