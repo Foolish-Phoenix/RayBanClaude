@@ -457,3 +457,8 @@ export const NAME_WORD = /\p{Lu}\p{Ll}+(?:['’]s\b)?/gu
 // A possessive ending on a name word. Matches "'s" in "Agatha's", "’s" in "Kris’s"; rejects "Agatha".
 // https://regex101.com/?flavor=javascript&regex=%5B%27%E2%80%99%5Ds%24&flags=m&testString=Agatha%27s%0AKris%E2%80%99s%0AAgatha
 export const POSSESSIVE_END = /['’]s$/
+
+// A phrase break between two words (a pause shorter than a sentence's): a comma, semicolon, colon or dash in the gap.
+// Matches ", " in "Well, I", "; ", ": ", "— "; rejects the space in "I think".
+// https://regex101.com/?flavor=javascript&regex=%5B%2C%3B%3A%E2%80%94%E2%80%93%5D&flags=&testString=Well%2C%20I%0Aone%3B%20two%0Anote%3A%20this%0Aand%E2%80%94%20then%0AI%20think%20so
+export const PHRASE_BREAK = /[,;:—–]/

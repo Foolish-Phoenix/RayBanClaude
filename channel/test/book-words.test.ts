@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { textWords, wordCheck, type Heard } from '../lib/book-words.ts'
+import { textWords, wordCheck, wordGaps, type Heard } from '../lib/book-words.ts'
 
 /** Heard words, each 0.3 s long with 0.05 s between them, from `at`; a sentence end leaves a 1 s gap */
 function heard(text: string, at = 0.5): Heard[] {
@@ -70,5 +70,22 @@ describe('wordCheck', () => {
     expect(wordCheck(LINE, h).keep![0]![0]).toBe(0)
     expect(wordCheck('“Yeah.”', heard('Yay.')).ok).toBe(true)
     expect(wordCheck('“Yeah.”', heard('Yay.')).keep).toBeNull()
+  })
+})
+
+describe('wordGaps', () => {
+  test('each gap between two words heard in a row, with the longest pause it may have by the punctuation in it', () => {
+    const h: Heard[] = [
+      { word: 'Well,', start: 0, end: 0.3 }, { word: 'I', start: 0.9, end: 1 }, { word: 'think', start: 1.6, end: 1.9 },
+      { word: 'so.', start: 2, end: 2.3 }, { word: 'Go', start: 3.5, end: 3.7 },
+    ]
+    expect(wordGaps('Well, I think so. Go!', h)).toEqual([
+      { from: 0.3, to: 0.9, max: 0.35 }, { from: 1, to: 1.6, max: 0.12 }, { from: 1.9, to: 2, max: 0.12 }, { from: 2.3, to: 3.5, max: 0.7 },
+    ])
+  })
+
+  test('a word Whisper missed leaves its gaps alone', () => {
+    const h: Heard[] = [{ word: 'Well', start: 0, end: 0.3 }, { word: 'think', start: 1.6, end: 1.9 }]
+    expect(wordGaps('Well, I think.', h)).toEqual([])
   })
 })

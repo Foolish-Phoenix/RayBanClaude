@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import * as C from './constants.ts'
-import { wordCheck, type Heard } from './book-words.ts'
+import { wordCheck, wordGaps, type Heard, type WordGap } from './book-words.ts'
 import * as P from './patterns.ts'
 import { VOICE_SERVER_UNREACHABLE } from './patterns.ts'
 import { cleanTtsUrl, cleanTtsVoice } from './tts.ts'
@@ -473,6 +473,54 @@ export function snapKeep(audio: Buffer, keep: ReadonlyArray<readonly [number, nu
   }, [])
 }
 
+/**
+ * The take with each pause between words cut down to what its punctuation allows (OmniVoice gives some words a long
+ * gap: "odd spacing"). The pause is the longest quiet run (below the quiet floor, or faint) around Whisper's gap; its
+ * middle goes, so the fade out of the word before and into the word after stay. Voice is never cut: where Whisper's gap
+ * is really voice, nothing is taken out. Not a 16-bit mono WAV, or nothing too long → the take as it is.
+ */
+export function tightenGaps(audio: Buffer, gaps: readonly WordGap[]): Buffer {
+  const pcm = pcmOf(audio)
+  const frames = takeFrames(audio)
+  if (!pcm || frames.length === 0 || gaps.length === 0) return audio
+  const audible = frames.map(f => f.level).filter(l => l > C.BLAST_VOICE_FLOOR).sort((x, y) => x - y)
+  const faint = audible.length > 0 ? decibels(audible[Math.floor(audible.length / 2)]!) - C.QUIET_ISLAND_BELOW_DB : -Infinity
+  const quiet = frames.map(f => f.level < C.QUIET_FLOOR || decibels(f.level) < faint)
+  const frameAt = (s: number): number => Math.min(frames.length, Math.max(0, Math.round(s / C.TAKE_FRAME_S)))
+  /** Quiet runs [first, end) of frames within a window */
+  const runsIn = (a: number, b: number): Array<[number, number]> =>
+    Array.from({ length: Math.max(0, b - a) }, (_, k) => a + k).reduce<Array<[number, number]>>((runs, i) => {
+      if (!quiet[i]) return runs
+      const last = runs[runs.length - 1]
+      return last && last[1] === i ? [...runs.slice(0, -1), [last[0], i + 1]] : [...runs, [i, i + 1]]
+    }, [])
+  // seconds to take out, as [from, to), sorted and apart
+  const cuts = gaps.flatMap(({ from, to, max }): Array<[number, number]> => {
+    const lo = frameAt(from - C.GAP_SEARCH_S)
+    const hi = frameAt(to + C.GAP_SEARCH_S)
+    const touching = runsIn(lo, hi).filter(([a, b]) => b > frameAt(from) && a < frameAt(to))
+    const run = touching.reduce<[number, number] | null>((best, r) => (!best || r[1] - r[0] > best[1] - best[0] ? r : best), null)
+    if (!run) return []
+    const length = (run[1] - run[0]) * C.TAKE_FRAME_S
+    if (length <= max) return []
+    const start = run[0] * C.TAKE_FRAME_S + max / 2
+    return [[start, start + length - max]]
+  }).sort((x, y) => x[0] - y[0]).reduce<Array<[number, number]>>((out, c) => {
+    const prev = out[out.length - 1]
+    return prev && c[0] < prev[1] ? out : [...out, c]
+  }, [])
+  if (cuts.length === 0) return audio
+  const samples = (pcm.buf.length - pcm.data) / C.PCM16_BYTES
+  const at = (seconds: number): number => Math.min(samples, Math.max(0, Math.round(seconds * pcm.rate)))
+  const edges = [0, ...cuts.flatMap(([a, b]) => [at(a), at(b)]), samples]
+  const pieces = Array.from({ length: edges.length / 2 }, (_, k) =>
+    pcm.buf.subarray(pcm.data + edges[2 * k]! * C.PCM16_BYTES, pcm.data + edges[2 * k + 1]! * C.PCM16_BYTES))
+  const out = Buffer.concat([Buffer.from(pcm.buf.subarray(0, pcm.data)), ...pieces])
+  out.writeUInt32LE(out.length - pcm.data, pcm.data - CHUNK_SIZE_BYTES)
+  out.writeUInt32LE(out.length - CHUNK_HEADER_BYTES, C.WAV_RIFF_SIZE_OFFSET)
+  return out
+}
+
 /** Whisper on the server: the words it hears in a take with their times, or null when it cannot listen */
 export type Ear = (audio: Buffer) => Promise<Heard[] | null>
 
@@ -482,7 +530,13 @@ async function heardTake(text: string, audio: Buffer, ear: Ear | null): Promise<
   if (!heard) return { audio, wordFault: 0 }
   const check = wordCheck(text, heard)
   if (!check.ok) return { audio, wordFault: C.WORD_FAULT_S }
-  return { audio: check.keep ? keepOnly(audio, snapKeep(audio, check.keep)) : audio, wordFault: 0 }
+  const gaps = wordGaps(text, heard)
+  if (!check.keep) return { audio: tightenGaps(audio, gaps), wordFault: 0 }
+  // cut to her words first, then the pauses shortened (the kept take starts where the first stretch does)
+  const spans = snapKeep(audio, check.keep)
+  const start = spans[0]?.[0] ?? 0
+  const kept = keepOnly(audio, spans)
+  return { audio: tightenGaps(kept, gaps.map(g => ({ ...g, from: g.from - start, to: g.to - start }))), wordFault: 0 }
 }
 
 /**

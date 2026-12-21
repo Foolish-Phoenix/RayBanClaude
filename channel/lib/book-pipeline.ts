@@ -39,9 +39,10 @@ export interface PipelineDeps {
   /** Claude's labels for a chapter (spoken lines rated 0–3 with speaker and pace, words like "tear" by meaning); null if
    * it gave none. `known`: the book's characters named so far */
   readonly label?: (marked: MarkedChapter, known?: readonly string[]) => Promise<Labels | null>
-  /** The voice bank and Claude's voice picks, for a cast (OmniVoice only); bank null → the PC can't list it yet */
+  /** Claude for the book's name sounds, and the voice bank for a cast (OmniVoice only): no bank → Lyra reads every
+   * character (with each quote's pace); bank null → the PC can't list it yet */
   readonly cast?: {
-    readonly bank: () => Promise<readonly BankVoice[] | null>
+    readonly bank?: () => Promise<readonly BankVoice[] | null>
     readonly ask: (prompt: string) => Promise<string | null>
   }
   readonly voiceBusy: () => boolean
@@ -191,8 +192,9 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
 
   /**
    * The book's cast before its chapters are voiced (OmniVoice only): every chapter labelled – the characters named so
-   * far go along, so a name stays the same – then voices settled from the bank and saved, and each name's sounds (names.json). Undefined: no cast (another
-   * voice, or none set up); null: the bank can't be listed yet (the PC is off or runs an older server) – the book waits.
+   * far go along, so a name stays the same – then, with a bank, voices settled from it and saved, and each name's sounds
+   * (names.json). Without a bank Lyra reads every character, quotes at their pace. Undefined: no cast (another voice, or
+   * none set up); null: the bank can't be listed yet (the PC is off or runs an older server) – the book waits.
    */
   const prepareCast = async (book: Book): Promise<CastVoices | null | undefined> => {
     const style = deps.voiceStyle?.()
@@ -203,13 +205,15 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       const labels = await chapterLabels(book.id, n, markedOf(book, n), known)
       return { all: [...all, labels], known: [...new Set([...known, ...namesIn(labels)])] }
     }, Promise.resolve({ all: [], known: Object.keys(existing.characters) }))
-    const bank = await deps.cast.bank()
-    if (!bank) return null
-    const cast = await settleCast(existing, tally(labelled.all), bank, deps.cast.ask)
-    writeCast(castFile(root, book.id), cast)
-    const names = await settleNames(readNames(namesFile(root, book.id)), nameWords(Object.keys(cast.characters)), deps.cast.ask)
+    const tallied = tally(labelled.all)
+    const bank = deps.cast.bank ? await deps.cast.bank() : undefined
+    if (bank === null) return null
+    const cast = bank ? await settleCast(existing, tallied, bank, deps.cast.ask) : undefined
+    if (cast) writeCast(castFile(root, book.id), cast)
+    const characters = [...new Set([...Object.keys(existing.characters), ...Object.keys(tallied)])]
+    const names = await settleNames(readNames(namesFile(root, book.id)), nameWords(characters), deps.cast.ask)
     writeNames(namesFile(root, book.id), names)
-    return { ...castVoices(cast), names }
+    return { voices: cast ? castVoices(cast).voices : {}, names }
   }
 
   /** One part's audio as an MP3 work file: Kokoro's MP3 as it is, a WAV with silent pauses, polished (Chatterbox, not

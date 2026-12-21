@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { blastFrames, fadeEdges, keepOnly, snapKeep, tightEdges, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
+import { blastFrames, fadeEdges, keepOnly, tightenGaps, snapKeep, tightEdges, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
 
 const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 
@@ -255,6 +255,21 @@ describe('hiss in a take', () => {
     expect(end).toBeLessThan(1.4 + 0.01)
     expect(tightEdges(audio, false, false)).toBe(audio)
     expect(tightEdges(take(['quiet', 1]), true, true)).toEqual(take(['quiet', 1])) // nothing to say: left as it is
+  })
+
+  test('a pause longer than its punctuation allows is shortened in its middle; words are never cut (heard as odd spacing)', () => {
+    const audio = take(['voice', 1], ['quiet', 0.6], ['voice', 1])
+    const tight = tightenGaps(audio, [{ from: 1, to: 1.6, max: 0.12 }])
+    // the first word trails into 0.1 s of quiet, so the pause is 0.7 s: cut to 0.12 s, the take is 2.02 s
+    expect(wavSeconds(tight)!).toBeGreaterThan(2)
+    expect(wavSeconds(tight)!).toBeLessThan(2.06)
+    expect(level(tight, 1.1, 1.9)).toBeGreaterThan(1000) // the second word follows soon after
+    const comma = tightenGaps(audio, [{ from: 1, to: 1.6, max: 0.35 }])
+    expect(wavSeconds(comma)!).toBeGreaterThan(2.23)
+    expect(wavSeconds(comma)!).toBeLessThan(2.29)
+    expect(tightenGaps(audio, [{ from: 1, to: 1.6, max: 0.7 }])).toBe(audio)
+    // Whisper's times off: the "gap" is really voice, so nothing is taken out
+    expect(tightenGaps(take(['voice', 3]), [{ from: 1, to: 1.6, max: 0.12 }])).toEqual(take(['voice', 3]))
   })
 
   test('a noise after a real pause stays outside; a voice going on and on is cut off at half a second', () => {

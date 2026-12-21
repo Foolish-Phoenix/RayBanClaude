@@ -5,7 +5,7 @@
  */
 
 import * as C from './constants.ts'
-import { SENTENCE_END, WORD_TOKEN } from './patterns.ts'
+import { PHRASE_BREAK, SENTENCE_END, WORD_TOKEN } from './patterns.ts'
 
 /** A word Whisper heard, with its start and end in seconds */
 export interface Heard { readonly word: string; readonly start: number; readonly end: number }
@@ -25,6 +25,25 @@ export function textWords(text: string): TextWord[] {
     const next = found[i + 1]
     const gap = text.slice(m.index! + m[0].length, next ? next.index : text.length)
     return { word: normal(m[0]), end: SENTENCE_END.test(gap) }
+  })
+}
+
+/** A pause between two words heard in a row (seconds in the take) and the longest it may be by its punctuation */
+export interface WordGap { readonly from: number; readonly to: number; readonly max: number }
+
+/** The gaps between words heard in a row, each with its limit: a word gap, a phrase break or a sentence end */
+export function wordGaps(text: string, heard: readonly Heard[]): WordGap[] {
+  const found = [...text.matchAll(WORD_TOKEN)]
+  const limits = found.map((m, i) => {
+    const next = found[i + 1]
+    const gap = text.slice(m.index! + m[0].length, next ? next.index : text.length)
+    return SENTENCE_END.test(gap) ? C.GAP_MAX_SENTENCE_S : PHRASE_BREAK.test(gap) ? C.GAP_MAX_PHRASE_S : C.GAP_MAX_WORD_S
+  })
+  const said = heard.map(h => [...h.word.matchAll(WORD_TOKEN)].map(m => normal(m[0])).join(' '))
+  const pairs = matchInOrder(textWords(text).map(w => w.word), said)
+  return pairs.slice(0, -1).flatMap(([t, h], k) => {
+    const [nt, nh] = pairs[k + 1]!
+    return nt === t + 1 && nh === h + 1 ? [{ from: heard[h]!.end, to: heard[nh]!.start, max: limits[t]! }] : []
   })
 }
 

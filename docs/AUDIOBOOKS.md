@@ -99,6 +99,9 @@ delete `E:\Balaur\omnivoice\.env`, run `omnivoice-setup.ps1` again and remove `B
 
 ### Characters in their own voices (the cast, with OmniVoice)
 
+**Off by default (2026-12-21):** jumping between readers broke the flow, so Lyra reads every character; each quote
+still gets its pace and every name its sounds. `BOOK_CAST=on` in `.env` brings the cast back.
+
 Lyra narrates; each character with 3 or more lines in the book speaks in a voice of their own from the **voice bank**
 (30 real readers, omni-voice-natural `setup-training.ps1 -Stage voicebank`, in `E:\Balaur\lyra-training\voicebank`).
 `omnivoice-setup.ps1` copies the bank into OmniVoice (`bank-m07` …) each time it runs; without a bank everyone is read
@@ -118,6 +121,9 @@ by Lyra.
   at home; their mic pops and cut edges clicked in the test).
 - If the PC's OmniVoice has no `/voicebank` yet (an older `server.py`), books wait as if the PC were off – run
   `omnivoice-setup.ps1` again.
+- **Even spacing between words:** OmniVoice sometimes leaves a long gap after a word. Each take's pauses are measured
+  from Whisper's word times and the sound, and cut down in their middle to what the punctuation allows: 0.12 s between
+  words, 0.35 s after a comma, semicolon, colon or dash, 0.7 s between sentences in a piece. Voice is never cut.
 - **Names said the same way throughout:** once the cast is set, Claude gives each character's name its sounds as CMU
   dictionary phonemes (`books/<id>/names.json`, e.g. `{"Agatha": "AE1 G AH0 TH AH0"}`; names that are ordinary words are
   left out). Code checks them, never changes a saved one, and sends the name to OmniVoice as `[AE1 G AH0 TH AH0]`

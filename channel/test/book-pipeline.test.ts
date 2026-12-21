@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { createPipeline, VOICE_OFFLINE, type PipelineDeps } from '../lib/book-pipeline.ts'
@@ -551,6 +551,21 @@ describe('book pipeline', () => {
       expect(said.some(s => s?.startsWith('said [AE1 N]. Page 1 begins.'))).toBe(true)
       expect(JSON.parse(readFileSync(join(f.deps.root, id, 'names.json'), 'utf8'))).toEqual({ Anne: 'AE1 N' })
       expect(prompts.filter(q => q.includes('ARPAbet'))).toHaveLength(1)
+    })
+
+    test('without a bank Lyra reads every character, each quote still at its pace, names still with their sounds', async () => {
+      const said: (string | undefined)[] = []
+      const { f, voiced } = castFake({
+        tts: async (text, _l, voice, speed, s) => { voiced.push({ text, voice, speed }); said.push(s); return Buffer.from('mp3') },
+        cast: { ask: async prompt => (prompt.includes('ARPAbet') ? '{"Anne": "AE1 N"}' : null) },
+      })
+      const p = createPipeline(f.deps)
+      const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+      await p.idle()
+      expect(readBook(f.deps.root, id)?.status).toBe('ready')
+      expect(voiced).toContainEqual({ text: '“Hi!”', voice: undefined, speed: 1.15 })
+      expect(said.some(s => s?.startsWith('said [AE1 N].'))).toBe(true)
+      expect(existsSync(join(f.deps.root, id, 'cast.json'))).toBe(false)
     })
 
     test('the bank out of reach (an older server on the PC): the book waits instead of being read without its cast', async () => {

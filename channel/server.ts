@@ -625,6 +625,7 @@ const LOCAL_OMNIVOICE = PLATFORM === 'linux' ? localOmnivoiceCommand(process.env
 /** Lyra's OmniVoice: on this server when installed, else on the PC (port 4124 next to Chatterbox), or BOOK_OMNIVOICE_URL;
  * BOOK_OMNIVOICE=off → none */
 const BOOK_OMNIVOICE = omnivoiceConfig(process.env, LOCAL_OMNIVOICE ? LOCAL_OMNIVOICE_URL : null)
+const BOOK_CAST = process.env.BOOK_CAST === 'on' // character voices from the voice bank (off: Lyra reads everyone)
 if (LOCAL_OMNIVOICE) startLocalOmnivoice(LOCAL_OMNIVOICE, C.OMNIVOICE_RESTARTS)
 
 /** Runs OmniVoice on this server; started again (after a minute) if it stops, up to `restarts` times */
@@ -833,7 +834,9 @@ const bookPipeline = createPipeline({
   tts: bookTts,
   label: (marked, known) => runLabelPass(marked, spawnRunner, C.BOOK_LABEL_MODEL, C.LABEL_SECTION_CHARS, known),
   // a cast from the voice bank: OmniVoice only (voiceStyle says when)
-  ...(BOOK_OMNIVOICE ? { cast: { bank: () => voiceBank(BOOK_OMNIVOICE), ask: askCast } } : {}),
+  // Lyra reads every character (the user, 2026-12-21: jumping between readers broke the flow); BOOK_CAST=on brings back
+  // the cast from the voice bank. Quote paces and name sounds apply either way.
+  ...(BOOK_OMNIVOICE ? { cast: { ...(BOOK_CAST ? { bank: () => voiceBank(BOOK_OMNIVOICE) } : {}), ask: askCast } } : {}),
   voiceBusy: () => voiceInFlight > 0,
   download: webDownload,
   ttsReady: () => bookEngineNow() !== 'kokoro' || !!tts.openaiUrl,
