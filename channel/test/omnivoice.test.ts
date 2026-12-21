@@ -6,15 +6,16 @@ import { bookEngine, localOmnivoiceCommand, omnivoiceBody, omnivoiceConfig, omni
 
 const CHATTERBOX_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 const OMNIVOICE_ON_PC = 'http://192.168.1.85:4124/v1/audio/speech'
+const LYRA_MODEL = 'lyra-r3'
 
 describe('omnivoiceConfig', () => {
   test('next to Chatterbox on the same PC, port 4124', () => {
-    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5 })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5, model: LYRA_MODEL })
   })
 
   test('its own address wins', () => {
     expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_URL: 'http://10.0.0.5:9000/v1/audio/speech' }))
-      .toEqual({ url: 'http://10.0.0.5:9000/v1/audio/speech', guidance: 1.5 })
+      .toEqual({ url: 'http://10.0.0.5:9000/v1/audio/speech', guidance: 1.5, model: LYRA_MODEL })
   })
 
   test('off without any address, with BOOK_OMNIVOICE=off, or with an unsafe address', () => {
@@ -24,13 +25,19 @@ describe('omnivoiceConfig', () => {
   })
 
   test('guidance 1.5 – the looser reading the user chose (version 4) – or BOOK_OMNIVOICE_GUIDANCE in range', () => {
-    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_GUIDANCE: '2' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 2 })
-    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_GUIDANCE: '9' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5 })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_GUIDANCE: '2' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 2, model: LYRA_MODEL })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_GUIDANCE: '9' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5, model: LYRA_MODEL })
+  })
+
+  test('the chosen retrained model by default (blend of round 3 steps 300 and 500), another by name, or any', () => {
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_MODEL: 'lyra-other' })?.model).toBe('lyra-other')
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_MODEL: 'any' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5 })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_MODEL: '../etc' })?.model).toBe(LYRA_MODEL)
   })
 
   test('a speed only in range', () => {
-    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_SPEED: '0.9' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5, speed: 0.9 })
-    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_SPEED: '5' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5 })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_SPEED: '0.9' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5, speed: 0.9, model: LYRA_MODEL })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_SPEED: '5' })).toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5, model: LYRA_MODEL })
   })
 })
 
@@ -68,12 +75,12 @@ describe('OmniVoice on this server (omnivoice/server-setup.sh)', () => {
   const LOCAL = 'http://127.0.0.1:4124/v1/audio/speech'
 
   test('a local OmniVoice wins over the PC', () => {
-    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC }, LOCAL)).toEqual({ url: LOCAL, guidance: 1.5 })
-    expect(omnivoiceConfig({}, LOCAL)).toEqual({ url: LOCAL, guidance: 1.5 })
+    expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC }, LOCAL)).toEqual({ url: LOCAL, guidance: 1.5, model: LYRA_MODEL })
+    expect(omnivoiceConfig({}, LOCAL)).toEqual({ url: LOCAL, guidance: 1.5, model: LYRA_MODEL })
   })
 
   test('BOOK_OMNIVOICE_URL still wins, and off is off', () => {
-    expect(omnivoiceConfig({ BOOK_OMNIVOICE_URL: 'http://10.0.0.5:9000/v1/audio/speech' }, LOCAL)).toEqual({ url: 'http://10.0.0.5:9000/v1/audio/speech', guidance: 1.5 })
+    expect(omnivoiceConfig({ BOOK_OMNIVOICE_URL: 'http://10.0.0.5:9000/v1/audio/speech' }, LOCAL)).toEqual({ url: 'http://10.0.0.5:9000/v1/audio/speech', guidance: 1.5, model: LYRA_MODEL })
     expect(omnivoiceConfig({ BOOK_OMNIVOICE: 'off' }, LOCAL)).toBeNull()
   })
 })
@@ -126,10 +133,10 @@ describe('omnivoiceConfig model', () => {
       .toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5, model: 'lyra-relaxed' })
   })
 
-  test('a model name outside lower-case letters, digits and dashes is ignored', () => {
+  test('a model name outside lower-case letters, digits and dashes falls back to the chosen model', () => {
     expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_MODEL: '../etc' }))
-      .toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5 })
+      .toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5, model: LYRA_MODEL })
     expect(omnivoiceConfig({ BOOK_TTS_URL: CHATTERBOX_ON_PC, BOOK_OMNIVOICE_MODEL: 'a'.repeat(41) }))
-      .toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5 })
+      .toEqual({ url: OMNIVOICE_ON_PC, guidance: 1.5, model: LYRA_MODEL })
   })
 })

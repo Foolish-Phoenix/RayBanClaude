@@ -70,7 +70,7 @@ export interface OmniVoiceConfig {
   readonly guidance: number
   /** Speaking speed (1 = her own pace); none → her own */
   readonly speed?: number
-  /** The retrained model the PC must run (BOOK_OMNIVOICE_MODEL); none → any */
+  /** The retrained model the PC must run (BOOK_OMNIVOICE_MODEL, default OMNIVOICE_MODEL); none ("any") → any */
   readonly model?: string
 }
 
@@ -90,8 +90,9 @@ export function omnivoiceConfig(env: Readonly<Record<string, string | undefined>
   if (!url) return null
   const speed = numberIn(env.BOOK_OMNIVOICE_SPEED, C.OMNIVOICE_MIN_SPEED, C.OMNIVOICE_MAX_SPEED)
   const guidance = numberIn(env.BOOK_OMNIVOICE_GUIDANCE, C.OMNIVOICE_MIN_GUIDANCE, C.OMNIVOICE_MAX_GUIDANCE) ?? C.OMNIVOICE_GUIDANCE
-  const model = env.BOOK_OMNIVOICE_MODEL?.trim() ?? ''
-  return { url, guidance, ...(speed !== null ? { speed } : {}), ...(P.OMNIVOICE_MODEL_NAME.test(model) ? { model } : {}) }
+  const asked = env.BOOK_OMNIVOICE_MODEL?.trim().toLowerCase() ?? ''
+  const model = asked === C.OMNIVOICE_ANY_MODEL ? '' : P.OMNIVOICE_MODEL_NAME.test(asked) ? asked : C.OMNIVOICE_MODEL
+  return { url, guidance, ...(speed !== null ? { speed } : {}), ...(model ? { model } : {}) }
 }
 
 /** JSON body of an OmniVoice speech request (it answers with WAV) */

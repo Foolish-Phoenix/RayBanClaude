@@ -237,6 +237,17 @@ describe('voicing a book again from a tab (one-time requests shipped with the co
     expect(quietRequests(dir, [{ id: 'q2', title: 'trailer park', fromTab: 2, quiet: true }]).map(j => j.polish)).toEqual([true])
   })
 
+  test('with "release", held chapters are voiced again too', () => {
+    const dir = setUp()
+    const ALL = [{ id: 'tpe-all', title: 'trailer park', fromTab: 1, release: true }]
+    expect(cleanRedoRequests(ALL)).toEqual([{ id: 'tpe-all', title: 'trailer park', fromTab: 1, release: true }])
+    applyRedoRequests(dir, ALL)
+    const b = readBook(dir, bookIdFor(SHA))!
+    expect(b.chapters.map(c => c.audio)).toEqual([undefined, undefined, undefined, undefined, undefined])
+    expect(b.chapters.some(c => c.held === true)).toBe(false)
+    expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 1, release: 'yes' }])).toEqual([])
+  })
+
   test('malformed requests and unknown titles change nothing', () => {
     expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 0 }, { id: 'y', title: '', fromTab: 3 }, { id: 'w', title: 'a', fromTab: 3, before: 'yesterday' }, 'z', null])).toEqual([])
     expect(cleanRedoRequests(null)).toEqual([])
