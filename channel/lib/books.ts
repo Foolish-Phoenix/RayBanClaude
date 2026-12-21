@@ -110,6 +110,8 @@ export interface RedoRequest {
   readonly id: string
   readonly title: string
   readonly fromTab: number
+  /** The last tab voiced again (none → to the end) */
+  readonly toTab?: number
   /** Only chapters whose audio file is older than this (ISO time) – ones voiced again since stay */
   readonly before?: string
   /** Keep the audio and only silence the pauses in it (Chatterbox's whispers) – no voicing again */
@@ -133,30 +135,31 @@ export function cleanRedoRequests(raw: unknown): RedoRequest[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap(r => {
     if (typeof r !== 'object' || r === null) return []
-    const { id, title, fromTab, before, quiet, polish, engine, release } = r as Record<string, unknown>
+    const { id, title, fromTab, toTab, before, quiet, polish, engine, release } = r as Record<string, unknown>
     const time = typeof before === 'string' && ISO_TIME.test(before) ? before : undefined
     return typeof id === 'string' && id.length > 0 && id.length <= C.REDO_ID_MAX
       && typeof title === 'string' && title.trim().length > 0 && title.length <= C.REDO_ID_MAX
       && typeof fromTab === 'number' && Number.isInteger(fromTab) && fromTab >= 1
+      && (toTab === undefined || (typeof toTab === 'number' && Number.isInteger(toTab) && toTab >= fromTab))
       && (before === undefined || time !== undefined) && (quiet === undefined || quiet === true) && (polish === undefined || polish === false)
       && (engine === undefined || isRedoEngine(engine)) && (release === undefined || release === true)
-      ? [{ id, title: title.trim(), fromTab, ...(time ? { before: time } : {}), ...(quiet ? { quiet } : {}), ...(polish === false ? { polish } : {}),
+      ? [{ id, title: title.trim(), fromTab, ...(typeof toTab === 'number' ? { toTab } : {}), ...(time ? { before: time } : {}), ...(quiet ? { quiet } : {}), ...(polish === false ? { polish } : {}),
         ...(isRedoEngine(engine) ? { engine } : {}), ...(release ? { release } : {}) }] : []
   })
 }
 
 /**
- * The book with tab `fromTab` to the end not voiced (held chapters stay held unless `release`) and their audio files
+ * The book with tab `fromTab` to the end (or `toTab`) not voiced (held chapters stay held unless `release`) and their audio files
  * removed. With `before`, a chapter whose audio was made at or after that time stays.
  */
-export function redoFrom(root: string, book: Book, fromTab: number, before?: string, release = false): Book {
+export function redoFrom(root: string, book: Book, fromTab: number, before?: string, release = false, toTab = Infinity): Book {
   const from = fromTab - 1
   const cutoff = before ? Date.parse(before) : Infinity
   const madeAt = (file: string): number => {
     try { return statSync(file).mtimeMs } catch { return -Infinity }
   }
   const chapters = book.chapters.map((c, i) => {
-    if (i < from || (c.held === true && !release)) return c
+    if (i < from || i >= toTab || (c.held === true && !release)) return c
     const file = c.audio && c.held !== true ? join(bookDir(root, book.id), 'audio', c.audio) : null
     if (file && madeAt(file) >= cutoff) return c
     if (file) rmSync(file, { force: true })
@@ -188,7 +191,7 @@ export function applyRedoRequests(root: string, raw: unknown, engine?: RedoEngin
   const done = redoneIds(root)
   const todo = cleanRedoRequests(raw).filter(r => !r.quiet && !done.has(r.id) && (r.engine === undefined || r.engine === engine))
   if (todo.length === 0) return []
-  const redone = todo.flatMap(r => booksTitled(root, r).map(b => `${redoFrom(root, b, r.fromTab, r.before, r.release === true).title} from tab ${r.fromTab}`))
+  const redone = todo.flatMap(r => booksTitled(root, r).map(b => `${redoFrom(root, b, r.fromTab, r.before, r.release === true, r.toTab).title} from tab ${r.fromTab}${r.toTab ? ` to ${r.toTab}` : ''}`))
   markRedoDone(root, todo.map(r => r.id))
   return redone
 }

@@ -381,6 +381,10 @@ export const BANK_VOICE_PREFIX = 'bank-'         // a bank voice on the PC's Omn
 export const BANK_TEXT_MAX_CHARS = 200           // a bank voice's description or notes, as sent to Claude
 export const LABELS_VERSION = 2                  // labels files with speakers, paces and characters (version 1 had none: asked again)
 export const MANNER_MAX_CHARS = 60               // a character's manner of speaking, as Claude describes it
+export const NAMES_FILE = 'names.json'          // a book's name sounds (CMU phonemes), set once per name so a name always sounds the same
+export const NAME_MIN_LETTERS = 3              // shorter name words (Jo, Al) are left to the voice
+export const NAME_SIBILANT_END = ['S', 'Z', 'SH', 'ZH', 'CH', 'JH'] as const  // a possessive after these is "-iz"
+export const NAME_VOICELESS_END = ['P', 'T', 'K', 'F', 'TH'] as const  // a possessive after these is "-s"
 export const NORMAL_PACE = 0                     // a quote's pace: −2 very slow … 0 normal … +2 rushed
 /** OmniVoice speed for a quote's pace (−2 … +2); kept gentle so nothing sounds sped up or slowed down */
 export const PACE_SPEEDS: Readonly<Record<number, number>> = { [-2]: 0.85, [-1]: 0.93, 0: 1, 1: 1.07, 2: 1.15 }

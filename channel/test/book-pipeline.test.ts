@@ -534,6 +534,25 @@ describe('book pipeline', () => {
       expect(cast.characters.Anne.voice).toBe('f12')
     })
 
+    test("names are asked once per book and the voice gets their sounds, while the text stays plain", async () => {
+      const said: (string | undefined)[] = []
+      const prompts: string[] = []
+      const { f, voiced } = castFake({
+        tts: async (text, _l, voice, speed, s) => { voiced.push({ text, voice, speed }); said.push(s); return Buffer.from('mp3') },
+        cast: { bank: async () => BANK, ask: async prompt => {
+          prompts.push(prompt)
+          return prompt.includes('ARPAbet') ? '{"Anne": "AE1 N"}' : '{"Anne":"f12"}'
+        } },
+      })
+      const p = createPipeline(f.deps)
+      const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+      await p.idle()
+      expect(voiced.some(v => v.text.startsWith('said Anne.'))).toBe(true)
+      expect(said.some(s => s?.startsWith('said [AE1 N]. Page 1 begins.'))).toBe(true)
+      expect(JSON.parse(readFileSync(join(f.deps.root, id, 'names.json'), 'utf8'))).toEqual({ Anne: 'AE1 N' })
+      expect(prompts.filter(q => q.includes('ARPAbet'))).toHaveLength(1)
+    })
+
     test('the bank out of reach (an older server on the PC): the book waits instead of being read without its cast', async () => {
       const { f, voiced } = castFake({ cast: { bank: async () => null, ask: async () => null } })
       const p = createPipeline(f.deps)

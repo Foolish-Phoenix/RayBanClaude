@@ -443,3 +443,17 @@ export const BANK_VOICE_ID = /^[mf]\d{2}$/
 // rejects: "skipping rope", "warm, older".
 // https://regex101.com/?flavor=javascript&regex=%5Cbskip%5Cb&flags=gim&testString=too%20similar%20to%20Lyra%20-%20skip%0ASkip%20this%20one%0Askipping%20rope%0Awarm%2C%20older
 export const SKIP_NOTE = /\bskip\b/i
+
+// A name's sounds as OmniVoice takes them (CMU dictionary phonemes, vowels with a stress digit, one space apart, up to
+// 16). Matches: "AE1 G AH0 TH AH0", "D AO1 R IH0 G AH0 N"; rejects: "ae1 g", "AE G", "AR1 G", "[AE1]".
+// https://regex101.com/?flavor=javascript&regex=%5E%28%3F%3A%28%3F%3AAA%7CAE%7CAH%7CAO%7CAW%7CAY%7CEH%7CER%7CEY%7CIH%7CIY%7COW%7COY%7CUH%7CUW%29%5B012%5D%7CCH%7CDH%7CHH%7CJH%7CNG%7CSH%7CTH%7CZH%7C%5BBDFGKLMNPRSTVWYZ%5D%29%28%3F%3A%20%28%3F%3A%28%3F%3AAA%7CAE%7CAH%7CAO%7CAW%7CAY%7CEH%7CER%7CEY%7CIH%7CIY%7COW%7COY%7CUH%7CUW%29%5B012%5D%7CCH%7CDH%7CHH%7CJH%7CNG%7CSH%7CTH%7CZH%7C%5BBDFGKLMNPRSTVWYZ%5D%29%29%7B0%2C15%7D%24&flags=m&testString=AE1%20G%20AH0%20TH%20AH0%0AD%20AO1%20R%20IH0%20G%20AH0%20N%0Aae1%20g%0AAE%20G%0AAR1%20G%0A%5BAE1%5D
+export const NAME_SOUNDS = /^(?:(?:AA|AE|AH|AO|AW|AY|EH|ER|EY|IH|IY|OW|OY|UH|UW)[012]|CH|DH|HH|JH|NG|SH|TH|ZH|[BDFGKLMNPRSTVWYZ])(?: (?:(?:AA|AE|AH|AO|AW|AY|EH|ER|EY|IH|IY|OW|OY|UH|UW)[012]|CH|DH|HH|JH|NG|SH|TH|ZH|[BDFGKLMNPRSTVWYZ])){0,15}$/
+
+// A capitalised word in book text, with its possessive "'s" if any (group 1). Matches "Agatha's", "Dorrigan’s",
+// "Agatha" in "said Agatha."; rejects: "agatha", "AGATHA".
+// https://regex101.com/?flavor=javascript&regex=%5Cp%7BLu%7D%5Cp%7BLl%7D%2B%28%3F%3A%5B%27%E2%80%99%5Ds%5Cb%29%3F&flags=gu&testString=Agatha%27s%20book%0ADorrigan%E2%80%99s%0Asaid%20Agatha.%0Aagatha%0AAGATHA
+export const NAME_WORD = /\p{Lu}\p{Ll}+(?:['’]s\b)?/gu
+
+// A possessive ending on a name word. Matches "'s" in "Agatha's", "’s" in "Kris’s"; rejects "Agatha".
+// https://regex101.com/?flavor=javascript&regex=%5B%27%E2%80%99%5Ds%24&flags=m&testString=Agatha%27s%0AKris%E2%80%99s%0AAgatha
+export const POSSESSIVE_END = /['’]s$/

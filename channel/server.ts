@@ -793,13 +793,14 @@ const BOOK_EAR_DIR = join(STATE_DIR, 'books', '.ear') // takes waiting to be hea
 if (BOOK_EAR_COMMAND) mkdirSync(BOOK_EAR_DIR, { recursive: true, mode: C.PRIVATE_DIR_MODE })
 const bookEar = BOOK_EAR_COMMAND ? startEar(BOOK_EAR_COMMAND, BOOK_EAR_DIR) : null
 if (BOOK_ON_PC) log(bookEar ? '📚 Lyra\'s takes are checked word by word (Whisper)' : '📚 Whisper not installed – Lyra\'s takes are checked by sound only')
-async function bookTts(text: string, level: number = C.NARRATION_LEVEL, castVoice?: string, pace?: number): Promise<Buffer | null> {
+// `said`: the text with the book's name sounds in brackets (OmniVoice only); Whisper still checks the take against `text`
+async function bookTts(text: string, level: number = C.NARRATION_LEVEL, castVoice?: string, pace?: number, said?: string): Promise<Buffer | null> {
   const ear = bookEar ? (audio: Buffer) => bookEar.listen(audio) : null
   const engine = bookEngineNow()
   // OmniVoice has no expression sliders: the level is not used, her clip (or a cast character's voice) sets the tone
   if (engine === 'omnivoice' && BOOK_OMNIVOICE) {
     const omni = BOOK_OMNIVOICE
-    return cleanTake(() => omnivoiceTts(omni, text, castVoice, pace), text, C.CHATTERBOX_TAKES, castVoice ? paceOf(castVoice) : bookPace, ear)
+    return cleanTake(() => omnivoiceTts(omni, said ?? text, castVoice, pace), text, C.CHATTERBOX_TAKES, castVoice ? paceOf(castVoice) : bookPace, ear)
   }
   if (engine === 'chatterbox' && BOOK_CHATTERBOX) {
     const style = levelStyle(BOOK_CHATTERBOX, level)

@@ -248,6 +248,16 @@ describe('voicing a book again from a tab (one-time requests shipped with the co
     expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 1, release: 'yes' }])).toEqual([])
   })
 
+  test('with "toTab", chapters after it stay', () => {
+    const dir = setUp()
+    const SOME = [{ id: 'tpe-2-3', title: 'trailer park', fromTab: 2, toTab: 3, release: true }]
+    expect(cleanRedoRequests(SOME)).toEqual([{ id: 'tpe-2-3', title: 'trailer park', fromTab: 2, toTab: 3, release: true }])
+    applyRedoRequests(dir, SOME)
+    expect(readBook(dir, bookIdFor(SHA))!.chapters.map(c => c.audio)).toEqual(['000.mp3', undefined, undefined, '003.mp3', undefined])
+    expect(existsSync(join(dir, bookIdFor(SHA), 'audio', '003.mp3'))).toBe(true)
+    expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 3, toTab: 2 }, { id: 'y', title: 'a', fromTab: 1, toTab: 1.5 }])).toEqual([])
+  })
+
   test('malformed requests and unknown titles change nothing', () => {
     expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 0 }, { id: 'y', title: '', fromTab: 3 }, { id: 'w', title: 'a', fromTab: 3, before: 'yesterday' }, 'z', null])).toEqual([])
     expect(cleanRedoRequests(null)).toEqual([])

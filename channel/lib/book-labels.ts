@@ -9,6 +9,7 @@
 
 import { tmpdir } from 'os'
 import * as C from './constants.ts'
+import { withNames, type NameSounds } from './book-names.ts'
 import { claudeCommand, objectIn } from './book-claude.ts'
 import { speechChunks } from './book-text.ts'
 import { CHARACTER_NAME, CLOSES_SENTENCE, ELLIPSIS_BREAK, HETERONYM, QUOTED_SPEECH, SPEAKABLE, TRAILING_ELLIPSIS } from './patterns.ts'
@@ -38,9 +39,11 @@ export interface Labels {
 export interface VoicePiece {
   readonly text: string; readonly level: Level; readonly pause: boolean; readonly beat: boolean
   readonly voice?: string; readonly speed?: number
+  /** The text as the voice gets it, with the book's name sounds in brackets (none → `text`) */
+  readonly said?: string
 }
-/** A book's cast for voicing: character name → voice name on the voice server */
-export interface CastVoices { readonly voices: Readonly<Record<string, string>> }
+/** A book's cast for voicing: character name → voice name on the voice server, and the book's name sounds */
+export interface CastVoices { readonly voices: Readonly<Record<string, string>>; readonly names?: NameSounds }
 interface Run { readonly text: string; readonly level: Level; readonly voice?: string; readonly speed?: number }
 
 interface Word { readonly id: number; readonly word: string }
@@ -194,7 +197,8 @@ export function voicePieces(marked: MarkedChapter, labels: Labels, max: number, 
     return pieces.map((p, j) => {
       const pause = !lastParagraph && j === pieces.length - 1
       const { text, level, ...voiced } = p
-      return { text, level, ...voiced, pause, beat: !pause && j < pieces.length - 1 && TRAILING_ELLIPSIS.test(p.text) }
+      const said = cast?.names ? withNames(text, cast.names) : text
+      return { text, level, ...voiced, ...(said === text ? {} : { said }), pause, beat: !pause && j < pieces.length - 1 && TRAILING_ELLIPSIS.test(p.text) }
     })
   })
 }

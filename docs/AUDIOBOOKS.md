@@ -118,6 +118,11 @@ by Lyra.
   at home; their mic pops and cut edges clicked in the test).
 - If the PC's OmniVoice has no `/voicebank` yet (an older `server.py`), books wait as if the PC were off – run
   `omnivoice-setup.ps1` again.
+- **Names said the same way throughout:** once the cast is set, Claude gives each character's name its sounds as CMU
+  dictionary phonemes (`books/<id>/names.json`, e.g. `{"Agatha": "AE1 G AH0 TH AH0"}`; names that are ordinary words are
+  left out). Code checks them, never changes a saved one, and sends the name to OmniVoice as `[AE1 G AH0 TH AH0]`
+  (a possessive gets its ending, `[… Z]`); Whisper still checks the take against the plain name. To fix a name, edit
+  its sounds and re-voice the chapters with a `book-redo.json` request (`toTab` limits it to some tabs).
 
 ### Lyra with Chatterbox on the PC (expressive, needs an NVIDIA graphics card)
 

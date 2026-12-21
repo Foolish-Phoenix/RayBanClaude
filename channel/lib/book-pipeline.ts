@@ -17,6 +17,7 @@ import {
   type MarkedChapter, type VoicePiece,
 } from './book-labels.ts'
 import { castVoices, readCast, settleCast, tally, writeCast, type BankVoice } from './book-cast.ts'
+import { nameWords, readNames, settleNames, writeNames } from './book-names.ts'
 import { runStructurePass } from './book-claude.ts'
 import { spokenForm } from './speech.ts'
 import { findCover, type Download } from './book-cover.ts'
@@ -34,7 +35,7 @@ export interface PipelineDeps {
   readonly run: Runner
   /** One piece of a chapter in Lyra's voice; `level` (0–3) is how animated it is said – Kokoro ignores it; `voice`: a cast
    * character's voice on the voice server (none → Lyra); `speed`: the quote's pace (none → 1) */
-  readonly tts: (text: string, level?: Level, voice?: string, speed?: number) => Promise<Buffer | null>
+  readonly tts: (text: string, level?: Level, voice?: string, speed?: number, said?: string) => Promise<Buffer | null>
   /** Claude's labels for a chapter (spoken lines rated 0–3 with speaker and pace, words like "tear" by meaning); null if
    * it gave none. `known`: the book's characters named so far */
   readonly label?: (marked: MarkedChapter, known?: readonly string[]) => Promise<Labels | null>
@@ -118,6 +119,7 @@ const pad = (n: number): string => String(n).padStart(C.CHAPTER_FILE_DIGITS, '0'
 const chapterText = (root: string, id: string, i: number): string => join(bookDir(root, id), CHAPTERS, `${pad(i)}.txt`)
 const chapterLabelsFile = (root: string, id: string, i: number): string => join(bookDir(root, id), CHAPTERS, `${pad(i)}.labels.json`)
 const castFile = (root: string, id: string): string => join(bookDir(root, id), C.CAST_FILE)
+const namesFile = (root: string, id: string): string => join(bookDir(root, id), C.NAMES_FILE)
 const NO_LABELS: Labels = { quotes: {}, words: {} }
 const sha256Of = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
 
@@ -166,7 +168,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
 
   const ttsWithRetry = async (piece: VoicePiece, triesLeft: number): Promise<Buffer | null> => {
     await waitForQuiet()
-    const audio = await deps.tts(piece.text, piece.level, piece.voice, piece.speed)
+    const audio = await deps.tts(piece.text, piece.level, piece.voice, piece.speed, piece.said)
     if (audio || triesLeft <= 0) return audio
     await deps.sleep(C.BOOK_TTS_RETRY_PAUSE_MS)
     return ttsWithRetry(piece, triesLeft - 1)
@@ -189,7 +191,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
 
   /**
    * The book's cast before its chapters are voiced (OmniVoice only): every chapter labelled – the characters named so
-   * far go along, so a name stays the same – then voices settled from the bank and saved. Undefined: no cast (another
+   * far go along, so a name stays the same – then voices settled from the bank and saved, and each name's sounds (names.json). Undefined: no cast (another
    * voice, or none set up); null: the bank can't be listed yet (the PC is off or runs an older server) – the book waits.
    */
   const prepareCast = async (book: Book): Promise<CastVoices | null | undefined> => {
@@ -205,7 +207,9 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     if (!bank) return null
     const cast = await settleCast(existing, tally(labelled.all), bank, deps.cast.ask)
     writeCast(castFile(root, book.id), cast)
-    return castVoices(cast)
+    const names = await settleNames(readNames(namesFile(root, book.id)), nameWords(Object.keys(cast.characters)), deps.cast.ask)
+    writeNames(namesFile(root, book.id), names)
+    return { ...castVoices(cast), names }
   }
 
   /** One part's audio as an MP3 work file: Kokoro's MP3 as it is, a WAV with silent pauses, polished (Chatterbox, not
