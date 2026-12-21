@@ -49,6 +49,7 @@ import {
 import type { TtsBackend } from './lib/tts.ts'
 import {
   cleanHead, cleanHeadUpdates, DEFAULT_HEAD, HEAD_IDS, headProfiles, headSampleLine, headsInstructions, headVoices, requestedHeadLine,
+  headFromText,
 } from './lib/heads.ts'
 import { listNotes, NOTE_TOOLS, noteToolHandlers, notesRoot } from './lib/notes.ts'
 import { allManifests, CODE_PROJECT_TOOL, codeRoot, codeToolHandler, findProject, listProjects, resolveProjectFile, type Manifest } from './lib/code-projects.ts'
@@ -1420,8 +1421,11 @@ function deliver(msg: Inbound, codeReplyTo?: unknown): void {
     seen.quick = null
   }
   markActivity()
-  const target = chooseTarget({ ...msg, hasImage: !!(msg.image || msg.reference || msg.crop) }, quickAlive())
-  dispatch(withConversationTurn(msg), target)
+  // "Hey Atlas" on its own comes without a head from the app – the name at the start still picks the head
+  const spoken = msg.head ? undefined : headFromText(msg.text, heads)
+  const named: Inbound = spoken ? { ...msg, head: spoken } : msg
+  const target = chooseTarget({ ...named, hasImage: !!(named.image || named.reference || named.crop) }, quickAlive())
+  dispatch(withConversationTurn(named), target)
   if (msg.text) session.recent = pushRecent(session.recent, `User: ${msg.text}`)
   broadcast({ type: 'ack', id: msg.id })
   logActivity({ direction: 'in', source: msg.source, text: msg.text || fallbackContent(msg), hasImage: !!msg.image })

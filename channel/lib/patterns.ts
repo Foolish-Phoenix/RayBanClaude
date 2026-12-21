@@ -471,3 +471,7 @@ export const BREAK_MARK = /\|/g
 // Only spaces between two words (no punctuation): " ", "  ", a line break. Rejects ", " and "—".
 // https://regex101.com/?flavor=javascript&regex=%5E%5Cs%2B%24&flags=&testString=%20%0A%20%20%0A%2C%20%0A%E2%80%94
 export const ONLY_SPACE = /^\s+$/
+
+// A letter at the start – the name "Atlas" must not be the start of a longer word ("Atlases"). Matches: "s", "ä"; rejects: ",", " ".
+// https://regex101.com/?flavor=javascript&regex=%5E%5Cp%7BL%7D&flags=u&testString=s%0A%2C%0A%20%0A%C3%A4
+export const STARTS_WITH_LETTER = /^\p{L}/u

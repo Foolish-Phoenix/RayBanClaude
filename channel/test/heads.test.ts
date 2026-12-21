@@ -3,7 +3,26 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { cleanHead, headsInstructions, headVoices } from '../lib/heads.ts'
+import { cleanHead, headFromText, headProfiles, headsInstructions, headVoices } from '../lib/heads.ts'
+
+describe('a head named at the start of the message', () => {
+  test('"Hey Atlas" alone or with a question picks Atlas; a name later in the sentence does not', () => {
+    expect(headFromText('Hey Atlas')).toBe('atlas')
+    expect(headFromText('hey atlas.')).toBe('atlas')
+    expect(headFromText('Atlas, what is a joist?')).toBe('atlas')
+    expect(headFromText('Hi Bella, tell me a story')).toBe('bella')
+    expect(headFromText('Okay Sage')).toBe('sage')
+    expect(headFromText('Tell Atlas I said hi')).toBeUndefined()
+    expect(headFromText('Hey Balaur')).toBeUndefined()
+    expect(headFromText('Atlases are heavy')).toBeUndefined()
+  })
+
+  test('a renamed head is found by its new name', () => {
+    const profiles = headProfiles({ HEAD_ATLAS_NAME: 'Mary Jo' })
+    expect(headFromText('Hey Mary Jo, quick question', profiles)).toBe('atlas')
+    expect(headFromText('Hey Atlas', profiles)).toBeUndefined()
+  })
+})
 
 describe('heads', () => {
   test('head ids are cleaned case-insensitively; anything else is no head', () => {

@@ -7,7 +7,7 @@ import {
   HEAD_ATLAS_DEFAULT_SPEED, HEAD_ATLAS_DEFAULT_VOICE, HEAD_MAX_SPEED, HEAD_MIN_SPEED, HEAD_SAGE_DEFAULT_SPEED,
   HEAD_SAGE_DEFAULT_VOICE, HEAD_BELLA_DEFAULT_SPEED, HEAD_BELLA_DEFAULT_VOICE, MAX_HEAD_PERSONALITY_CHARS,
 } from './constants.ts'
-import { HEAD_NAME } from './patterns.ts'
+import { HEAD_NAME, STARTS_WITH_LETTER } from './patterns.ts'
 import { cleanTtsVoice } from './tts.ts'
 import { cleanText } from './validate.ts'
 
@@ -103,6 +103,23 @@ export function headVoices(env: Readonly<Record<string, string | undefined>>): R
 /** Prefix the server puts in front of a message whose head the user named */
 export function requestedHeadLine(head: HeadId, profiles: Readonly<Record<HeadId, Head>> = HEADS): string {
   return `[Head: ${profiles[head].name} – requested by the user]`
+}
+
+/** Greetings that may come before a head's name ("Hey Atlas") */
+const GREETINGS: readonly string[] = ['hey ', 'hi ', 'hello ', 'okay ', 'ok ']
+
+/**
+ * The head the user named as the first word(s) of the message – "Hey Atlas", "Atlas, what is a joist?" → atlas;
+ * "Tell Atlas …", "Atlases …" → none. The app sends no head for a bare "Hey Atlas", so the server picks it up here.
+ */
+export function headFromText(text: string, profiles: Readonly<Record<HeadId, Head>> = HEADS): HeadId | undefined {
+  const lower = text.trim().toLowerCase()
+  const greeting = GREETINGS.find(g => lower.startsWith(g))
+  const rest = greeting ? lower.slice(greeting.length).trimStart() : lower
+  return HEAD_IDS.find(id => {
+    const name = profiles[id].name.toLowerCase()
+    return rest.startsWith(name) && !STARTS_WITH_LETTER.test(rest.slice(name.length))
+  })
 }
 
 /** Part of the channel instructions: who the heads are and how Claude picks one */
