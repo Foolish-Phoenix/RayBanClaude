@@ -426,7 +426,8 @@ export const BLAST_RUN_S = 0.2                   // …when it lasts this long (
  * +2.5 dB presence at 3.5 kHz, gentle 2:1 compression with makeup gain back to about −18 LUFS, peaks held at −3 dBFS
  */
 export const BOOK_VOICE_POLISH = 'highpass=f=80,equalizer=f=3500:t=q:w=1.2:g=2.5,acompressor=threshold=-24dB:ratio=2:attack=10:release=150:makeup=2.15,alimiter=limit=0.708:level=disabled'
-export const GAP_MAX_WORD_S = 0.12              // the longest silence between two words of a phrase (a stop like the t in "at" is ~0.1)
+export const HELD_AUDIO = 'held'                 // a held chapter's audio field: kept back, not voiced until released
+export const GAP_MAX_WORD_S = 0.1               // the longest silence between two words of a phrase (the user's pick; a stop like the t in "at" is under that)
 export const GAP_MAX_PHRASE_S = 0.35            // …after a comma, semicolon, colon or dash
 export const GAP_MAX_SENTENCE_S = 0.7           // …between two sentences in one piece
 export const GAP_SEARCH_S = 0.2                 // Whisper's word times are off by up to this: the pause is looked for this far around them

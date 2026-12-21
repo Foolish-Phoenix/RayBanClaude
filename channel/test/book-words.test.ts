@@ -80,7 +80,7 @@ describe('wordGaps', () => {
       { word: 'so.', start: 2, end: 2.3 }, { word: 'Go', start: 3.5, end: 3.7 },
     ]
     expect(wordGaps('Well, I think so. Go!', h)).toEqual([
-      { from: 0.3, to: 0.9, max: 0.35 }, { from: 1, to: 1.6, max: 0.12 }, { from: 1.9, to: 2, max: 0.12 }, { from: 2.3, to: 3.5, max: 0.7 },
+      { from: 0.3, to: 0.9, max: 0.35 }, { from: 1, to: 1.6, max: 0.1 }, { from: 1.9, to: 2, max: 0.1 }, { from: 2.3, to: 3.5, max: 0.7 },
     ])
   })
 

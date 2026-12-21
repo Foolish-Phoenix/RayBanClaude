@@ -122,6 +122,8 @@ export interface RedoRequest {
   readonly engine?: RedoEngine
   /** Held chapters are voiced again too (no longer held) */
   readonly release?: true
+  /** Nothing voiced again: chapters in the range not read yet are held (they wait for a later `release` request) */
+  readonly hold?: true
 }
 
 const REDO_ENGINES = ['omnivoice', 'chatterbox', 'kokoro'] as const
@@ -135,16 +137,16 @@ export function cleanRedoRequests(raw: unknown): RedoRequest[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap(r => {
     if (typeof r !== 'object' || r === null) return []
-    const { id, title, fromTab, toTab, before, quiet, polish, engine, release } = r as Record<string, unknown>
+    const { id, title, fromTab, toTab, before, quiet, polish, engine, release, hold } = r as Record<string, unknown>
     const time = typeof before === 'string' && ISO_TIME.test(before) ? before : undefined
     return typeof id === 'string' && id.length > 0 && id.length <= C.REDO_ID_MAX
       && typeof title === 'string' && title.trim().length > 0 && title.length <= C.REDO_ID_MAX
       && typeof fromTab === 'number' && Number.isInteger(fromTab) && fromTab >= 1
       && (toTab === undefined || (typeof toTab === 'number' && Number.isInteger(toTab) && toTab >= fromTab))
       && (before === undefined || time !== undefined) && (quiet === undefined || quiet === true) && (polish === undefined || polish === false)
-      && (engine === undefined || isRedoEngine(engine)) && (release === undefined || release === true)
+      && (engine === undefined || isRedoEngine(engine)) && (release === undefined || release === true) && (hold === undefined || hold === true)
       ? [{ id, title: title.trim(), fromTab, ...(typeof toTab === 'number' ? { toTab } : {}), ...(time ? { before: time } : {}), ...(quiet ? { quiet } : {}), ...(polish === false ? { polish } : {}),
-        ...(isRedoEngine(engine) ? { engine } : {}), ...(release ? { release } : {}) }] : []
+        ...(isRedoEngine(engine) ? { engine } : {}), ...(release ? { release } : {}), ...(hold ? { hold } : {}) }] : []
   })
 }
 
@@ -170,6 +172,13 @@ export function redoFrom(root: string, book: Book, fromTab: number, before?: str
   return writeBook(root, { ...rest, status: 'rendering', chapters })
 }
 
+/** Chapters from tab `fromTab` (to `toTab`) not read yet are held: the book is read up to them and they wait */
+export function holdFrom(root: string, book: Book, fromTab: number, toTab = Infinity): Book {
+  const chapters = book.chapters.map((c, i) =>
+    (i < fromTab - 1 || i >= toTab || c.audio !== undefined ? c : { ...c, audio: C.HELD_AUDIO, held: true as const }))
+  return writeBook(root, { ...book, chapters })
+}
+
 /** The ids of requests already applied */
 function redoneIds(root: string): Set<string> {
   const done = readJson(join(root, REDO_DONE_FILE))
@@ -191,7 +200,7 @@ export function applyRedoRequests(root: string, raw: unknown, engine?: RedoEngin
   const done = redoneIds(root)
   const todo = cleanRedoRequests(raw).filter(r => !r.quiet && !done.has(r.id) && (r.engine === undefined || r.engine === engine))
   if (todo.length === 0) return []
-  const redone = todo.flatMap(r => booksTitled(root, r).map(b => `${redoFrom(root, b, r.fromTab, r.before, r.release === true, r.toTab).title} from tab ${r.fromTab}${r.toTab ? ` to ${r.toTab}` : ''}`))
+  const redone = todo.flatMap(r => booksTitled(root, r).map(b => `${(r.hold ? holdFrom(root, b, r.fromTab, r.toTab) : redoFrom(root, b, r.fromTab, r.before, r.release === true, r.toTab)).title}${r.hold ? ' held' : ''} from tab ${r.fromTab}${r.toTab ? ` to ${r.toTab}` : ''}`))
   markRedoDone(root, todo.map(r => r.id))
   return redone
 }

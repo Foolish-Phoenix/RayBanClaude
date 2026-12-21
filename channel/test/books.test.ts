@@ -258,6 +258,18 @@ describe('voicing a book again from a tab (one-time requests shipped with the co
     expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 3, toTab: 2 }, { id: 'y', title: 'a', fromTab: 1, toTab: 1.5 }])).toEqual([])
   })
 
+  test('with "hold", chapters not read yet wait (held) and voiced ones stay', () => {
+    const dir = setUp()
+    const HOLD = [{ id: 'tpe-hold', title: 'trailer park', fromTab: 4, hold: true }]
+    expect(cleanRedoRequests(HOLD)).toEqual([{ id: 'tpe-hold', title: 'trailer park', fromTab: 4, hold: true }])
+    applyRedoRequests(dir, HOLD)
+    const b = readBook(dir, bookIdFor(SHA))!
+    expect(b.chapters.map(c => c.audio)).toEqual(['000.mp3', 'held', '002.mp3', '003.mp3', 'held'])
+    expect(b.chapters[4]!.held).toBe(true)
+    expect(existsSync(join(dir, bookIdFor(SHA), 'audio', '003.mp3'))).toBe(true)
+    expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 1, hold: 'yes' }])).toEqual([])
+  })
+
   test('malformed requests and unknown titles change nothing', () => {
     expect(cleanRedoRequests([{ id: 'x', title: 'a', fromTab: 0 }, { id: 'y', title: '', fromTab: 3 }, { id: 'w', title: 'a', fromTab: 3, before: 'yesterday' }, 'z', null])).toEqual([])
     expect(cleanRedoRequests(null)).toEqual([])
