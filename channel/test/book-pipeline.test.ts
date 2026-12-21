@@ -9,7 +9,9 @@ import { join } from 'path'
 import { createPipeline, VOICE_OFFLINE, type PipelineDeps } from '../lib/book-pipeline.ts'
 import { listBooks, readBook, writeBook, type Book } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
-import { BOOK_VOICE_POLISH } from '../lib/constants.ts'
+import { BOOK_VOICE_POLISH, CAST_PIECE_FILTER } from '../lib/constants.ts'
+import type { BankVoice } from '../lib/book-cast.ts'
+import type { Labels } from '../lib/book-labels.ts'
 
 const PAGES = 8
 const body = (n: number): string => `Page ${n} begins. ` + 'This is a sentence of the book that goes on for a while so the page has real text in it. '.repeat(3)
@@ -491,5 +493,89 @@ describe('book pipeline', () => {
     await longPipe.idle()
     expect(Math.max(...short.ttsCalls.map(t => t.length))).toBeLessThanOrEqual(300)
     expect(Math.max(...long.ttsCalls.map(t => t.length))).toBeGreaterThan(300)
+  })
+
+  describe('with a cast (OmniVoice)', () => {
+    const BANK: BankVoice[] = [
+      { id: 'm07', gender: 'male', describe: 'male, moderate pitch', notes: '' },
+      { id: 'f12', gender: 'female', describe: 'female, high pitch', notes: '' },
+    ]
+    const ANNE: Labels = { quotes: {}, words: {}, speakers: { 1: 'Anne', 2: 'Anne', 3: 'Anne' }, paces: { 1: 2 },
+      characters: { Anne: { gender: 'f', age: 'child', manner: 'chatty' } } }
+    const quoted = PAGE_TEXT.replace('Page 1 begins.', '“Hi!” said Anne. Page 1 begins.')
+
+    const castFake = (over: Partial<PipelineDeps> = {}) => {
+      const f = fake({}, quoted)
+      const events: string[] = []
+      const voiced: { text: string, voice?: string, speed?: number }[] = []
+      const known: (readonly string[] | undefined)[] = []
+      f.deps = {
+        ...f.deps,
+        tts: async (text, _level, voice, speed) => { events.push('tts'); voiced.push({ text, voice, speed }); return Buffer.from('mp3') },
+        label: async (_m, names) => { events.push('label'); known.push(names); return ANNE },
+        voiceStyle: () => ({ chunkChars: 450, levels: false, polish: false, cast: true }),
+        cast: { bank: async () => BANK, ask: async () => '{"Anne":"f12"}' },
+        ...over,
+      }
+      return { f, events, voiced, known }
+    }
+
+    test('every chapter is labelled before the first is voiced; a cast character speaks in their voice at their pace', async () => {
+      const { f, events, voiced, known } = castFake()
+      const p = createPipeline(f.deps)
+      const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+      await p.idle()
+      expect(readBook(f.deps.root, id)?.status).toBe('ready')
+      expect(events.slice(0, 2)).toEqual(['label', 'label'])
+      expect(known[1]).toEqual(['Anne'])
+      expect(voiced).toContainEqual({ text: '“Hi!”', voice: 'bank-f12', speed: 1.15 })
+      expect(voiced.find(v => v.text.startsWith('said Anne.'))?.voice).toBeUndefined()
+      const cast = JSON.parse(readFileSync(join(f.deps.root, id, 'cast.json'), 'utf8'))
+      expect(cast.characters.Anne.voice).toBe('f12')
+    })
+
+    test('the bank out of reach (an older server on the PC): the book waits instead of being read without its cast', async () => {
+      const { f, voiced } = castFake({ cast: { bank: async () => null, ask: async () => null } })
+      const p = createPipeline(f.deps)
+      const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+      await p.idle()
+      expect(voiced).toEqual([])
+      expect(readBook(f.deps.root, id)?.error).toBe(VOICE_OFFLINE)
+    })
+
+    test("a character's WAV piece loses its rumble below 80 Hz; Lyra's does not", async () => {
+      const wav = Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVEfmt '), Buffer.alloc(16)])
+      const encodes: string[][] = []
+      const base = castFake()
+      const run = base.f.deps.run
+      const { f } = castFake({
+        tts: async () => wav,
+        run: async (cmd, ms, stdin, cwd) => {
+          if (cmd[0] === 'ffmpeg' && cmd.some(a => a.endsWith('.wav'))) encodes.push([...cmd])
+          return run(cmd, ms, stdin, cwd)
+        },
+      })
+      const p = createPipeline(f.deps)
+      await p.add(pdf(), 'hobbit.pdf')
+      await p.idle()
+      const filtered = encodes.filter(e => e.includes('-af'))
+      expect(filtered.length).toBe(1)
+      expect(filtered[0]![filtered[0]!.indexOf('-af') + 1]).toBe(CAST_PIECE_FILTER)
+      expect(encodes.length).toBeGreaterThan(1)
+    })
+
+    test('a labels file from before speakers existed is asked again; an up-to-date one is not', async () => {
+      const { f, events } = castFake()
+      const p = createPipeline(f.deps)
+      const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+      await p.idle()
+      const labelled = events.filter(e => e === 'label').length
+      writeFileSync(join(f.deps.root, id, 'chapters', '000.labels.json'), '{"quotes":{"1":2},"words":{}}')
+      const book = readBook(f.deps.root, id)!
+      writeBook(f.deps.root, { ...book, status: 'failed', error: 'x', chapters: book.chapters.map(({ audio: _a, ...c }) => c) })
+      p.retry(id)
+      await p.idle()
+      expect(events.filter(e => e === 'label').length).toBe(labelled + 1)
+    })
   })
 })

@@ -369,6 +369,10 @@ export const BOOK_LABEL_MODEL = 'haiku'          // a simple rating task – the
 export const LABEL_SECTION_CHARS = 12_000        // chapter text Claude rates in one call
 export const LABEL_PASS_TIMEOUT_MS = 300_000
 export const NARRATION_LEVEL = 1                 // narration, and a spoken line said in a normal voice
+export const CAST_FADE_IN_S = 0.01               // a character's piece fades in and out, so a cut edge never clicks
+export const CAST_FADE_OUT_S = 0.02
+export const CAST_PIECE_FILTER = 'highpass=f=80'  // rumble and mic pops below 80 Hz out of a character's piece (the bank's readers recorded at home)
+export const CAST_FILE = 'cast.json'             // a book's cast: character → description, lines, bank voice (the user may edit it)
 export const CAST_MIN_LINES = 3                  // a character with this many lines in the book gets a voice of their own; fewer stay with Lyra
 export const CAST_RETRIES = 1                    // Claude's voice picks asked once more when nothing in the answer was usable
 export const BANK_VOICE_PREFIX = 'bank-'         // a bank voice on the PC's OmniVoice server: "bank-m07"

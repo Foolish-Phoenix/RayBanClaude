@@ -328,6 +328,26 @@ export function tightEdges(audio: Buffer, start: boolean, end: boolean): Buffer 
 }
 
 /**
+ * A character's piece with short fades at both ends (CAST_FADE_IN_S, CAST_FADE_OUT_S): their quotes are cut out of a
+ * paragraph and a take that stops while still loud clicks at the join (heard in the voice test). Other audio is left as it is.
+ */
+export function fadeEdges(audio: Buffer): Buffer {
+  const pcm = pcmOf(audio)
+  if (!pcm || !is16BitMono(pcm.buf)) return audio
+  const out = Buffer.from(audio)
+  const samples = Math.floor((out.length - pcm.data) / C.PCM16_BYTES)
+  const fadeIn = Math.min(samples, Math.round(pcm.rate * C.CAST_FADE_IN_S))
+  const fadeOut = Math.min(samples, Math.round(pcm.rate * C.CAST_FADE_OUT_S))
+  const scale = (i: number, gain: number): void => {
+    const at = pcm.data + i * C.PCM16_BYTES
+    out.writeInt16LE(Math.round(out.readInt16LE(at) * gain), at)
+  }
+  Array.from({ length: fadeIn }).forEach((_, i) => scale(i, i / fadeIn))
+  Array.from({ length: fadeOut }).forEach((_, i) => scale(samples - 1 - i, i / fadeOut))
+  return out
+}
+
+/**
  * Pauses joined across the faint sounds between them: a blip of up to 0.5 s that is 15 dB or more under the take's
  * usual voice, alone between two pauses (or a pause and the take's edge), is noise – once the whisper around it is
  * silenced it would stick out on its own (heard at 0:30 of tab 17). Words that short are as loud as the rest.

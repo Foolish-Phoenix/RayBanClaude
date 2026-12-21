@@ -12,7 +12,11 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, 
 import { join } from 'path'
 import * as C from './constants.ts'
 import { applyStructure, cleanLines, splitPages, withoutRepeatedTitle, type Chapter } from './book-text.ts'
-import { labelsFromFile, markChapter, runsOn, voicePieces, type Labels, type Level, type MarkedChapter, type VoicePiece } from './book-labels.ts'
+import {
+  labelsFile, labelsFromFile, labelsUpToDate, markChapter, namesIn, runsOn, voicePieces, type CastVoices, type Labels, type Level,
+  type MarkedChapter, type VoicePiece,
+} from './book-labels.ts'
+import { castVoices, readCast, settleCast, tally, writeCast, type BankVoice } from './book-cast.ts'
 import { runStructurePass } from './book-claude.ts'
 import { spokenForm } from './speech.ts'
 import { findCover, type Download } from './book-cover.ts'
@@ -23,15 +27,22 @@ import {
 } from './books.ts'
 import { PDFINFO_FIELD, WHITESPACE_RUN } from './patterns.ts'
 import type { Runner } from './photo-edit-run.ts'
-import { isWav, quietPauses, tightEdges } from './book-voice.ts'
+import { fadeEdges, isWav, quietPauses, tightEdges } from './book-voice.ts'
 
 export interface PipelineDeps {
   readonly root: string
   readonly run: Runner
-  /** One piece of a chapter in Lyra's voice; `level` (0–3) is how animated it is said – Kokoro ignores it */
-  readonly tts: (text: string, level?: Level) => Promise<Buffer | null>
-  /** Claude's labels for a chapter (spoken lines rated 0–3, words like "tear" by meaning); null if it gave none */
-  readonly label?: (marked: MarkedChapter) => Promise<Labels | null>
+  /** One piece of a chapter in Lyra's voice; `level` (0–3) is how animated it is said – Kokoro ignores it; `voice`: a cast
+   * character's voice on the voice server (none → Lyra); `speed`: the quote's pace (none → 1) */
+  readonly tts: (text: string, level?: Level, voice?: string, speed?: number) => Promise<Buffer | null>
+  /** Claude's labels for a chapter (spoken lines rated 0–3 with speaker and pace, words like "tear" by meaning); null if
+   * it gave none. `known`: the book's characters named so far */
+  readonly label?: (marked: MarkedChapter, known?: readonly string[]) => Promise<Labels | null>
+  /** The voice bank and Claude's voice picks, for a cast (OmniVoice only); bank null → the PC can't list it yet */
+  readonly cast?: {
+    readonly bank: () => Promise<readonly BankVoice[] | null>
+    readonly ask: (prompt: string) => Promise<string | null>
+  }
   readonly voiceBusy: () => boolean
   /** Fetches the cover search and image from Open Library */
   readonly download: Download
@@ -52,7 +63,7 @@ export interface PipelineDeps {
   readonly chunkChars?: number
   /** How the voice reading now wants its pieces (asked per chapter); none → `chunkChars`, with quotes rated by level.
    * Without levels (OmniVoice), a quote stays in one piece with its sentence. */
-  readonly voiceStyle?: () => { chunkChars: number, levels: boolean, polish?: boolean }
+  readonly voiceStyle?: () => { chunkChars: number, levels: boolean, polish?: boolean, cast?: boolean }
   /** Why the last voice request failed, in a few plain words ("the PC answered HTTP 500"), or '' */
   readonly voiceProblem?: () => string
 }
@@ -106,6 +117,7 @@ const STEREO_CHANNELS = 2
 const pad = (n: number): string => String(n).padStart(C.CHAPTER_FILE_DIGITS, '0')
 const chapterText = (root: string, id: string, i: number): string => join(bookDir(root, id), CHAPTERS, `${pad(i)}.txt`)
 const chapterLabelsFile = (root: string, id: string, i: number): string => join(bookDir(root, id), CHAPTERS, `${pad(i)}.labels.json`)
+const castFile = (root: string, id: string): string => join(bookDir(root, id), C.CAST_FILE)
 const NO_LABELS: Labels = { quotes: {}, words: {} }
 const sha256Of = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
 
@@ -154,33 +166,61 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
 
   const ttsWithRetry = async (piece: VoicePiece, triesLeft: number): Promise<Buffer | null> => {
     await waitForQuiet()
-    const audio = await deps.tts(piece.text, piece.level)
+    const audio = await deps.tts(piece.text, piece.level, piece.voice, piece.speed)
     if (audio || triesLeft <= 0) return audio
     await deps.sleep(C.BOOK_TTS_RETRY_PAUSE_MS)
     return ttsWithRetry(piece, triesLeft - 1)
   }
 
-  /** A chapter's labels: from its labels file, else asked from Claude once and saved; none → read plainly */
-  const chapterLabels = async (id: string, n: number, marked: MarkedChapter): Promise<Labels> => {
+  /** A chapter's labels: from its labels file (this version's), else asked from Claude once and saved; none → read plainly */
+  const chapterLabels = async (id: string, n: number, marked: MarkedChapter, known: readonly string[] = []): Promise<Labels> => {
     const file = chapterLabelsFile(root, id, n)
-    if (existsSync(file)) return labelsFromFile(readFileSync(file, 'utf8'))
-    const labels = deps.label ? await deps.label(marked).catch(() => null) : null
+    const saved = existsSync(file) ? readFileSync(file, 'utf8') : null
+    if (saved !== null && labelsUpToDate(saved)) return labelsFromFile(saved)
+    const labels = deps.label ? await deps.label(marked, known).catch(() => null) : null
     if (!labels) return NO_LABELS
-    writeFileSync(file, JSON.stringify(labels))
+    writeFileSync(file, labelsFile(labels))
     return labels
+  }
+
+  /** What the voice reads of a chapter: its title, then its text, marked for Claude */
+  const markedOf = (book: Book, n: number): MarkedChapter =>
+    markChapter(spokenForm(spoken({ title: book.chapters[n]!.title, text: readFileSync(chapterText(root, book.id, n), 'utf8') })))
+
+  /**
+   * The book's cast before its chapters are voiced (OmniVoice only): every chapter labelled – the characters named so
+   * far go along, so a name stays the same – then voices settled from the bank and saved. Undefined: no cast (another
+   * voice, or none set up); null: the bank can't be listed yet (the PC is off or runs an older server) – the book waits.
+   */
+  const prepareCast = async (book: Book): Promise<CastVoices | null | undefined> => {
+    const style = deps.voiceStyle?.()
+    if (!style?.cast || !deps.cast) return undefined
+    const existing = readCast(castFile(root, book.id))
+    const labelled = await book.chapters.reduce<Promise<{ all: Labels[], known: string[] }>>(async (acc, _c, n) => {
+      const { all, known } = await acc
+      const labels = await chapterLabels(book.id, n, markedOf(book, n), known)
+      return { all: [...all, labels], known: [...new Set([...known, ...namesIn(labels)])] }
+    }, Promise.resolve({ all: [], known: Object.keys(existing.characters) }))
+    const bank = await deps.cast.bank()
+    if (!bank) return null
+    const cast = await settleCast(existing, tally(labelled.all), bank, deps.cast.ask)
+    writeCast(castFile(root, book.id), cast)
+    return castVoices(cast)
   }
 
   /** One part's audio as an MP3 work file: Kokoro's MP3 as it is, a WAV with silent pauses, polished (Chatterbox, not
    * OmniVoice) and encoded (mono, 64k); null if encoding failed */
-  const saveMp3 = async (audio: Buffer, work: string, i: number, polish: boolean): Promise<string | null> => {
+  const saveMp3 = async (audio: Buffer, work: string, i: number, polish: boolean, character = false): Promise<string | null> => {
     const file = join(work, `${pad(i)}.mp3`)
     if (!isWav(audio)) {
       writeFileSync(file, audio)
       return file
     }
     const wav = join(work, `${pad(i)}.wav`)
-    writeFileSync(wav, quietPauses(audio))
-    const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, ...(polish ? ['-af', C.BOOK_VOICE_POLISH] : []), '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, file],
+    // a character's voice is a reader recorded at home: rumble and mic pops out, faded so its cut edges never click
+    writeFileSync(wav, character ? fadeEdges(quietPauses(audio)) : quietPauses(audio))
+    const filters = [...(polish ? [C.BOOK_VOICE_POLISH] : []), ...(character ? [C.CAST_PIECE_FILTER] : [])]
+    const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, ...(filters.length > 0 ? ['-af', filters.join(',')] : []), '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, file],
       C.FFMPEG_TIMEOUT_MS)
     rmSync(wav, { force: true })
     return made.ok && existsSync(file) ? file : null
@@ -213,7 +253,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const before = parts[i - 1]
     const joinsBefore = !!before && !before.pause && !before.beat && runsOn(before.text)
     const joinsAfter = i + 1 < parts.length && !part.pause && !part.beat && runsOn(part.text)
-    const file = await saveMp3(tightEdges(voiced, joinsBefore, joinsAfter), work, i, polish)
+    const file = await saveMp3(tightEdges(voiced, joinsBefore, joinsAfter), work, i, polish, part.voice !== undefined)
     if (!file) return null
     onPart(i + 1)
     return renderParts(parts, i + 1, work, [...files, { file, pause: part.pause, beat: part.beat }], onPart, polish)
@@ -244,7 +284,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   }
 
   /** One chapter: paragraph parts → one mp3 with a pause after each paragraph → its length. The updated book, or null if it failed */
-  const renderChapter = async (book: Book, n: number): Promise<Book | null> => {
+  const renderChapter = async (book: Book, n: number, cast?: CastVoices): Promise<Book | null> => {
     const dir = bookDir(root, book.id)
     const chapter = book.chapters[n]!
     const text = readFileSync(chapterText(root, book.id, n), 'utf8')
@@ -253,9 +293,9 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     mkdirSync(work, { recursive: true })
     mkdirSync(join(dir, AUDIO), { recursive: true })
     const marked = markChapter(spokenForm(spoken({ title: chapter.title, text })))
-    const labels = await chapterLabels(book.id, n, marked)
+    const labels = await chapterLabels(book.id, n, marked, cast ? Object.keys(cast.voices) : [])
     const style = deps.voiceStyle?.() ?? { chunkChars: deps.chunkChars ?? C.BOOK_CHUNK_CHARS, levels: true }
-    const pieces = voicePieces(marked, style.levels ? labels : { ...labels, quotes: {} }, style.chunkChars)
+    const pieces = voicePieces(marked, style.levels ? labels : { ...labels, quotes: {} }, style.chunkChars, cast)
     const files = await renderParts(pieces, 0, work, [], progressSaver(book, n, pieces.length), style.polish ?? true)
     if (!files) return null
     const silence = files.some(f => f.pause) && files[0]
@@ -276,21 +316,21 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     return { ...voiced, progress: voicedPercent(voiced) }
   }
 
-  const renderFrom = async (book: Book, n: number): Promise<void> => {
+  const renderFrom = async (book: Book, n: number, cast?: CastVoices): Promise<void> => {
     if (n >= book.chapters.length) {
       const { failedAt: _f, error: _e, progress: _p, ...rest } = book
       save({ ...rest, status: 'ready' })
       return
     }
-    if (book.chapters[n]!.audio !== undefined) return renderFrom(book, n + 1)
-    const next = await renderChapter(book, n)
+    if (book.chapters[n]!.audio !== undefined) return renderFrom(book, n + 1, cast)
+    const next = await renderChapter(book, n, cast)
     if (!next) {
       const offline = deps.voiceOffline?.() ?? false
       const problem = deps.voiceProblem?.() ?? ''
       fail(book, offline ? VOICE_OFFLINE : `${deps.voiceLabel?.() ?? 'Kokoro'}${VOICE_STOPPED}${n + 1}${problem ? ` – ${problem}` : ''}`, n)
       return
     }
-    return renderFrom(save(n === 0 ? { ...next, narrator: deps.narrator() } : next, n === 0), n + 1)
+    return renderFrom(save(n === 0 ? { ...next, narrator: deps.narrator() } : next, n === 0), n + 1, cast)
   }
 
   /** pdftotext's pages (form feeds between them), or null */
@@ -359,7 +399,13 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const book = readBook(root, id)
     if (!book) return
     const ready = hasChapterFiles(book) ? save({ ...book, status: 'rendering' }) : await clean(book)
-    if (ready) await renderFrom(ready, 0)
+    if (!ready) return
+    const cast = ready.chapters.some(c => c.audio === undefined) ? await prepareCast(ready) : undefined
+    if (cast === null) {
+      fail(ready, VOICE_OFFLINE)
+      return
+    }
+    await renderFrom(ready, 0, cast)
   }
 
   const enqueue = (id: string): void => {

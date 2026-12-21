@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { blastFrames, keepOnly, snapKeep, tightEdges, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
+import { blastFrames, fadeEdges, keepOnly, snapKeep, tightEdges, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
 
 const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 
@@ -324,5 +324,36 @@ describe('Lyra\'s pace', () => {
     expect(pace.limit('x'.repeat(20))).toBeCloseTo(20 / 15 * 1.5 + 0.6, 5)
     expect(hasTail('x'.repeat(20), 3.3, pace)).toBe(true)
     expect(hasTail('x'.repeat(20), 2.0, pace)).toBe(false)
+  })
+})
+
+describe('fadeEdges (a character\'s piece)', () => {
+  /** 24 kHz 16-bit mono WAV, every sample at 10000 */
+  const loud = (seconds: number): Buffer => {
+    const n = Math.round(seconds * 24000)
+    const data = Buffer.alloc(n * 2)
+    Array.from({ length: n }).forEach((_, i) => data.writeInt16LE(10000, i * 2))
+    const head = Buffer.alloc(44)
+    head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8, 'latin1')
+    head.write('fmt ', 12, 'latin1'); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22)
+    head.writeUInt32LE(24000, 24); head.writeUInt32LE(48000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34)
+    head.write('data', 36, 'latin1'); head.writeUInt32LE(data.length, 40)
+    return Buffer.concat([head, data])
+  }
+  const at = (wav: Buffer, seconds: number): number => wav.readInt16LE(44 + Math.round(seconds * 24000) * 2)
+
+  test('starts and ends at silence (no click), the middle untouched', () => {
+    const faded = fadeEdges(loud(1))
+    expect(at(faded, 0)).toBe(0)
+    expect(Math.abs(at(faded, 0.005))).toBeLessThan(6000)
+    expect(at(faded, 0.5)).toBe(10000)
+    expect(faded.readInt16LE(faded.length - 2)).toBe(0)
+    expect(Math.abs(at(faded, 1 - 0.01))).toBeLessThan(6000)
+    expect(faded.length).toBe(loud(1).length)
+  })
+
+  test('other audio is left as it is', () => {
+    const mp3 = Buffer.from('ID3 mp3 bytes')
+    expect(fadeEdges(mp3)).toBe(mp3)
   })
 })
