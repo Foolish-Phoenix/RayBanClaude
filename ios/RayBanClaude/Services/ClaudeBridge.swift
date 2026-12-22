@@ -94,12 +94,6 @@ final class ClaudeBridge: NSObject, ObservableObject {
         }
     }
 
-    /// Audiobooks on the server: the list (and whether this server can make them)
-    var onBooks: ((_ books: [Audiobook], _ available: Bool, _ reason: String?) -> Void)?
-    /// One book changed; `ready` = its first chapter just became playable
-    var onBookUpdate: ((_ book: Audiobook, _ ready: Bool) -> Void)?
-    /// "Check for new books": ids added, how many were already there, or a plain error
-    var onBooksCheckResult: ((_ added: [String], _ skipped: Int, _ error: String?) -> Void)?
 
     /// Notes on the server (answer to `requestNotes`)
     var onNotes: (([NoteInfo]) -> Void)?
@@ -359,13 +353,8 @@ final class ClaudeBridge: NSObject, ObservableObject {
             }
         case "conversation_update":
             if let meta = Self.decode(ConversationMeta.self, json["meta"]) { onConversationUpdate?(meta) }
-        case "books":
-            let list = Self.decode([Audiobook].self, json["books"]) ?? []
-            onBooks?(list, json["available"] as? Bool ?? false, json["reason"] as? String)
-        case "book_update":
-            if let book = Self.decode(Audiobook.self, json["book"]) { onBookUpdate?(book, json["ready"] as? Bool ?? false) }
-        case "books_check_result":
-            onBooksCheckResult?(json["added"] as? [String] ?? [], json["skipped"] as? Int ?? 0, json["error"] as? String)
+        case "books", "book_update", "books_check_result":
+            break // book news is for Balaur Books; an older server still sends it here
         case "notes":
             onNotes?((json["notes"] as? [[String: Any]] ?? []).compactMap(NoteInfo.init(json:)))
         case "code_sync":
@@ -639,81 +628,6 @@ final class ClaudeBridge: NSObject, ObservableObject {
         return data
     }
 
-    // MARK: Audiobooks
-
-    /// The server's books; the answer arrives as `onBooks`
-    func requestBooks() async throws {
-        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
-        try await sendJSON(["type": "books_list"])
-    }
-
-    /// New PDFs from the books folder on the PC; the answer arrives as `onBooksCheckResult` (then `onBooks`)
-    func checkForNewBooks() async throws {
-        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
-        try await sendJSON(["type": "books_check"])
-    }
-
-    func sendBookPosition(id: String, position: BookPosition) async throws {
-        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
-        try await sendJSON(["type": "book_position", "id": id, "chapter": position.chapter, "seconds": position.seconds, "updated": position.updated])
-    }
-
-    func retryBook(id: String) async throws {
-        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
-        try await sendJSON(["type": "book_retry", "id": id])
-    }
-
-    func deleteBook(id: String) async throws {
-        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
-        try await sendJSON(["type": "book_delete", "id": id])
-    }
-
-    /// The server takes PDFs in parts of 8 MB (its request limit is 16 MB)
-    private static let bookPartBytes = 8 * 1_048_576
-
-    /// A PDF to the server in parts; the answer is a short line for the Books tab
-    func uploadBook(fileURL: URL, name: String) async throws -> String {
-        guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
-        let handle = try FileHandle(forReadingFrom: fileURL)
-        defer { try? handle.close() }
-        let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        let upload = String((0..<16).map { _ in "0123456789abcdef".randomElement()! })
-        let parts = max(1, (size + Self.bookPartBytes - 1) / Self.bookPartBytes)
-        var answer: [String: Any] = [:]
-        for part in 0..<parts {
-            let chunk = try handle.read(upToCount: Self.bookPartBytes) ?? Data()
-            guard let url = activeConfig.bookUploadURL(upload: upload, part: part, last: part == parts - 1) else { throw BridgeError.notConfigured }
-            var request = authorizedRequest(url)
-            request.httpMethod = "POST"
-            request.timeoutInterval = 120
-            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-            // Header values must be ASCII-safe: the name is percent-encoded if it is not
-            let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-_()")
-            let safeName = name.unicodeScalars.allSatisfy { $0.isASCII && $0.value >= 32 && $0 != "%" } ? name
-                : name.addingPercentEncoding(withAllowedCharacters: plain) ?? "Book.pdf"
-            request.setValue(safeName, forHTTPHeaderField: "X-Book-Name")
-            let (data, response) = try await URLSession.shared.upload(for: request, from: chunk)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            answer = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-            guard status == 200 else {
-                if let error = answer["error"] as? String { throw BookUploadError.refused(error) }
-                throw BridgeError.http(status)
-            }
-        }
-        if let error = answer["error"] as? String { throw BookUploadError.refused(error) }
-        if answer["skipped"] != nil { return "\(name) is already in your books" }
-        return "\(name) is being prepared – it shows up when chapter 1 can play"
-    }
-
-    /// Chapter audio from the server, with the token (AVPlayer streams it with byte ranges)
-    func bookAudioRequest(id: String, chapter: Int) -> URLRequest? {
-        activeConfig.bookURL(id: id, file: "audio/\(Audiobook.audioName(chapter))").map(authorizedRequest)
-    }
-
-    func bookCoverRequest(id: String) -> URLRequest? {
-        activeConfig.bookURL(id: id, file: "cover.jpg").map(authorizedRequest)
-    }
-
     /// An archive of a condensed conversation; the answer arrives as `onCodeArchive`
     func requestCodeArchive(project: String, archive: String) async throws {
         guard state == .connected, config.connectionMode == .channel else { throw BridgeError.notConnected }
@@ -860,17 +774,6 @@ extension ClaudeBridge: URLSessionWebSocketDelegate {
             self.reconnectWork?.cancel()
             self.reconnectWork = nil
             self.state = .failed(message)
-        }
-    }
-}
-
-/// The server refused a book (its own plain sentence, e.g. "Only PDF books")
-enum BookUploadError: LocalizedError {
-    case refused(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .refused(let message): return message
         }
     }
 }

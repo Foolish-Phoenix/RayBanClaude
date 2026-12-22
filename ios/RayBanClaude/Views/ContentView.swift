@@ -19,10 +19,7 @@ struct ContentView: View {
     var body: some View {
         tabContent
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 4) {
-                    BookMiniPlayer(viewModel: viewModel)
-                    AppTabBarHost(selection: $tab, tint: headTint, conversations: viewModel.conversations)
-                }
+                AppTabBarHost(selection: $tab, tint: headTint, conversations: viewModel.conversations)
             }
             .sheet(item: messageDraftBinding) { draft in
                 MessageComposeView(draft: draft) { viewModel.phoneActions.messageDraft = nil }
@@ -50,12 +47,6 @@ struct ContentView: View {
                 tab = .gallery
                 viewModel.galleryRequest = nil
             }
-            // "Open in Balaur" on a PDF: show the Books tab with its upload
-            .onChange(of: viewModel.booksRequest) { _, wanted in
-                guard wanted else { return }
-                tab = .books
-                viewModel.booksRequest = false
-            }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
             .task { await requestPermissionsAndConnect() }
     }
@@ -73,8 +64,6 @@ struct ContentView: View {
             MemoryTab(viewModel: viewModel)
         case .conversations:
             ConversationsTab(viewModel: viewModel, page: $conversationsPage)
-        case .books:
-            AudiobooksTab(viewModel: viewModel)
         case .settings:
             SettingsView(viewModel: viewModel, rayBanManager: viewModel.rayBanManager, modeManager: viewModel.modeManager,
                          embedded: true)
@@ -574,7 +563,6 @@ struct ContentView: View {
     /// Why "Hey Balaur" is not listening right now – the same words on the state pill and the orb, which rests grey
     private var restingNote: (label: String, icon: String, hint: String)? {
         guard viewModel.state == .idle, viewModel.config.wakeWordEnabled else { return nil }
-        if viewModel.audiobookPlayer.isPlaying { return ("Book playing", "book.fill", "Wake word paused – book playing. Pause the book to talk") }
         if viewModel.wakeWordPause.isPaused { return ("Paused", "mic.slash", "Wake word paused – tap the orb to talk") }
         if viewModel.micYielded { return ("Mic in use", "mic.slash", "Another app has the mic – tap the orb to talk") }
         if viewModel.lowBatteryMode { return ("Low battery", "battery.25", "Wake word off to save battery – tap the orb to talk") }

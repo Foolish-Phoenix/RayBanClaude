@@ -537,9 +537,8 @@ function broadcast(m: WireOut): number {
   return sendAll(clients, m)
 }
 
-/** Book news goes to the glasses app's Books tab and to every Balaur Books app */
+/** Book news goes to every Balaur Books app (the glasses app has no Books tab any more) */
 function broadcastBooks(m: WireOut): void {
-  sendAll(clients, m)
   sendAll(bookClients, m)
 }
 

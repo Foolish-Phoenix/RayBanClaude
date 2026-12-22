@@ -1,17 +1,16 @@
 # Audiobooks
 
-The **Books** tab plays your PDF, EPUB and MOBI books (also Kindle AZW/AZW3 without DRM) as audiobooks, read by the server's Kokoro voice. No Claude is needed to listen:
+The **Balaur Books** app (its own iPhone app since build 47 of the glasses app, which no longer has a Books tab – see the end of this page) plays your PDF, EPUB and MOBI books (also Kindle AZW/AZW3 without DRM) as audiobooks, read by the server's Kokoro voice. No Claude is needed to listen:
 Claude reads each new book **once** to find where the chapters start and which pages to leave out, then code cuts the text
 (Claude never rewrites the author's words) and Kokoro voices it chapter by chapter.
 
-Runs on the **Linux server** only. On Windows or a Mac the tab says "Audiobooks need the Linux server".
+Runs on the **Linux server** only. On Windows or a Mac the app says "Audiobooks need the Linux server".
 
 ## Adding books
 
-- **From the iPhone:** tap **+** in the Books tab, or open a book anywhere (Files, Mail, Safari) → Share → **Open in Balaur**. The app sends it to the
+- **From the iPhone:** tap **+** in Balaur Books, or open a book anywhere (Files, Mail, Safari) → Share → **Balaur Books**. The app sends it to the
   server; without a connection it waits in the app's upload queue and goes up later.
-- **From the PC:** save books in the books folder (`E:\Balaur Books`), then tap **Check for new books** in the Books tab or
-  say "Hey Balaur, check for new books". The server copies new books (by name) and remembers every book it took by its
+- **From the PC:** save books in the books folder (`E:\Balaur Books`), then tap **Check for new books** in Balaur Books. The server copies new books (by name) and remembers every book it took by its
   fingerprint (sha256), so a renamed copy or the same book uploaded from the phone is not processed twice. The PC has to
   be on for the check; it is only read, never written.
 

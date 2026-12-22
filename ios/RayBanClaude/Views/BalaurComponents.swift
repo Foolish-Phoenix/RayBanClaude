@@ -4,7 +4,7 @@ import UIKit
 // Pieces of the Balaur design: tab bar, guide card, pinned photo, running-mode banner, reply buttons, Memory tab.
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case live, gallery, memory, conversations, books, settings
+    case live, gallery, memory, conversations, settings
 
     var id: String { rawValue }
 
@@ -14,7 +14,6 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .gallery: return "Gallery"
         case .memory: return "Memory"
         case .conversations: return "Conversations"
-        case .books: return "Books"
         case .settings: return "Settings"
         }
     }
@@ -25,7 +24,6 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .gallery: return "photo.on.rectangle"
         case .memory: return "brain"
         case .conversations: return "bubble.left.and.bubble.right"
-        case .books: return "books.vertical"
         case .settings: return "gearshape"
         }
     }

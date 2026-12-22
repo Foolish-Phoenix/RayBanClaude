@@ -44,15 +44,6 @@ final class AudioSessionManager {
         isClearVoice = true
     }
 
-    /// An audiobook: the music link at full quality, no microphone (the wake word is off while a book plays)
-    func configureForBook() throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .spokenAudio, options: [])
-        try session.setActive(true)
-        isHoldingSession = true
-        isClearVoice = false
-    }
-
     /// For playing sound: keeps the clear-voice link while it is on, otherwise the voice chat session
     func configureForOutput() throws {
         if !isClearVoice { try configureForVoiceChat() }
@@ -223,7 +214,7 @@ final class AudioSessionManager {
         // using the audio itself – never touch the route of another app's music.
         guard isHoldingSession, !isClearVoice else { return }
         // A headset taken off: the voice would fall back to the earpiece – the loudspeaker takes it.
-        // A category change too: leaving an audiobook (or clear voice) for voice chat moves the voice to the earpiece
+        // A category change too: leaving clear voice for voice chat moves the voice to the earpiece
         // only after `configureForVoiceChat` has looked at the route, so the loudspeaker check must run again here.
         if reason == .newDeviceAvailable || reason == .oldDeviceUnavailable || reason == .override
             || reason == .routeConfigurationChange || reason == .categoryChange {
