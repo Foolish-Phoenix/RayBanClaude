@@ -546,17 +546,21 @@ export function tightenGaps(audio: Buffer, gaps: readonly WordGap[]): Buffer {
 /** Whisper on the server: the words it hears in a take with their times, or null when it cannot listen */
 export type Ear = (audio: Buffer) => Promise<Heard[] | null>
 
+/** Lyra's pause limit (GAP_MAX_*) → velvet's, longer: her breaths stay, only overlong pauses go */
+function velvetLimit(max: number): number {
+  return max <= C.GAP_MAX_WORD_S ? C.QWEN_GAP_WORD_S : max <= C.GAP_MAX_PHRASE_S ? C.QWEN_GAP_PHRASE_S : C.QWEN_GAP_SENTENCE_S
+}
+
 /**
- * A take checked by ear: cut to Lyra's words when they are right (her pauses shortened to the GAP_MAX_* limits, unless
- * `ownTiming`: the Qwen reader's velvet keeps the pauses she reads with), and a fault of 10 s when words are missing
+ * A take checked by ear: cut to Lyra's words when they are right (her pauses shortened to the GAP_MAX_* limits; with
+ * `ownTiming`, the Qwen reader's velvet, to the longer QWEN_GAP_* ones), and a fault of 10 s when words are missing
  */
 async function heardTake(text: string, audio: Buffer, ear: Ear | null, ownTiming = false): Promise<{ audio: Buffer, wordFault: number }> {
   const heard = ear ? await ear(audio).catch(() => null) : null
   if (!heard) return { audio, wordFault: 0 }
   const check = wordCheck(text, heard)
   if (!check.ok) return { audio, wordFault: C.WORD_FAULT_S }
-  if (ownTiming) return { audio: check.keep ? keepOnly(audio, snapKeep(audio, check.keep)) : audio, wordFault: 0 }
-  const gaps = wordGaps(text, heard)
+  const gaps = ownTiming ? wordGaps(text, heard).map(g => ({ ...g, max: velvetLimit(g.max) })) : wordGaps(text, heard)
   if (!check.keep) return { audio: tightenGaps(audio, gaps), wordFault: 0 }
   // cut to her words first, then the pauses shortened (the kept take starts where the first stretch does)
   const spans = snapKeep(audio, check.keep)

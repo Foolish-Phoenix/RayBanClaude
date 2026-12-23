@@ -345,14 +345,15 @@ describe('hiss in a take', () => {
     expect(wavSeconds(got!)).toBeCloseTo(4.4, 2) // the second take, cut no later than its own end
   })
 
-  test('the Qwen reader keeps her own pauses; Lyra\'s are shortened to the limits', async () => {
-    // a full second between the two sentences: over GAP_MAX_SENTENCE_S
-    const slow = take(['voice', 2.2], ['quiet', 1], ['voice', 1.8])
-    const heardSlow = heardAll.map((w, i) => (i < 6 ? w : { ...w, start: w.start + 0.6, end: w.end + 0.6 }))
-    const own = await cleanTake(async () => slow, SAID, 3, new Pace(), async () => heardSlow, true)
-    expect(wavSeconds(own!)).toBeCloseTo(wavSeconds(slow)!, 2) // her full second stays
-    const tightened = await cleanTake(async () => slow, SAID, 3, new Pace(), async () => heardSlow)
-    expect(wavSeconds(tightened!)!).toBeLessThan(wavSeconds(slow)! - 0.2)
+  test('velvet keeps a sentence pause Lyra\'s limit would cut, and loses an overlong one', async () => {
+    const withPause = async (seconds: number, own: boolean): Promise<number> => {
+      const audio = take(['voice', 2.2], ['quiet', seconds], ['voice', 1.8])
+      const heardHere = heardAll.map((w, i) => (i < 6 ? w : { ...w, start: w.start + seconds - 0.4, end: w.end + seconds - 0.4 }))
+      return wavSeconds((await cleanTake(async () => audio, SAID, 3, new Pace(), async () => heardHere, own))!)! - wavSeconds(audio)!
+    }
+    expect(await withPause(0.85, true)).toBeCloseTo(0, 1)      // 0.85 s: hers stays…
+    expect(await withPause(0.85, false)).toBeLessThan(-0.1)    // …Lyra's is cut to 0.7
+    expect(await withPause(2, true)).toBeLessThan(-0.9)        // 2 s: far too long, cut to about 0.9
   })
 
   test('when the ear fails the take is judged by its sound alone, as before', async () => {

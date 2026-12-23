@@ -354,6 +354,11 @@ export const QWEN_MODEL_PREFIX = 'qwen-'
 export const QWEN_SAY: Readonly<Record<string, string>> = { agatha: 'aggatha' }
 export const QWEN_CLOSE_VERB = 'cloze'   // "close the door" (she said "clos", like "clause")
 export const QWEN_CLOSE_NEAR = 'clohss'  // "so close to him"
+// velvet's pauses (the Qwen reader): her breaths between words stay, only the overlong ones are cut (the user: "some too
+// short, some far too long" with Lyra's limits above)
+export const QWEN_GAP_WORD_S = 0.4      // between two words of a phrase: a breath fits
+export const QWEN_GAP_PHRASE_S = 0.6    // after a comma, semicolon, colon or dash
+export const QWEN_GAP_SENTENCE_S = 0.9  // between two sentences, and at a natural break
 export const OMNIVOICE_MODEL_FEATURE = 'model='     // "model=lyra-relaxed": the retrained model the PC runs (BOOK_OMNIVOICE_MODEL must match)
 export const OMNIVOICE_MIN_GUIDANCE = 1
 export const OMNIVOICE_MAX_GUIDANCE = 4
