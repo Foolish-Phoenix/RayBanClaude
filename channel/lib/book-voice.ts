@@ -529,12 +529,16 @@ export function tightenGaps(audio: Buffer, gaps: readonly WordGap[]): Buffer {
 /** Whisper on the server: the words it hears in a take with their times, or null when it cannot listen */
 export type Ear = (audio: Buffer) => Promise<Heard[] | null>
 
-/** A take checked by ear: cut to Lyra's words when they are right, and a fault of 10 s when words are missing */
-async function heardTake(text: string, audio: Buffer, ear: Ear | null): Promise<{ audio: Buffer, wordFault: number }> {
+/**
+ * A take checked by ear: cut to Lyra's words when they are right (her pauses shortened to the GAP_MAX_* limits, unless
+ * `ownTiming`: the Qwen reader's velvet keeps the pauses she reads with), and a fault of 10 s when words are missing
+ */
+async function heardTake(text: string, audio: Buffer, ear: Ear | null, ownTiming = false): Promise<{ audio: Buffer, wordFault: number }> {
   const heard = ear ? await ear(audio).catch(() => null) : null
   if (!heard) return { audio, wordFault: 0 }
   const check = wordCheck(text, heard)
   if (!check.ok) return { audio, wordFault: C.WORD_FAULT_S }
+  if (ownTiming) return { audio: check.keep ? keepOnly(audio, snapKeep(audio, check.keep)) : audio, wordFault: 0 }
   const gaps = wordGaps(text, heard)
   if (!check.keep) return { audio: tightenGaps(audio, gaps), wordFault: 0 }
   // cut to her words first, then the pauses shortened (the kept take starts where the first stretch does)
@@ -547,20 +551,20 @@ async function heardTake(text: string, audio: Buffer, ear: Ear | null): Promise<
 /**
  * Up to `takes` Chatterbox takes of `text`: the first clean one (no tail, long hiss, hum or blast, and with an ear: all
  * its words, cut to them), else the least faulty with hiss cut off its edges. A clean take teaches `pace` how fast Lyra
- * reads. Null when the voice failed.
+ * reads. Null when the voice failed. `ownTiming`: her pauses are left as she reads them (the Qwen reader).
  */
-export async function cleanTake(generate: () => Promise<Buffer | null>, text: string, takes: number, pace: Pace = new Pace(), ear: Ear | null = null, best: { audio: Buffer, fault: number } | null = null): Promise<Buffer | null> {
+export async function cleanTake(generate: () => Promise<Buffer | null>, text: string, takes: number, pace: Pace = new Pace(), ear: Ear | null = null, ownTiming = false, best: { audio: Buffer, fault: number } | null = null): Promise<Buffer | null> {
   if (takes <= 0) return best ? trimEdgeHiss(best.audio) : null
   const raw = await generate()
   if (!raw) return best ? trimEdgeHiss(best.audio) : null
-  const { audio, wordFault } = await heardTake(text, raw, ear)
+  const { audio, wordFault } = await heardTake(text, raw, ear, ownTiming)
   const fault = takeFault(text, audio, pace) + wordFault
   if (fault === 0) {
     const seconds = wavSeconds(audio)
     if (seconds !== null) pace.record(text, seconds)
     return audio
   }
-  return cleanTake(generate, text, takes - 1, pace, ear, best && best.fault <= fault ? best : { audio, fault })
+  return cleanTake(generate, text, takes - 1, pace, ear, ownTiming, best && best.fault <= fault ? best : { audio, fault })
 }
 
 /** Does this error say the voice server could not be reached (the PC is off or asleep)? */

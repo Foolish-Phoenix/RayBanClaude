@@ -836,7 +836,8 @@ async function bookTts(text: string, level: number = C.NARRATION_LEVEL, castVoic
   if (engine === 'omnivoice' && BOOK_OMNIVOICE) {
     const omni = BOOK_OMNIVOICE
     const spoken = takesNameSounds(omni) ? said ?? text : text
-    return cleanTake(() => omnivoiceTts(omni, unbroken(spoken), castVoice, pace), text, C.CHATTERBOX_TAKES, castVoice ? paceOf(castVoice) : bookPace, ear)
+    // the Qwen reader's velvet keeps her own pauses (the breaks pass and the gap limits were made for Lyra)
+    return cleanTake(() => omnivoiceTts(omni, unbroken(spoken), castVoice, pace), text, C.CHATTERBOX_TAKES, castVoice ? paceOf(castVoice) : bookPace, ear, !takesNameSounds(omni))
   }
   if (engine === 'chatterbox' && BOOK_CHATTERBOX) {
     const style = levelStyle(BOOK_CHATTERBOX, level)
