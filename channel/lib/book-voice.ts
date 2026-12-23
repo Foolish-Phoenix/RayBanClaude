@@ -116,6 +116,23 @@ export function omnivoiceBankUrl(config: OmniVoiceConfig): string {
   return url.toString()
 }
 
+/**
+ * "close" the verb: after to/will/would/… (not before to/by/enough), or before the/a/his/her/it/them/…
+ * Example: "Close the door", "would close it" match; "so close to him", "close by" do not
+ */
+const CLOSE_VERB = /\b(?:(?<=\b(?:to|will|would|could|should|can|must|might|did|didn't|don't|please) )close\b(?! (?:to|by|enough)\b)|close(?= (?:the|a|an|his|her|its|their|my|your|our|it|them|him|me|us|this|that|these|those|both)\b))/gi
+/** Every "close" left once the verbs are respelled. Example: "so close" */
+const CLOSE_WORD = /\bclose\b/gi
+
+const sameCase = (word: string, sound: string): string =>
+  word === word.toUpperCase() && word.length > 1 ? sound.toUpperCase() : word[0] === word[0]!.toUpperCase() ? sound[0]!.toUpperCase() + sound.slice(1) : sound
+
+/** The text with words the Qwen reader says wrong respelled: Agatha, "close" (cloze / clohss) */
+export function qwenSaid(text: string): string {
+  const named = Object.entries(C.QWEN_SAY).reduce((t, [word, sound]) => t.replace(new RegExp(`\\b${word}\\b`, 'gi'), w => sameCase(w, sound)), text)
+  return named.replace(CLOSE_VERB, w => sameCase(w, C.QWEN_CLOSE_VERB)).replace(CLOSE_WORD, w => sameCase(w, C.QWEN_CLOSE_NEAR))
+}
+
 /** Whether the voice on port 4124 takes the book's name sounds (OmniVoice) or plain names (the Qwen reader) */
 export function takesNameSounds(config: OmniVoiceConfig): boolean {
   return !(config.model ?? '').startsWith(C.QWEN_MODEL_PREFIX)

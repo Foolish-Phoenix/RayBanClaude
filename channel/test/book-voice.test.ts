@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { blastFrames, fadeEdges, keepOnly, tightenGaps, snapKeep, tightEdges, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds } from '../lib/book-voice.ts'
+import { blastFrames, fadeEdges, keepOnly, tightenGaps, snapKeep, tightEdges, chatterboxBody, chatterboxConfig, cleanTake, edgeHiss, hasTail, hissFrames, humFrames, isWav, quietPauses, levelStyle, longestHiss, longestRun, Pace, takeFault, trimEdgeHiss, voiceServerDown, wavSeconds, qwenSaid } from '../lib/book-voice.ts'
 
 const URL_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 
@@ -409,5 +409,15 @@ describe('fadeEdges (a character\'s piece)', () => {
   test('other audio is left as it is', () => {
     const mp3 = Buffer.from('ID3 mp3 bytes')
     expect(fadeEdges(mp3)).toBe(mp3)
+  })
+})
+
+describe('words the Qwen reader says wrong', () => {
+  test('Agatha and both meanings of close are respelled', () => {
+    expect(qwenSaid("Agatha smiled at agatha's cat.")).toBe("Aggatha smiled at aggatha's cat.")
+    expect(qwenSaid('Close the door, then she would close it again.')).toBe('Cloze the door, then she would cloze it again.')
+    expect(qwenSaid('He tried to close the gap.')).toBe('He tried to cloze the gap.')
+    expect(qwenSaid('So close to him, close enough, close by. CLOSE!')).toBe('So clohss to him, clohss enough, clohss by. CLOHSS!')
+    expect(qwenSaid('He closed the closet.')).toBe('He closed the closet.')
   })
 })

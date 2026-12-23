@@ -71,7 +71,7 @@ import { unbroken } from './lib/book-breaks.ts'
 import { webDownload } from './lib/book-cover.ts'
 import { earCommand, startEar } from './lib/book-ear.ts'
 import { installNarratorClip, LYRA_CLIP, LYRA_OMNI_CLIP } from './lib/narrator-clip.ts'
-import { bookEngine, LOCAL_OMNIVOICE_URL, omnivoiceBankUrl, omnivoiceUpToDate, takesNameSounds, localOmnivoiceCommand, chatterboxBody, chatterboxConfig, cleanTake, levelStyle, omnivoiceBody, omnivoiceConfig, Pace, voiceServerDown, type BookEngine, type ChatterboxConfig, type OmniVoiceConfig } from './lib/book-voice.ts'
+import { bookEngine, LOCAL_OMNIVOICE_URL, omnivoiceBankUrl, omnivoiceUpToDate, takesNameSounds, qwenSaid, localOmnivoiceCommand, chatterboxBody, chatterboxConfig, cleanTake, levelStyle, omnivoiceBody, omnivoiceConfig, Pace, voiceServerDown, type BookEngine, type ChatterboxConfig, type OmniVoiceConfig } from './lib/book-voice.ts'
 import { parseBank, type BankVoice } from './lib/book-cast.ts'
 import { claudeCommand } from './lib/book-claude.ts'
 import { runLabelPass } from './lib/book-labels.ts'
@@ -835,9 +835,9 @@ async function bookTts(text: string, level: number = C.NARRATION_LEVEL, castVoic
   // OmniVoice has no expression sliders: the level is not used, her clip (or a cast character's voice) sets the tone
   if (engine === 'omnivoice' && BOOK_OMNIVOICE) {
     const omni = BOOK_OMNIVOICE
-    const spoken = takesNameSounds(omni) ? said ?? text : text
+    const spoken = takesNameSounds(omni) ? unbroken(said ?? text) : qwenSaid(unbroken(text))
     // the Qwen reader's velvet keeps her own pauses (the breaks pass and the gap limits were made for Lyra)
-    return cleanTake(() => omnivoiceTts(omni, unbroken(spoken), castVoice, pace), text, C.CHATTERBOX_TAKES, castVoice ? paceOf(castVoice) : bookPace, ear, !takesNameSounds(omni))
+    return cleanTake(() => omnivoiceTts(omni, spoken, castVoice, pace), text, C.CHATTERBOX_TAKES, castVoice ? paceOf(castVoice) : bookPace, ear, !takesNameSounds(omni))
   }
   if (engine === 'chatterbox' && BOOK_CHATTERBOX) {
     const style = levelStyle(BOOK_CHATTERBOX, level)
