@@ -354,15 +354,16 @@ export const QWEN_MODEL_PREFIX = 'qwen-'
 export const QWEN_SAY: Readonly<Record<string, string>> = { agatha: 'aggatha' }
 export const QWEN_CLOSE_VERB = 'cloze'   // "close the door" (she said "clos", like "clause")
 export const QWEN_CLOSE_NEAR = 'clohss'  // "so close to him"
-// velvet's pauses (the Qwen reader): her breaths between words stay, only the overlong ones are cut (the user: "some too
-// short, some far too long" with Lyra's limits above)
-export const QWEN_GAP_WORD_S = 0.4      // between two words of a phrase: a breath fits
-export const QWEN_GAP_PHRASE_S = 0.6    // after a comma, semicolon, colon or dash
-export const QWEN_GAP_SENTENCE_S = 0.9  // between two sentences, and at a natural break
+// velvet's pauses (the Qwen reader, lean): her own timing stays, only plainly overlong pauses are cut (the user: Lyra's
+// limits cut her short, and cut pauses "abruptly stop instead of slowing to an end")
+export const QWEN_GAP_WORD_S = 0.8      // between two words of a phrase
+export const QWEN_GAP_PHRASE_S = 1.0    // after a comma, semicolon, colon or dash
+export const QWEN_GAP_SENTENCE_S = 1.2  // between two sentences, and at a natural break
 export const OMNIVOICE_MODEL_FEATURE = 'model='     // "model=lyra-relaxed": the retrained model the PC runs (BOOK_OMNIVOICE_MODEL must match)
 export const OMNIVOICE_MIN_GUIDANCE = 1
 export const OMNIVOICE_MAX_GUIDANCE = 4
 export const OMNIVOICE_CHUNK_CHARS = 450         // a paragraph in one piece where it fits (about 30 s – OmniVoice splits longer audio itself)
+export const QWEN_CHUNK_CHARS = 650              // the Qwen reader reads a request in one go (up to 700): most paragraphs whole
 export const OMNIVOICE_MIN_SPEED = 0.5           // BOOK_OMNIVOICE_SPEED: 1 is her own pace
 export const OMNIVOICE_MAX_SPEED = 2
 export const NARRATOR_CLIP_RATE = 48_000          // Lyra's voice clip is kept at the studio recording's 48 kHz

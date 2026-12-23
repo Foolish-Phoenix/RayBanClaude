@@ -883,8 +883,9 @@ const bookPipeline = createPipeline({
   ...(BOOK_ON_PC ? { chunkChars: C.CHATTERBOX_CHUNK_CHARS } : {}),
   // OmniVoice has no expression levels: quotes stay in their sentences and paragraphs are read in one go where they fit;
   // no polish either – the user chose its raw sound (the treble lift made it crisper still)
+  // the Qwen reader reads whole paragraphs (lean): larger pieces
   voiceStyle: () => (bookEngineNow() === 'omnivoice'
-    ? { chunkChars: C.OMNIVOICE_CHUNK_CHARS, levels: false, polish: false, cast: true }
+    ? { chunkChars: BOOK_OMNIVOICE && !takesNameSounds(BOOK_OMNIVOICE) ? C.QWEN_CHUNK_CHARS : C.OMNIVOICE_CHUNK_CHARS, levels: false, polish: false, cast: true }
     : { chunkChars: BOOK_ON_PC ? C.CHATTERBOX_CHUNK_CHARS : C.BOOK_CHUNK_CHARS, levels: true }),
   ebookReady: () => Bun.which('ebook-convert') !== null && Bun.which('ebook-meta') !== null,
   onUpdate: (book, firstPlayable) => {

@@ -353,7 +353,7 @@ describe('hiss in a take', () => {
     }
     expect(await withPause(0.85, true)).toBeCloseTo(0, 1)      // 0.85 s: hers stays…
     expect(await withPause(0.85, false)).toBeLessThan(-0.1)    // …Lyra's is cut to 0.7
-    expect(await withPause(2, true)).toBeLessThan(-0.9)        // 2 s: far too long, cut to about 0.9
+    expect(await withPause(2, true)).toBeLessThan(-0.6)        // 2 s: far too long, cut to about 1.2
   })
 
   test('when the ear fails the take is judged by its sound alone, as before', async () => {
