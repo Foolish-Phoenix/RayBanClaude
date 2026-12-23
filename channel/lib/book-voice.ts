@@ -116,6 +116,11 @@ export function omnivoiceBankUrl(config: OmniVoiceConfig): string {
   return url.toString()
 }
 
+/** Whether the voice on port 4124 takes the book's name sounds (OmniVoice) or plain names (the Qwen reader) */
+export function takesNameSounds(config: OmniVoiceConfig): boolean {
+  return !(config.model ?? '').startsWith(C.QWEN_MODEL_PREFIX)
+}
+
 /** Whether the OmniVoice that answered applies the denoise setting (an older server.py ignores it and would read
  * over-enunciated) and, when a retrained model is chosen, runs that model – otherwise its takes are not kept and the
  * book waits until the PC runs omnivoice-setup.ps1 (with -Model) again */

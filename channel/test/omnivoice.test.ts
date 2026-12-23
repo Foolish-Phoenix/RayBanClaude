@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bookEngine, localOmnivoiceCommand, omnivoiceBankUrl, omnivoiceBody, omnivoiceConfig, omnivoiceUpToDate } from '../lib/book-voice.ts'
+import { bookEngine, localOmnivoiceCommand, omnivoiceBankUrl, omnivoiceBody, omnivoiceConfig, omnivoiceUpToDate, takesNameSounds } from '../lib/book-voice.ts'
 
 const CHATTERBOX_ON_PC = 'http://192.168.1.85:4123/v1/audio/speech'
 const OMNIVOICE_ON_PC = 'http://192.168.1.85:4124/v1/audio/speech'
@@ -153,5 +153,13 @@ describe('omnivoiceConfig model', () => {
 describe('omnivoiceBankUrl', () => {
   test('the voice bank sits beside the speech endpoint', () => {
     expect(omnivoiceBankUrl({ url: OMNIVOICE_ON_PC, guidance: 1.5 })).toBe('http://192.168.1.85:4124/voicebank')
+  })
+})
+
+describe('takesNameSounds', () => {
+  test('OmniVoice takes the bracketed name sounds, the Qwen reader plain names', () => {
+    expect(takesNameSounds(omnivoiceConfig({ BOOK_TTS_URL: 'http://192.168.1.85:4123/v1/audio/speech' })!)).toBe(true)
+    expect(takesNameSounds(omnivoiceConfig({ BOOK_TTS_URL: 'http://192.168.1.85:4123/v1/audio/speech', BOOK_OMNIVOICE_MODEL: 'qwen-velvet' })!)).toBe(false)
+    expect(takesNameSounds(omnivoiceConfig({ BOOK_TTS_URL: 'http://192.168.1.85:4123/v1/audio/speech', BOOK_OMNIVOICE_MODEL: 'any' })!)).toBe(true)
   })
 })

@@ -347,6 +347,9 @@ export const OMNIVOICE_DENOISE_FEATURE = 'denoise'
 // 1.5. The PC installs it with omnivoice-setup.ps1 -Model lyra-r3; BOOK_OMNIVOICE_MODEL names another, "any" takes any.
 export const OMNIVOICE_MODEL = 'lyra-r3'
 export const OMNIVOICE_ANY_MODEL = 'any'
+// The PC's Qwen3-TTS reader (omni-voice-natural balaur/qwen_server.py, BOOK_OMNIVOICE_MODEL=qwen-velvet) answers in
+// OmniVoice's place; it reads names as written – OmniVoice's bracketed sound codes would be read out letter by letter
+export const QWEN_MODEL_PREFIX = 'qwen-'
 export const OMNIVOICE_MODEL_FEATURE = 'model='     // "model=lyra-relaxed": the retrained model the PC runs (BOOK_OMNIVOICE_MODEL must match)
 export const OMNIVOICE_MIN_GUIDANCE = 1
 export const OMNIVOICE_MAX_GUIDANCE = 4
