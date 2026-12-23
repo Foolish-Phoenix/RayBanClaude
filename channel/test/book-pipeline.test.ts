@@ -209,16 +209,18 @@ describe('book pipeline', () => {
     expect(f.ran.filter(c => c === 'claude').length).toBe(claudeRuns)
   })
 
-  test("Chatterbox's WAV is encoded to MP3 before the chapter is joined", async () => {
+  test("Chatterbox's WAV stays lossless until the chapter is joined and encoded once", async () => {
     const f = fake()
     const wav = Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVEfmt '), Buffer.alloc(16)])
     const encodes: string[][] = []
+    const joins: string[][] = []
     const run = f.deps.run
     f.deps = {
       ...f.deps,
       tts: async () => wav,
       run: async (cmd, ms, stdin, cwd) => {
         if (cmd[0] === 'ffmpeg' && cmd.some(a => a.endsWith('.wav'))) encodes.push([...cmd])
+        if (cmd[0] === 'ffmpeg' && cmd.includes('concat')) joins.push([...cmd])
         return run(cmd, ms, stdin, cwd)
       },
     }
@@ -227,9 +229,13 @@ describe('book pipeline', () => {
     await p.idle()
     expect(readBook(f.deps.root, id)?.status).toBe('ready')
     expect(encodes.length).toBeGreaterThan(0)
-    expect(encodes[0]).toContain('libmp3lame')
+    // the piece stays lossless (FLAC); the chapter is encoded to MP3 once, as a whole, so its joins never blip
+    expect(encodes[0]).toContain('flac')
     expect(encodes[0]![encodes[0]!.indexOf('-af') + 1]).toBe(BOOK_VOICE_POLISH)
-    expect(encodes[0]![encodes[0]!.length - 1]!.endsWith('.mp3')).toBe(true)
+    expect(encodes[0]![encodes[0]!.length - 1]!.endsWith('.flac')).toBe(true)
+    expect(joins.length).toBeGreaterThan(0)
+    expect(joins[0]).toContain('libmp3lame')
+    expect(joins[0]).not.toContain('copy')
   })
 
   /** 24 kHz 16-bit mono WAV: a second of tone, a second of faint whisper (about −55 dBFS), a second of tone */

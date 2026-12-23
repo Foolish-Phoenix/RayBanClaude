@@ -234,16 +234,18 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   /** One part's audio as an MP3 work file: Kokoro's MP3 as it is, a WAV with silent pauses, polished (Chatterbox, not
    * OmniVoice) and encoded (mono, 64k); null if encoding failed */
   const saveMp3 = async (audio: Buffer, work: string, i: number, polish: boolean, character = false): Promise<string | null> => {
-    const file = join(work, `${pad(i)}.mp3`)
     if (!isWav(audio)) {
-      writeFileSync(file, audio)
-      return file
+      const mp3 = join(work, `${pad(i)}.mp3`)
+      writeFileSync(mp3, audio)
+      return mp3
     }
+    // lossless until the chapter is joined: MP3 pieces joined by copying their frames blipped at the joins
+    const file = join(work, `${pad(i)}.flac`)
     const wav = join(work, `${pad(i)}.wav`)
     // faded so a cut edge never clicks (a character's voice is a reader recorded at home: rumble and mic pops out too)
     writeFileSync(wav, fadeEdges(quietPauses(audio)))
     const filters = [...(polish ? [C.BOOK_VOICE_POLISH] : []), ...(character ? [C.CAST_PIECE_FILTER] : [])]
-    const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, ...(filters.length > 0 ? ['-af', filters.join(',')] : []), '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, file],
+    const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, ...(filters.length > 0 ? ['-af', filters.join(',')] : []), '-ac', MONO, '-c:a', 'flac', file],
       C.FFMPEG_TIMEOUT_MS)
     rmSync(wav, { force: true })
     return made.ok && existsSync(file) ? file : null
@@ -302,9 +304,11 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const [rate, channels] = probe.stdout.trim().split(',').map(Number)
     const layout = channels === STEREO_CHANNELS ? 'stereo' : 'mono'
     const sampleRate = Number.isInteger(rate) && rate! > 0 ? rate! : C.KOKORO_SAMPLE_RATE
-    const out = join(work, name)
+    const flac = sample.endsWith('.flac')
+    const out = join(work, flac ? name.replace(/\.mp3$/, '.flac') : name)
+    const codec = flac ? ['-c:a', 'flac'] : ['-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE]
     const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `anullsrc=r=${sampleRate}:cl=${layout}`,
-      '-t', String(seconds), '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, out], C.FFMPEG_TIMEOUT_MS)
+      '-t', String(seconds), ...codec, out], C.FFMPEG_TIMEOUT_MS)
     return made.ok && existsSync(out) ? out : null
   }
 
@@ -332,7 +336,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     writeFileSync(list, files.flatMap(f => [f.file, ...after(f)]).map(f => `file '${f}'`).join('\n'))
     const audioName = `${pad(n)}.mp3`
     const out = join(dir, AUDIO, audioName)
-    const joined = await run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out], C.FFMPEG_TIMEOUT_MS)
+    // encoded once, as a whole (copying MP3 frames from piece to piece blipped at the joins)
+    const joined = await run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, out], C.FFMPEG_TIMEOUT_MS)
     if (!joined.ok || !existsSync(out)) return null
     const probe = await run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out], C.FFMPEG_TIMEOUT_MS)
     const seconds = Number.parseFloat(probe.stdout)
