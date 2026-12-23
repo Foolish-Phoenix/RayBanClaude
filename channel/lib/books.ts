@@ -127,7 +127,8 @@ export interface RedoRequest {
   readonly release?: true
   /** Nothing voiced again: chapters in the range not read yet are held (they wait for a later `release` request) */
   readonly hold?: true
-  /** From then on the book is read in the voice cast for this character (instead of Lyra's) */
+  /** From then on the book is read in the voice cast for this character (instead of Lyra's); "narrator" (REDO_NARRATOR)
+   * gives it back to the narrator */
   readonly readBy?: string
 }
 
@@ -209,7 +210,10 @@ export function applyRedoRequests(root: string, raw: unknown, engine?: RedoEngin
   if (todo.length === 0) return []
   const redone = todo.flatMap(r => booksTitled(root, r).map(b => {
     const done = r.hold ? holdFrom(root, b, r.fromTab, r.toTab) : redoFrom(root, b, r.fromTab, r.before, r.release === true, r.toTab)
-    if (r.readBy) writeBook(root, { ...done, readBy: r.readBy, narrator: `${r.readBy}'s voice` })
+    if (r.readBy === C.REDO_NARRATOR) {
+      const { readBy: _readBy, narrator: _narrator, ...own } = done
+      writeBook(root, own)
+    } else if (r.readBy) writeBook(root, { ...done, readBy: r.readBy, narrator: `${r.readBy}'s voice` })
     return `${done.title}${r.hold ? ' held' : ''} from tab ${r.fromTab}${r.toTab ? ` to ${r.toTab}` : ''}${r.readBy ? `, read by ${r.readBy}'s voice` : ''}`
   }))
   markRedoDone(root, todo.map(r => r.id))

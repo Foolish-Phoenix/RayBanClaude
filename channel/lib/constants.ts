@@ -420,6 +420,7 @@ export const HUM_FLOOR = 0.003                   // a hum is clearly audible: ab
 export const HUM_STEP_DB = 4.5                   // words jump more than this between frames; a moan glides
 export const HUM_RUN_S = 0.8                     // a held vowel is shorter; a glide this long is a hum
 export const DB_PER_DECADE = 20
+export const REDO_NARRATOR = 'narrator'          // readBy "narrator" in book-redo.json: the book goes back to the narrator's voice
 export const SAMPLE_TEXT_MAX_CHARS = 20000       // the longest text a voice sample in book-redo.json may have
 export const CHAPTERS_DIR = 'chapters'           // a book's chapter texts and labels
 export const REDO_ID_MAX = 200                   // longest id or title in a book-redo request

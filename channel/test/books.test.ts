@@ -216,6 +216,16 @@ describe('voicing a book again from a tab (one-time requests shipped with the co
     expect(b.chapters.map(c => c.audio)).toEqual(['000.mp3', 'held', '002.mp3', undefined, undefined])
   })
 
+  test('"readBy": "narrator" gives a book back to the narrator\'s voice', () => {
+    const dir = setUp()
+    applyRedoRequests(dir, [{ id: 'tpe-colton', title: 'trailer park', fromTab: 4, readBy: 'Colton' }])
+    expect(applyRedoRequests(dir, [{ id: 'tpe-back', title: 'trailer park', fromTab: 3, readBy: 'narrator' }])).toEqual(['Trailer Park Elves from tab 3, read by narrator\'s voice'])
+    const b = readBook(dir, bookIdFor(SHA))!
+    expect(b.readBy).toBeUndefined()
+    expect(b.narrator).toBeUndefined()
+    expect(b.chapters[2].audio).toBeUndefined()
+  })
+
   test('a sample request makes a one-chapter book from its text, read by a character of another book in their cast voice', () => {
     const dir = setUp()
     writeFileSync(join(dir, bookIdFor(SHA), 'cast.json'), '{"characters":{"Colton":{"gender":"m","age":"adult","manner":"","lines":40,"voice":"m07"}}}')
