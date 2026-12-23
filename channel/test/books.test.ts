@@ -8,7 +8,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import {
   applyRedoRequests, applySampleRequests, markRedoDone, quietRequests, bookIdFor, bookVoice, cleanNarratorUpdate, cleanRedoRequests, deleteBook, fetchFromShare, isBookId, knownFingerprints, listBooks, listShare, mergePosition, parseShareListing,
-  allBooks, readBook, rememberFingerprint, shareConfig, shareError, voicedPercent, writeBook, type Book,
+  allBooks, readBook, rememberFingerprint, shareConfig, shareError, voicedPercent, chapterPercent, writeBook, type Book,
 } from '../lib/books.ts'
 import type { Runner } from '../lib/photo-edit-run.ts'
 
@@ -146,6 +146,10 @@ describe('how much is voiced', () => {
   test('finished chapters by their length, plus the done share of the current one', () => {
     expect(voicedPercent(three)).toBe(10)
     expect(voicedPercent(three, { chapter: 1, done: 1, total: 2 })).toBe(25)
+    expect(chapterPercent(3, 12)).toBe(25)
+    expect(chapterPercent(12, 12)).toBe(100)
+    expect(chapterPercent(13, 12)).toBe(100)
+    expect(chapterPercent(1, 0)).toBe(0)
     expect(voicedPercent(three, { chapter: 1, done: 2, total: 2 })).toBe(40)
   })
 

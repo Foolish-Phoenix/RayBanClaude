@@ -48,6 +48,13 @@ export interface Book {
   readonly position?: BookPosition
   /** While chapters are voiced: how much of the book is done, 0–100 (by text length); gone once it is ready */
   readonly progress?: number
+  /** While a chapter is voiced: how much of that chapter is done, 0–100 (by pieces); gone once it is read */
+  readonly chapterProgress?: number
+}
+
+/** A chapter's share done, 0–100, from its pieces: 3 of 12 → 25 */
+export function chapterPercent(done: number, total: number): number {
+  return total > 0 ? Math.min(C.PERCENT, Math.floor(Math.min(done, total) / total * C.PERCENT)) : 0
 }
 
 /**
@@ -176,7 +183,7 @@ export function redoFrom(root: string, book: Book, fromTab: number, before?: str
     const { audio: _audio, seconds: _seconds, held: _held, ...rest } = c
     return rest
   })
-  const { failedAt: _failedAt, error: _error, progress: _progress, ...rest } = book
+  const { failedAt: _failedAt, error: _error, progress: _progress, chapterProgress: _chapterProgress, ...rest } = book
   return writeBook(root, { ...rest, status: 'rendering', chapters })
 }
 

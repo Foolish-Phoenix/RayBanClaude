@@ -24,7 +24,7 @@ import { spokenForm } from './speech.ts'
 import { findCover, type Download } from './book-cover.ts'
 import { ebookFields, withoutBookExt, type BookFormat } from './book-format.ts'
 import {
-  allBooks, bookDir, bookIdFor, isBookId, knownFingerprints, readBook, rememberFingerprint, voicedPercent, writeBook, type Book,
+  allBooks, bookDir, bookIdFor, isBookId, knownFingerprints, readBook, rememberFingerprint, voicedPercent, chapterPercent, writeBook, type Book,
   type BookChapter,
 } from './books.ts'
 import { PDFINFO_FIELD, WHITESPACE_RUN } from './patterns.ts'
@@ -282,14 +282,16 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     return renderParts(parts, i + 1, work, [...files, { file, pause: part.pause, beat: part.beat }], onPart, polish)
   }
 
-  /** Saves the book's voiced share whenever it reaches a new whole percent (the app shows it) */
+  /** Saves the book's and the chapter's voiced share whenever either reaches a new whole percent (the app shows both) */
   const progressSaver = (book: Book, chapter: number, total: number): ((done: number) => void) => {
-    const shown = { percent: book.progress ?? -1 }
+    const shown = { percent: book.progress ?? -1, chapter: -1 }
     return done => {
       const percent = voicedPercent(book, { chapter, done, total })
-      if (percent <= shown.percent) return
-      shown.percent = percent
-      save({ ...(readBook(root, book.id) ?? book), progress: percent })
+      const inChapter = chapterPercent(done, total)
+      if (percent <= shown.percent && inChapter <= shown.chapter) return
+      shown.percent = Math.max(percent, shown.percent)
+      shown.chapter = inChapter
+      save({ ...(readBook(root, book.id) ?? book), progress: shown.percent, chapterProgress: inChapter })
     }
   }
 
@@ -336,13 +338,14 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const seconds = Number.parseFloat(probe.stdout)
     rmSync(work, { recursive: true, force: true })
     const done: BookChapter = { ...chapter, audio: audioName, ...(Number.isFinite(seconds) ? { seconds } : {}) }
-    const voiced = { ...book, chapters: book.chapters.map((c, i) => (i === n ? done : c)) }
+    const { chapterProgress: _chapterProgress, ...rest } = book
+    const voiced = { ...rest, chapters: book.chapters.map((c, i) => (i === n ? done : c)) }
     return { ...voiced, progress: voicedPercent(voiced) }
   }
 
   const renderFrom = async (book: Book, n: number, cast?: CastVoices): Promise<void> => {
     if (n >= book.chapters.length) {
-      const { failedAt: _f, error: _e, progress: _p, ...rest } = book
+      const { failedAt: _f, error: _e, progress: _p, chapterProgress: _c, ...rest } = book
       save({ ...rest, status: 'ready' })
       return
     }

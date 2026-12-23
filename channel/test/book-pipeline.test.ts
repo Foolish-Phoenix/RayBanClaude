@@ -102,6 +102,11 @@ describe('book pipeline', () => {
     expect(shares).toEqual([...shares].sort((a, b) => a - b))
     expect(shares.at(-1)).toBe(100)
     expect(readBook(f.deps.root, (added as { id: string }).id)!.progress).toBeUndefined()
+    // the chapter being read has its own share too, and it is gone once the book is ready
+    const inChapter = f.updates.flatMap(([b]) => (b.chapterProgress === undefined ? [] : [b.chapterProgress]))
+    expect(inChapter.length).toBeGreaterThan(0)
+    expect(inChapter.every(n => n >= 0 && n <= 100)).toBe(true)
+    expect(readBook(f.deps.root, (added as { id: string }).id)!.chapterProgress).toBeUndefined()
   })
 
   test('a listening position the app saves while a chapter is voiced is kept', async () => {
