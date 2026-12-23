@@ -424,6 +424,30 @@ describe('words the Qwen reader says wrong', () => {
 })
 
 describe('cuts through a breath', () => {
+  test('her voice trailing off into a shortened pause is kept, not cut short', () => {
+    const rate = 24000
+    const data = Buffer.alloc(rate * 3 * 2)
+    for (let i = 0; i < rate * 3; i++) {
+      const t = i / rate
+      // voice to 0.75 s, then a soft tail fading out over 0.6 s (below "faint"), silence, voice again from 2.25 s
+      const amp = t < 0.75 || t > 2.25 ? 8000 : t < 1.35 ? 400 * (1 - (t - 0.75) / 0.6) : 0
+      data.writeInt16LE(Math.round(amp * Math.sin(2 * Math.PI * 220 * t)), i * 2)
+    }
+    const head = Buffer.alloc(44)
+    head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8); head.write('fmt ', 12)
+    head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24)
+    head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40)
+    const out = tightenGaps(Buffer.concat([head, data]), [{ from: 0.75, to: 2.25, max: 0.6 }])
+    // 0.35 s into the tail she is still heard fading (cutting halfway into the kept 0.6 s silenced her here)
+    const rms = (buf: Buffer, from: number, to: number): number => {
+      const values = Array.from({ length: Math.round((to - from) * rate) }, (_, i) => buf.readInt16LE(44 + (Math.round(from * rate) + i) * 2))
+      return Math.sqrt(values.reduce((sum, v) => sum + v * v, 0) / values.length)
+    }
+    const original = Buffer.concat([head, data])
+    expect(rms(out, 0.8, 0.95)).toBeCloseTo(rms(original, 0.8, 0.95), 0)
+    expect(rms(out, 1.08, 1.12)).toBeGreaterThan(0.3 * rms(original, 1.08, 1.12))
+  })
+
   test('a shortened pause dips to silence at its cut instead of jumping', () => {
     const rate = 24000
     const seconds = 3

@@ -470,6 +470,10 @@ export const QUIET_ISLAND_MAX_S = 0.5           // a sound this short alone betw
 export const QUIET_ISLAND_BELOW_DB = 15          // …and this far under the usual voice is noise (blips left at −30…−43 dBFS; words −10…−18)
 export const JOIN_EDGE_S = 0.06                  // silence kept where a sentence runs on from one piece into the next (both sides: ~0.12 s)
 export const QUIET_FADE_S = 0.01                 // fade into and out of a silenced pause, so it does not click
+// Where a long pause is shortened, most of what is kept is its start (her voice trailing off), and that tail fades out
+// slowly: a 10 ms fade in the middle of the cut cut her off ("the audio abruptly stops instead of slowing to an end")
+export const GAP_KEEP_TAIL_SHARE = 0.7          // share of the kept pause before the cut (the rest is before the next word)
+export const GAP_TAIL_FADE_S = 0.12             // the fade-out before the cut
 export const PACE_SAMPLES = 200                  // clean takes kept to learn Lyra's pace
 export const PACE_MIN_SAMPLES = 20               // learnt pace used from this many on
 export const PACE_ALLOWANCE = 1.5                // a take may be this much slower than Lyra's usual pace…
