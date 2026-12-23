@@ -422,3 +422,29 @@ describe('words the Qwen reader says wrong', () => {
     expect(qwenSaid('He closed the closet.')).toBe('He closed the closet.')
   })
 })
+
+describe('cuts through a breath', () => {
+  test('a shortened pause dips to silence at its cut instead of jumping', () => {
+    const rate = 24000
+    const seconds = 3
+    const data = Buffer.alloc(rate * seconds * 2)
+    for (let i = 0; i < rate * seconds; i++) {
+      const t = i / rate
+      // voice, a 1.5 s breathy pause (faint noise-like tone), voice
+      const amp = t < 0.75 || t > 2.25 ? 8000 : 60
+      data.writeInt16LE(Math.round(amp * Math.sin(2 * Math.PI * (t < 0.75 || t > 2.25 ? 220 : 3000) * t)), i * 2)
+    }
+    const head = Buffer.alloc(44)
+    head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8); head.write('fmt ', 12)
+    head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24)
+    head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40)
+    const wav = Buffer.concat([head, data])
+    const out = tightenGaps(wav, [{ from: 0.75, to: 2.25, max: 0.3 }])
+    expect(wavSeconds(out)!).toBeLessThan(2)
+    // the largest step between two samples anywhere in the quiet stretch stays small (no jump at the cut)
+    const samples = (out.length - 44) / 2
+    const steps = Array.from({ length: samples - 1 }, (_, i) => Math.abs(out.readInt16LE(44 + (i + 1) * 2) - out.readInt16LE(44 + i * 2)))
+    const quietSteps = steps.slice(Math.round(0.8 * rate), Math.round(1.0 * rate))
+    expect(Math.max(...quietSteps)).toBeLessThan(60)
+  })
+})

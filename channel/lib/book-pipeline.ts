@@ -240,8 +240,8 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       return file
     }
     const wav = join(work, `${pad(i)}.wav`)
-    // a character's voice is a reader recorded at home: rumble and mic pops out, faded so its cut edges never click
-    writeFileSync(wav, character ? fadeEdges(quietPauses(audio)) : quietPauses(audio))
+    // faded so a cut edge never clicks (a character's voice is a reader recorded at home: rumble and mic pops out too)
+    writeFileSync(wav, fadeEdges(quietPauses(audio)))
     const filters = [...(polish ? [C.BOOK_VOICE_POLISH] : []), ...(character ? [C.CAST_PIECE_FILTER] : [])]
     const made = await run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, ...(filters.length > 0 ? ['-af', filters.join(',')] : []), '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, file],
       C.FFMPEG_TIMEOUT_MS)

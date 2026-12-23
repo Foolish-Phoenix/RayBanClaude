@@ -535,8 +535,20 @@ export function tightenGaps(audio: Buffer, gaps: readonly WordGap[]): Buffer {
   const samples = (pcm.buf.length - pcm.data) / C.PCM16_BYTES
   const at = (seconds: number): number => Math.min(samples, Math.max(0, Math.round(seconds * pcm.rate)))
   const edges = [0, ...cuts.flatMap(([a, b]) => [at(a), at(b)]), samples]
-  const pieces = Array.from({ length: edges.length / 2 }, (_, k) =>
-    pcm.buf.subarray(pcm.data + edges[2 * k]! * C.PCM16_BYTES, pcm.data + edges[2 * k + 1]! * C.PCM16_BYTES))
+  // each cut dips to silence over QUIET_FADE_S on both sides: a cut through a breath (velvet breathes in her pauses)
+  // scratched without it
+  const fade = Math.max(1, Math.round(pcm.rate * C.QUIET_FADE_S))
+  const pieces = Array.from({ length: edges.length / 2 }, (_, k) => {
+    const piece = Buffer.from(pcm.buf.subarray(pcm.data + edges[2 * k]! * C.PCM16_BYTES, pcm.data + edges[2 * k + 1]! * C.PCM16_BYTES))
+    const count = piece.length / C.PCM16_BYTES
+    const scale = (i: number, gain: number): void => { piece.writeInt16LE(Math.round(piece.readInt16LE(i * C.PCM16_BYTES) * gain), i * C.PCM16_BYTES) }
+    const n = Math.min(fade, Math.floor(count / 2))
+    for (let i = 0; i < n; i++) {
+      if (k > 0) scale(i, i / n)
+      if (k < edges.length / 2 - 1) scale(count - 1 - i, i / n)
+    }
+    return piece
+  })
   const out = Buffer.concat([Buffer.from(pcm.buf.subarray(0, pcm.data)), ...pieces])
   out.writeUInt32LE(out.length - pcm.data, pcm.data - CHUNK_SIZE_BYTES)
   out.writeUInt32LE(out.length - CHUNK_HEADER_BYTES, C.WAV_RIFF_SIZE_OFFSET)
