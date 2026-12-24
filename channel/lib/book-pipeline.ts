@@ -66,7 +66,7 @@ export interface PipelineDeps {
   readonly chunkChars?: number
   /** How the voice reading now wants its pieces (asked per chapter); none → `chunkChars`, with quotes rated by level.
    * Without levels (OmniVoice), a quote stays in one piece with its sentence. */
-  readonly voiceStyle?: () => { chunkChars: number, levels: boolean, polish?: boolean, cast?: boolean }
+  readonly voiceStyle?: () => { chunkChars: number, levels: boolean, polish?: boolean, cast?: boolean, ellipsisBeats?: boolean }
   /** Why the last voice request failed, in a few plain words ("the PC answered HTTP 500"), or '' */
   readonly voiceProblem?: () => string
 }
@@ -325,7 +325,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const labels = await chapterLabels(book.id, n, marked, cast ? Object.keys(cast.voices) : [])
     const style = deps.voiceStyle?.() ?? { chunkChars: deps.chunkChars ?? C.BOOK_CHUNK_CHARS, levels: true }
     const breaks = style.cast ? await chapterBreaks(book.id, n, marked) : undefined
-    const pieces = voicePieces(marked, style.levels ? labels : { ...labels, quotes: {} }, style.chunkChars, cast, breaks)
+    const pieces = voicePieces(marked, style.levels ? labels : { ...labels, quotes: {} }, style.chunkChars, cast, breaks, style.ellipsisBeats ?? true)
     const files = await renderParts(pieces, 0, work, [], progressSaver(book, n, pieces.length), style.polish ?? true)
     if (!files) return null
     const silence = files.some(f => f.pause) && files[0]

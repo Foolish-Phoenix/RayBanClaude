@@ -265,3 +265,10 @@ describe('voicePieces with a cast', () => {
     ])
   })
 })
+
+describe('ellipses for the Qwen reader', () => {
+  test('without ellipsis beats a trailing-off stays in its piece and no silence follows', () => {
+    const pieces = voicePieces(markChapter('I don’t… know. Maybe… later.'), NONE, 600, undefined, undefined, false)
+    expect(pieces).toEqual([{ text: 'I don’t… know. Maybe… later.', level: 1, pause: false, beat: false }])
+  })
+})

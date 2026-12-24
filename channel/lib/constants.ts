@@ -357,7 +357,8 @@ export const QWEN_CLOSE_NEAR = 'clohss'  // "so close to him"
 // velvet's pauses (the Qwen reader, lean): her own timing stays, only plainly overlong pauses are cut (the user: Lyra's
 // limits cut her short, and cut pauses "abruptly stop instead of slowing to an end")
 export const QWEN_GAP_WORD_S = 0.8      // between two words of a phrase
-export const QWEN_GAP_PHRASE_S = 1.0    // after a comma, semicolon, colon or dash
+export const QWEN_GAP_LIST_S = 0.35     // after a comma in a list: quick beats, not full stops
+export const QWEN_GAP_PHRASE_S = 1.0    // after a comma, semicolon, colon, dash or ellipsis
 export const QWEN_GAP_SENTENCE_S = 1.2  // between two sentences, and at a natural break
 export const OMNIVOICE_MODEL_FEATURE = 'model='     // "model=lyra-relaxed": the retrained model the PC runs (BOOK_OMNIVOICE_MODEL must match)
 export const OMNIVOICE_MIN_GUIDANCE = 1
@@ -445,6 +446,8 @@ export const BOOK_VOICE_POLISH = 'highpass=f=80,equalizer=f=3500:t=q:w=1.2:g=2.5
 export const HELD_AUDIO = 'held'                 // a held chapter's audio field: kept back, not voiced until released
 export const GAP_MAX_WORD_S = 0.1               // the longest silence between two words of a phrase (the user's pick: 0.05 was a touch too tight)
 export const GAP_MAX_BREAK_S = 0.7              // …at a natural break between word strings: her own pause stays, up to a sentence pause
+export const GAP_MAX_LIST_S = 0.2               // …after a comma in a list ("oranges, pears, and plums"): a quick beat
+export const LIST_ITEM_WORDS = 3                 // a list's items are this many words at most
 export const GAP_MAX_PHRASE_S = 0.35            // …after a comma, semicolon, colon or dash
 export const GAP_MAX_SENTENCE_S = 0.7           // …between two sentences in one piece
 export const BREAK_MARK_CHAR = '|'                // marks a natural break in the text Whisper checks

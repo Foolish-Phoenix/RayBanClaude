@@ -165,7 +165,7 @@ const joinPieces = (a: string, b: string): string => (CLOSING_PUNCTUATION.includ
  * characters; the pause follows a paragraph's last piece (not the chapter's last). Without labels every paragraph is
  * one run at the narration level – the reading of before.
  */
-export function voicePieces(marked: MarkedChapter, labels: Labels, max: number, cast?: CastVoices, breaks?: Breaks): VoicePiece[] {
+export function voicePieces(marked: MarkedChapter, labels: Labels, max: number, cast?: CastVoices, breaks?: Breaks, ellipsisBeats = true): VoicePiece[] {
   /** A quote's voice and speed, with a cast only (Chatterbox and Kokoro read as before) */
   const castOf = (quote: number | null): { voice?: string; speed?: number } => {
     if (!cast) return {}
@@ -197,7 +197,8 @@ export function voicePieces(marked: MarkedChapter, labels: Labels, max: number, 
       .filter(r => r.text !== '')
       .reduce<Run[]>(merge, [])
     const pieces = runs
-      .flatMap(r => speechChunks(r.text, max).flatMap(c => c.split(ELLIPSIS_BREAK)).map((text): Run => ({ ...r, text })))
+      // an ellipsis is a piece end with a beat after it, unless it weighs as a comma (`ellipsisBeats` off: the Qwen reader)
+      .flatMap(r => speechChunks(r.text, max).flatMap(c => (ellipsisBeats ? c.split(ELLIPSIS_BREAK) : [c])).map((text): Run => ({ ...r, text })))
       .reduce<Run[]>(mergeLoose, [])
       .filter(p => SPEAKABLE.test(p.text))
     const lastParagraph = i === marked.length - 1
@@ -206,7 +207,7 @@ export function voicePieces(marked: MarkedChapter, labels: Labels, max: number, 
       const { text, level, ...voiced } = p
       const plain = unbroken(text)
       const said = cast?.names ? withNames(plain, cast.names) : plain
-      return { text, level, ...voiced, ...(said === text ? {} : { said }), pause, beat: !pause && j < pieces.length - 1 && TRAILING_ELLIPSIS.test(p.text) }
+      return { text, level, ...voiced, ...(said === text ? {} : { said }), pause, beat: ellipsisBeats && !pause && j < pieces.length - 1 && TRAILING_ELLIPSIS.test(p.text) }
     })
   })
 }

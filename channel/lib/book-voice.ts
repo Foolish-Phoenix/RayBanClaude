@@ -560,7 +560,8 @@ export type Ear = (audio: Buffer) => Promise<Heard[] | null>
 
 /** Lyra's pause limit (GAP_MAX_*) → velvet's, longer: her breaths stay, only overlong pauses go */
 function velvetLimit(max: number): number {
-  return max <= C.GAP_MAX_WORD_S ? C.QWEN_GAP_WORD_S : max <= C.GAP_MAX_PHRASE_S ? C.QWEN_GAP_PHRASE_S : C.QWEN_GAP_SENTENCE_S
+  return max <= C.GAP_MAX_WORD_S ? C.QWEN_GAP_WORD_S : max <= C.GAP_MAX_LIST_S ? C.QWEN_GAP_LIST_S
+    : max <= C.GAP_MAX_PHRASE_S ? C.QWEN_GAP_PHRASE_S : C.QWEN_GAP_SENTENCE_S
 }
 
 /**

@@ -5,7 +5,7 @@
  */
 
 import * as C from './constants.ts'
-import { PHRASE_BREAK, SENTENCE_END, WORD_TOKEN } from './patterns.ts'
+import { ELLIPSIS_GAP, PHRASE_BREAK, SENTENCE_END, WORD_TOKEN } from './patterns.ts'
 
 /** A word Whisper heard, with its start and end in seconds */
 export interface Heard { readonly word: string; readonly start: number; readonly end: number }
@@ -37,12 +37,12 @@ export interface WordGap { readonly from: number; readonly to: number; readonly 
  */
 export function wordGaps(text: string, heard: readonly Heard[]): WordGap[] {
   const found = [...text.matchAll(WORD_TOKEN)]
-  const limits = found.map((m, i) => {
-    const next = found[i + 1]
-    const gap = text.slice(m.index! + m[0].length, next ? next.index : text.length)
-    return SENTENCE_END.test(gap) ? C.GAP_MAX_SENTENCE_S : gap.includes(C.BREAK_MARK_CHAR) ? C.GAP_MAX_BREAK_S
-      : PHRASE_BREAK.test(gap) ? C.GAP_MAX_PHRASE_S : C.GAP_MAX_WORD_S
-  })
+  const gapsAfter = found.map((m, i) => text.slice(m.index! + m[0].length, found[i + 1] ? found[i + 1]!.index : text.length))
+  const lists = listCommas(gapsAfter)
+  const limits = gapsAfter.map((gap, i) =>
+    ELLIPSIS_GAP.test(gap) ? C.GAP_MAX_PHRASE_S : SENTENCE_END.test(gap) ? C.GAP_MAX_SENTENCE_S
+      : gap.includes(C.BREAK_MARK_CHAR) ? C.GAP_MAX_BREAK_S : lists.has(i) ? C.GAP_MAX_LIST_S
+        : PHRASE_BREAK.test(gap) ? C.GAP_MAX_PHRASE_S : C.GAP_MAX_WORD_S)
   const said = heard.map(h => [...h.word.matchAll(WORD_TOKEN)].map(m => normal(m[0])).join(' '))
   const pairs = matchInOrder(textWords(text).map(w => w.word), said)
   return heard.slice(0, -1).map((h, k): WordGap => {
@@ -53,6 +53,21 @@ export function wordGaps(text: string, heard: readonly Heard[]): WordGap[] {
       : Math.max(C.GAP_MAX_WORD_S, ...limits.slice(before ? before[0] : 0, after ? after[0] : limits.length))
     return { from: h.end, to: heard[k + 1]!.start, max }
   })
+}
+
+/**
+ * The word gaps that are commas in a list: a comma with a short item (LIST_ITEM_WORDS at most) on each side, next to
+ * another such comma ("oranges, pears, and plums" - both commas; "She stopped, and he left" - no list)
+ */
+function listCommas(gaps: readonly string[]): Set<number> {
+  const breaks = gaps.flatMap((g, i) => (PHRASE_BREAK.test(g) || SENTENCE_END.test(g) ? [i] : []))
+  const short = breaks.flatMap((b, k) => {
+    const before = b - (k > 0 ? breaks[k - 1]! : -1)
+    const after = (k + 1 < breaks.length ? breaks[k + 1]! : gaps.length - 1) - b
+    return gaps[b]!.trim().startsWith(',') && before <= C.LIST_ITEM_WORDS && after <= C.LIST_ITEM_WORDS ? [k] : []
+  })
+  const inRun = short.filter(k => short.includes(k - 1) || short.includes(k + 1))
+  return new Set(inRun.map(k => breaks[k]!))
 }
 
 /** The words of `a` and `b` that match in order (longest common run): pairs of indexes */

@@ -96,3 +96,22 @@ describe('wordGaps', () => {
     expect(wordGaps('Go home now', misheard)).toEqual([{ from: 0.3, to: 0.4, max: 0.1 }, { from: 0.6, to: 0.7, max: 0.1 }])
   })
 })
+
+describe('list commas and ellipses', () => {
+  /** Whisper hearing every word of `text` in a row, 0.3 s each with 0.5 s between */
+  const heardAll = (text: string): Heard[] =>
+    [...text.matchAll(/[\p{L}\p{N}’']+/gu)].map((m, i) => ({ word: m[0], start: i * 0.8, end: i * 0.8 + 0.3 }))
+  const limits = (text: string): number[] => wordGaps(text, heardAll(text)).map(g => g.max)
+
+  test('commas in a list get a quick beat; a comma between clauses does not', () => {
+    // oranges, pears, and plums: both list commas short
+    expect(limits('She bought oranges, pears, and plums.')).toEqual([0.1, 0.1, 0.2, 0.2, 0.1])
+    // one comma before "and he left" is a clause, not a list
+    expect(limits('She stopped, and he left.')).toEqual([0.1, 0.35, 0.1, 0.1])
+  })
+
+  test('an ellipsis weighs as a comma', () => {
+    expect(limits('I don’t… know.')).toEqual([0.1, 0.35])
+    expect(limits('Wait...what?')).toEqual([0.35])
+  })
+})

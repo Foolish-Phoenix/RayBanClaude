@@ -463,6 +463,11 @@ export const POSSESSIVE_END = /['’]s$/
 // https://regex101.com/?flavor=javascript&regex=%5B%2C%3B%3A%E2%80%94%E2%80%93%5D&flags=&testString=Well%2C%20I%0Aone%3B%20two%0Anote%3A%20this%0Aand%E2%80%94%20then%0AI%20think%20so
 export const PHRASE_BREAK = /[,;:—–]/
 
+// An ellipsis between two words: "…" or three full stops. It weighs as much as a comma (the user, 2026-12-24).
+// Matches "… " in "I don’t… know", "..." in "Wait...what"; rejects ". " and ", ".
+// https://regex101.com/?flavor=javascript&regex=%E2%80%A6%7C%5C.%7B3%7D&flags=&testString=I%20don%E2%80%99t%E2%80%A6%20know%0AWait...what%0AThe%20end.%0AWell%2C%20I
+export const ELLIPSIS_GAP = /…|\.{3}/
+
 // A natural break mark between two words ("couch| trying"): where a reader pauses without punctuation. Matches the "|"
 // in "couch| trying" and "road| had"; rejects "no bar here". Global: every mark is removed before the voice reads.
 // https://regex101.com/?flavor=javascript&regex=%5C%7C&flags=&testString=couch%7C%20trying%0Aroad%7C%20had%0Ano%20bar%20here

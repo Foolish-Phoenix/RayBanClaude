@@ -885,7 +885,10 @@ const bookPipeline = createPipeline({
   // no polish either – the user chose its raw sound (the treble lift made it crisper still)
   // the Qwen reader reads whole paragraphs (lean): larger pieces
   voiceStyle: () => (bookEngineNow() === 'omnivoice'
-    ? { chunkChars: BOOK_OMNIVOICE && !takesNameSounds(BOOK_OMNIVOICE) ? C.QWEN_CHUNK_CHARS : C.OMNIVOICE_CHUNK_CHARS, levels: false, polish: false, cast: true }
+    ? (BOOK_OMNIVOICE && !takesNameSounds(BOOK_OMNIVOICE)
+      // velvet: an ellipsis weighs as a comma (no piece end, no beat of silence after it)
+      ? { chunkChars: C.QWEN_CHUNK_CHARS, levels: false, polish: false, cast: true, ellipsisBeats: false }
+      : { chunkChars: C.OMNIVOICE_CHUNK_CHARS, levels: false, polish: false, cast: true })
     : { chunkChars: BOOK_ON_PC ? C.CHATTERBOX_CHUNK_CHARS : C.BOOK_CHUNK_CHARS, levels: true }),
   ebookReady: () => Bun.which('ebook-convert') !== null && Bun.which('ebook-meta') !== null,
   onUpdate: (book, firstPlayable) => {
