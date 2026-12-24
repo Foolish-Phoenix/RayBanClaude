@@ -367,7 +367,8 @@ export const OMNIVOICE_CHUNK_CHARS = 450         // a paragraph in one piece whe
 /**
  * velvet's words end within 40-60 ms into dead silence (Qwen's own output; a narrator takes 150-250 ms): three faint
  * reflections within a tenth of a second let each word trail off over about 150 ms - a small dry room, no echo heard.
- * The user chose it from a before/after clip, without the room tone that was tried with it (it sounded like static).
+ * The user chose it from a before/after clip, without the room tone that was tried with it (it sounded like static),
+ * then heard a room echo in it: not used until a subtler one is chosen.
  */
 export const QWEN_DECAY_FILTER = 'aecho=1.0:0.88:28|61|97:0.16|0.09|0.05'
 export const QWEN_CHUNK_CHARS = 650              // the Qwen reader reads a request in one go (up to 700): most paragraphs whole
