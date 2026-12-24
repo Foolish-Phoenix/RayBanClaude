@@ -341,8 +341,9 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const audioName = `${pad(n)}.mp3`
     const out = join(dir, AUDIO, audioName)
     // encoded once, as a whole (copying MP3 frames from piece to piece blipped at the joins)
-    // a voice's finishing filter (velvet: words trail off) goes on the whole chapter as it is encoded
-    const finish = style.finish ? ['-af', style.finish] : []
+    // a voice's finishing filter graph (velvet: words trail off, a hush in the pauses) goes on the whole chapter as it
+    // is encoded; the graph labels its result [out]
+    const finish = style.finish ? ['-filter_complex', style.finish, '-map', '[out]'] : []
     const joined = await run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...finish, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, out], C.FFMPEG_TIMEOUT_MS)
     if (!joined.ok || !existsSync(out)) return null
     const probe = await run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out], C.FFMPEG_TIMEOUT_MS)

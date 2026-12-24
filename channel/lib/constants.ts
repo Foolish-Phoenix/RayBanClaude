@@ -365,12 +365,15 @@ export const OMNIVOICE_MIN_GUIDANCE = 1
 export const OMNIVOICE_MAX_GUIDANCE = 4
 export const OMNIVOICE_CHUNK_CHARS = 450         // a paragraph in one piece where it fits (about 30 s – OmniVoice splits longer audio itself)
 /**
- * velvet's words end within 40-60 ms into dead silence (Qwen's own output; a narrator takes 150-250 ms): three faint
- * reflections within a tenth of a second let each word trail off over about 150 ms - a small dry room, no echo heard.
- * The user chose it from a before/after clip, without the room tone that was tried with it (it sounded like static),
- * then heard a room echo in it: not used until a subtler one is chosen.
+ * velvet's chapters as the user chose them (2026-12-24, from 7-lean-warmer polished). Her words end within 40-60 ms
+ * into dead silence (a narrator takes 150-250 ms): reflections within 26 ms at half the strength let them trail off
+ * without a room (out to 97 ms was heard as an echo); a faint room tone (about -68 dB, white noise through a gentle
+ * low-pass) makes the pauses a hush, not digital silence (-60 dB was static, -80 dead silence). A filter graph over
+ * the joined chapter (input 0), its result labelled [out]
  */
-export const QWEN_DECAY_FILTER = 'aecho=1.0:0.88:28|61|97:0.16|0.09|0.05'
+export const QWEN_FINISH_FILTER = '[0:a]aecho=1.0:0.95:9|17|26:0.10|0.06|0.035[v];'
+  + 'anoisesrc=color=white:amplitude=0.0027:sample_rate=24000,lowpass=f=500:poles=1[n];'
+  + '[v][n]amix=inputs=2:duration=first:normalize=0[out]'
 export const QWEN_CHUNK_CHARS = 650              // the Qwen reader reads a request in one go (up to 700): most paragraphs whole
 export const OMNIVOICE_MIN_SPEED = 0.5           // BOOK_OMNIVOICE_SPEED: 1 is her own pace
 export const OMNIVOICE_MAX_SPEED = 2

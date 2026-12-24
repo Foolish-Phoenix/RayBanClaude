@@ -892,7 +892,7 @@ const bookPipeline = createPipeline({
   voiceStyle: () => (bookEngineNow() === 'omnivoice'
     ? (BOOK_OMNIVOICE && !takesNameSounds(BOOK_OMNIVOICE)
       // velvet: an ellipsis weighs as a comma (no piece end, no beat of silence after it)
-      ? { chunkChars: C.QWEN_CHUNK_CHARS, levels: false, polish: false, cast: true, ellipsisBeats: false }
+      ? { chunkChars: C.QWEN_CHUNK_CHARS, levels: false, polish: false, cast: true, ellipsisBeats: false, finish: C.QWEN_FINISH_FILTER }
       : { chunkChars: C.OMNIVOICE_CHUNK_CHARS, levels: false, polish: false, cast: true })
     : { chunkChars: BOOK_ON_PC ? C.CHATTERBOX_CHUNK_CHARS : C.BOOK_CHUNK_CHARS, levels: true }),
   ebookReady: () => Bun.which('ebook-convert') !== null && Bun.which('ebook-meta') !== null,
