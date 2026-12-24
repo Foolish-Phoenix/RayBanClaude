@@ -353,7 +353,7 @@ export const QWEN_MODEL_PREFIX = 'qwen-'
 /** Words the Qwen reader says wrong, spelled the way they sound (the user, 2026-12-23); the PC's reader does the same */
 export const QWEN_SAY: Readonly<Record<string, string>> = { agatha: 'aggatha' }
 export const QWEN_CLOSE_VERB = 'cloze'   // "close the door" (she said "clos", like "clause")
-export const QWEN_CLOSE_NEAR = 'clohss'  // "so close to him"
+export const QWEN_CLOSE_NEAR = 'cloase'  // "so close to him" (the user picked it by ear, velvet-say 2026-12-24; "clohss" still came out "clos")
 // velvet's pauses (the Qwen reader, lean): her own timing stays, only plainly overlong pauses are cut (the user: Lyra's
 // limits cut her short, and cut pauses "abruptly stop instead of slowing to an end")
 export const QWEN_GAP_WORD_S = 0.8      // between two words of a phrase

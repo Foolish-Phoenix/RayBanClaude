@@ -418,7 +418,7 @@ describe('words the Qwen reader says wrong', () => {
     expect(qwenSaid("Agatha smiled at agatha's cat.")).toBe("Aggatha smiled at aggatha's cat.")
     expect(qwenSaid('Close the door, then she would close it again.')).toBe('Cloze the door, then she would cloze it again.')
     expect(qwenSaid('He tried to close the gap.')).toBe('He tried to cloze the gap.')
-    expect(qwenSaid('So close to him, close enough, close by. CLOSE!')).toBe('So clohss to him, clohss enough, clohss by. CLOHSS!')
+    expect(qwenSaid('So close to him, close enough, close by. CLOSE!')).toBe('So cloase to him, cloase enough, cloase by. CLOASE!')
     expect(qwenSaid('He closed the closet.')).toBe('He closed the closet.')
   })
 })

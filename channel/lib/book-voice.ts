@@ -127,7 +127,7 @@ const CLOSE_WORD = /\bclose\b/gi
 const sameCase = (word: string, sound: string): string =>
   word === word.toUpperCase() && word.length > 1 ? sound.toUpperCase() : word[0] === word[0]!.toUpperCase() ? sound[0]!.toUpperCase() + sound.slice(1) : sound
 
-/** The text with words the Qwen reader says wrong respelled: Agatha, "close" (cloze / clohss) */
+/** The text with words the Qwen reader says wrong respelled: Agatha, "close" (cloze / cloase) */
 export function qwenSaid(text: string): string {
   const named = Object.entries(C.QWEN_SAY).reduce((t, [word, sound]) => t.replace(new RegExp(`\\b${word}\\b`, 'gi'), w => sameCase(w, sound)), text)
   return named.replace(CLOSE_VERB, w => sameCase(w, C.QWEN_CLOSE_VERB)).replace(CLOSE_WORD, w => sameCase(w, C.QWEN_CLOSE_NEAR))
