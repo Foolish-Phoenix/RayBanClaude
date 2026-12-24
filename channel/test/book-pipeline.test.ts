@@ -583,6 +583,21 @@ describe('book pipeline', () => {
       expect(prompts.filter(q => q.includes('ARPAbet'))).toHaveLength(1)
     })
 
+    test("a voice gone from the bank (Lyra's readers, replaced by velvet doing the voices) is cast again", async () => {
+      const { f, voiced } = castFake()
+      const p = createPipeline(f.deps)
+      const id = ((await p.add(pdf(), 'hobbit.pdf')) as { id: string }).id
+      await p.idle()
+      writeBook(f.deps.root, redoFrom(f.deps.root, readBook(f.deps.root, id)!, 1))
+      voiced.length = 0
+      const VELVET: BankVoice[] = [{ id: 'f21', gender: 'female', describe: 'young woman, bright and quick', notes: 'velvet doing the voice' }]
+      const again = createPipeline({ ...f.deps, cast: { bank: async () => VELVET, ask: async () => '{"Anne":"f21"}' } })
+      again.resume()
+      await again.idle()
+      expect(JSON.parse(readFileSync(join(f.deps.root, id, 'cast.json'), 'utf8')).characters.Anne.voice).toBe('f21')
+      expect(voiced).toContainEqual({ text: '“Hi!”', voice: 'bank-f21', speed: 1.15 })
+    })
+
     test('without a bank Lyra reads every character, each quote still at its pace, names still with their sounds', async () => {
       const said: (string | undefined)[] = []
       const { f, voiced } = castFake({

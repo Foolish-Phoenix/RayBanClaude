@@ -222,7 +222,11 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const tallied = tally(labelled.all)
     const bank = deps.cast.bank ? await deps.cast.bank() : undefined
     if (bank === null) return null
-    const cast = bank ? await settleCast(existing, tallied, bank, deps.cast.ask) : undefined
+    // a voice no longer in the bank (Lyra's readers, once velvet's characters replace them) is cast again
+    const inBank = new Set((bank ?? []).map(v => v.id))
+    const current = bank ? { characters: Object.fromEntries(Object.entries(existing.characters).map(([name, c]) =>
+      [name, c.voice && !inBank.has(c.voice) ? { ...c, voice: undefined } : c])) } : existing
+    const cast = bank ? await settleCast(current, tallied, bank, deps.cast.ask) : undefined
     if (cast) writeCast(castFile(root, book.id), cast)
     const characters = [...new Set([...Object.keys(existing.characters), ...Object.keys(tallied)])]
     const names = await settleNames(readNames(namesFile(root, book.id)), nameWords(characters), deps.cast.ask)

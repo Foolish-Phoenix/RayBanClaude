@@ -796,7 +796,7 @@ const omnivoiceTts = (config: OmniVoiceConfig, text: string, voice: string = LYR
 
 /** The voice bank's voices on the PC's OmniVoice (for a book's cast); null when it can't be listed – the PC is off, or
  * its server.py is older than the bank (omnivoice-setup.ps1 again) – so the book waits instead of losing its cast */
-async function voiceBank(config: OmniVoiceConfig): Promise<readonly BankVoice[] | null> {
+async function voiceBank(config: OmniVoiceConfig, ownVoices = false): Promise<readonly BankVoice[] | null> {
   try {
     const resp = await fetch(omnivoiceBankUrl(config), { signal: AbortSignal.timeout(C.OMNIVOICE_BANK_TIMEOUT_MS) })
     if (!resp.ok) {
@@ -804,7 +804,11 @@ async function voiceBank(config: OmniVoiceConfig): Promise<readonly BankVoice[] 
       noteBookVoiceProblem(`OmniVoice on the PC has no voice bank yet – run its setup again`)
       return null
     }
-    return parseBank(await resp.json())
+    const raw: unknown = await resp.json()
+    // velvet's cast is velvet doing the voices (the bank names her as its "speaker"); a bank of other readers is not hers
+    // to use: she reads every character herself then
+    const speaker = typeof raw === 'object' && raw !== null ? (raw as { speaker?: unknown }).speaker : undefined
+    return ownVoices && !(typeof speaker === 'string' && speaker !== '') ? [] : parseBank(raw)
   } catch (e) {
     log(`📚 Voice bank: ${errorText(e)}`)
     return null
@@ -872,7 +876,8 @@ const bookPipeline = createPipeline({
   // a cast from the voice bank: OmniVoice only (voiceStyle says when)
   // Lyra reads every character (the user, 2026-12-21: jumping between readers broke the flow); BOOK_CAST=on brings back
   // the cast from the voice bank. Quote paces and name sounds apply either way.
-  ...(BOOK_OMNIVOICE ? { cast: { ...(BOOK_CAST ? { bank: () => voiceBank(BOOK_OMNIVOICE) } : {}), ask: askCast } } : {}),
+  // velvet (the Qwen reader) does the voices herself (the user, 2026-12-24): her cast is always on, from her own bank only
+  ...(BOOK_OMNIVOICE ? { cast: { ...(BOOK_CAST || !takesNameSounds(BOOK_OMNIVOICE) ? { bank: () => voiceBank(BOOK_OMNIVOICE, !takesNameSounds(BOOK_OMNIVOICE)) } : {}), ask: askCast } } : {}),
   voiceBusy: () => voiceInFlight > 0,
   download: webDownload,
   ttsReady: () => bookEngineNow() !== 'kokoro' || !!tts.openaiUrl,
