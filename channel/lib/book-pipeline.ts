@@ -66,7 +66,7 @@ export interface PipelineDeps {
   readonly chunkChars?: number
   /** How the voice reading now wants its pieces (asked per chapter); none → `chunkChars`, with quotes rated by level.
    * Without levels (OmniVoice), a quote stays in one piece with its sentence. */
-  readonly voiceStyle?: () => { chunkChars: number, levels: boolean, polish?: boolean, cast?: boolean, ellipsisBeats?: boolean }
+  readonly voiceStyle?: () => { chunkChars: number, levels: boolean, polish?: boolean, cast?: boolean, ellipsisBeats?: boolean, finish?: string }
   /** Why the last voice request failed, in a few plain words ("the PC answered HTTP 500"), or '' */
   readonly voiceProblem?: () => string
 }
@@ -337,7 +337,9 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     const audioName = `${pad(n)}.mp3`
     const out = join(dir, AUDIO, audioName)
     // encoded once, as a whole (copying MP3 frames from piece to piece blipped at the joins)
-    const joined = await run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, out], C.FFMPEG_TIMEOUT_MS)
+    // a voice's finishing filter (velvet: words trail off) goes on the whole chapter as it is encoded
+    const finish = style.finish ? ['-af', style.finish] : []
+    const joined = await run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...finish, '-ac', MONO, '-c:a', 'libmp3lame', '-b:a', C.BOOK_MP3_BITRATE, out], C.FFMPEG_TIMEOUT_MS)
     if (!joined.ok || !existsSync(out)) return null
     const probe = await run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out], C.FFMPEG_TIMEOUT_MS)
     const seconds = Number.parseFloat(probe.stdout)

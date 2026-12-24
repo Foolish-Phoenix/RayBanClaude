@@ -238,6 +238,25 @@ describe('book pipeline', () => {
     expect(joins[0]).not.toContain('copy')
   })
 
+  test("a voice's finishing filter goes on the whole chapter as it is joined (velvet's words trail off)", async () => {
+    const f = fake()
+    const joins: string[][] = []
+    const run = f.deps.run
+    f.deps = {
+      ...f.deps,
+      voiceStyle: () => ({ chunkChars: 650, levels: false, polish: false, finish: 'aecho=1.0:0.88:28|61|97:0.16|0.09|0.05' }),
+      run: async (cmd, ms, stdin, cwd) => {
+        if (cmd[0] === 'ffmpeg' && cmd.includes('concat')) joins.push([...cmd])
+        return run(cmd, ms, stdin, cwd)
+      },
+    }
+    const p = createPipeline(f.deps)
+    await p.add(pdf(), 'hobbit.pdf')
+    await p.idle()
+    expect(joins.length).toBeGreaterThan(0)
+    expect(joins[0]![joins[0]!.indexOf('-af') + 1]).toBe('aecho=1.0:0.88:28|61|97:0.16|0.09|0.05')
+  })
+
   /** 24 kHz 16-bit mono WAV: a second of tone, a second of faint whisper (about −55 dBFS), a second of tone */
   const whisperingTake = (): Buffer => {
     const rate = 24000
