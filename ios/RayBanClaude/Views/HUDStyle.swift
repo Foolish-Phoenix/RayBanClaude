@@ -15,31 +15,38 @@ extension Color {
         )
     }
 
-    /// Night blue – base of all surfaces
-    static let hudBackground = Color(rgb: 0x02080F)
-    /// Slightly lighter base, e.g. for fields
-    static let hudSurface = Color(rgb: 0x061522)
-    /// Semi-transparent panel over camera image and grid
-    static let hudPanel = Color(rgb: 0x081E2E, opacity: 0.78)
-    /// Glowing cyan – primary color
-    static let hudCyan = Color(rgb: 0x49E2FF)
-    /// Gold – secondary color (user, timer, follow-up questions)
-    static let hudGold = Color(rgb: 0xFFB648)
-    /// Hairlines
-    static let hudLine = Color(rgb: 0x133447)
-    static let hudLineStrong = Color(rgb: 0x1F5A73)
+    // Balaur 3.1 palette (the user's UI prototype): OLED black, graphite cards, one color per head.
+    // The names stay from the Jarvis look so every view picks the new colors up.
+
+    /// OLED black – base of all surfaces
+    static let hudBackground = Color(rgb: 0x050507)
+    /// Card surface
+    static let hudSurface = Color(rgb: 0x0F1015)
+    /// Raised surface: chips, buttons, fields
+    static let hudElevated = Color(rgb: 0x171922)
+    /// Card over the background
+    static let hudPanel = Color(rgb: 0x0F1015)
+    /// Sage green – primary color
+    static let hudCyan = Color(rgb: 0x10B981)
+    /// Atlas amber – secondary color (timers, guides, pinned photo)
+    static let hudGold = Color(rgb: 0xF59E0B)
+    /// Bella purple
+    static let hudMagenta = Color(rgb: 0xA855F7)
+    /// Hairlines (white at low opacity, like the prototype)
+    static let hudLine = Color.white.opacity(0.08)
+    static let hudLineStrong = Color.white.opacity(0.14)
     /// Text
-    static let hudInk = Color(rgb: 0xDFF7FF)
-    static let hudMuted = Color(rgb: 0x86A9BB)
+    static let hudInk = Color(rgb: 0xF4F4F5)
+    static let hudMuted = Color(rgb: 0xA1A1AA)
     /// Status colors
-    static let hudOK = Color(rgb: 0x4DFFB0)
-    static let hudWarn = Color(rgb: 0xFFD166)
-    static let hudBad = Color(rgb: 0xFF5D73)
-    /// Glow, rings and grid (cyan with low opacity)
-    static let hudGlow = Color(rgb: 0x49E2FF, opacity: 0.35)
-    static let hudRing = Color(rgb: 0x49E2FF, opacity: 0.26)
-    static let hudRingStrong = Color(rgb: 0x49E2FF, opacity: 0.62)
-    static let hudGrid = Color(rgb: 0x49E2FF, opacity: 0.05)
+    static let hudOK = Color(rgb: 0x34D399)
+    static let hudWarn = Color(rgb: 0xFBBF24)
+    static let hudBad = Color(rgb: 0xF87171)
+    /// Glow and rings (green with low opacity)
+    static let hudGlow = Color(rgb: 0x10B981, opacity: 0.35)
+    static let hudRing = Color(rgb: 0x10B981, opacity: 0.25)
+    static let hudRingStrong = Color(rgb: 0x10B981, opacity: 0.55)
+    static let hudGrid = Color.clear
     /// Center of the mocked-up camera image in demo mode (like the viewfinder on the project page)
     static let hudViewfinder = Color(rgb: 0x1A2129)
 }
@@ -56,9 +63,9 @@ extension Font {
     }
 }
 
-/// Small corner radius instead of round cards
+/// Soft rounded cards (Balaur 3.1)
 enum HUDMetrics {
-    static let radius: CGFloat = 3
+    static let radius: CGFloat = 16
     static let hairline: CGFloat = 1
 }
 
@@ -77,13 +84,11 @@ struct HUDPanelModifier: ViewModifier {
         content
             .background {
                 ZStack(alignment: .leading) {
-                    shape.fill(.ultraThinMaterial).opacity(0.6)
                     shape.fill(Color.hudPanel)
                     if let tint {
-                        shape.fill(tint.opacity(0.14))
-                    }
-                    if let accent {
-                        Rectangle().fill(accent).frame(width: 2).shadow(color: accent, radius: 4)
+                        shape.fill(tint.opacity(0.12))
+                    } else if let accent {
+                        shape.fill(accent.opacity(0.06))
                     }
                 }
                 .clipShape(shape)
@@ -157,8 +162,13 @@ struct HUDBackdrop: View {
                 }
                 context.stroke(grid, with: .color(.hudGrid), lineWidth: HUDMetrics.hairline)
             }
-            RadialGradient(colors: [Color.hudCyan.opacity(0.12), .clear],
-                           center: UnitPoint(x: 0.78, y: -0.05), startRadius: 0, endRadius: 420)
+            // Soft color washes of the three heads, like the prototype's background
+            RadialGradient(colors: [Color.hudCyan.opacity(0.06), .clear],
+                           center: UnitPoint(x: 0.2, y: 0.2), startRadius: 0, endRadius: 360)
+            RadialGradient(colors: [Color.hudMagenta.opacity(0.06), .clear],
+                           center: UnitPoint(x: 0.8, y: 0.8), startRadius: 0, endRadius: 360)
+            RadialGradient(colors: [Color.hudGold.opacity(0.05), .clear],
+                           center: UnitPoint(x: 0.5, y: 0), startRadius: 0, endRadius: 420)
         }
         .allowsHitTesting(false)
     }
@@ -230,7 +240,7 @@ struct HUDButtonStyle: ButtonStyle {
 
 // MARK: - Reactor rings
 
-/// Slowly rotating rings around the microphone button while the app waits for "Hey Claude".
+/// Slowly rotating rings around the microphone button while the app waits for "Hey Balaur".
 /// With "Reduce Motion" enabled, the rings stand still.
 struct ReactorRings: View {
     let diameter: CGFloat
@@ -297,18 +307,13 @@ struct ReactorRings: View {
 enum HUDAppearance {
     /// Navigation bar titles (Settings, Memory …) in technical type with glow
     static func apply() {
-        let glow = NSShadow()
-        glow.shadowColor = UIColor(Color.hudCyan).withAlphaComponent(0.55)
-        glow.shadowBlurRadius = 12
-        glow.shadowOffset = .zero
         let bar = UINavigationBar.appearance()
         bar.largeTitleTextAttributes = [
-            .font: UIFont.systemFont(ofSize: 30, weight: .semibold, width: .expanded),
+            .font: UIFont.systemFont(ofSize: 30, weight: .bold),
             .foregroundColor: UIColor(Color.hudInk),
-            .shadow: glow,
         ]
         bar.titleTextAttributes = [
-            .font: UIFont.monospacedSystemFont(ofSize: 15, weight: .semibold),
+            .font: UIFont.systemFont(ofSize: 16, weight: .semibold),
             .foregroundColor: UIColor(Color.hudInk),
         ]
     }

@@ -3,13 +3,15 @@ import SwiftUI
 struct TranscriptView: View {
     let messages: [TranscriptMessage]
     let fileRequest: @MainActor (String) -> URLRequest?
+    /// A one-tap button under an answer was tapped
+    var onAction: (ReplyAction) -> Void = { _ in }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 8) {
                     ForEach(messages) { message in
-                        MessageBubble(message: message, fileRequest: fileRequest).id(message.id)
+                        MessageBubble(message: message, fileRequest: fileRequest, onAction: onAction).id(message.id)
                     }
                 }
                 .padding(.vertical, 12)
@@ -31,6 +33,7 @@ struct TranscriptView: View {
 struct MessageBubble: View {
     let message: TranscriptMessage
     let fileRequest: @MainActor (String) -> URLRequest?
+    var onAction: (ReplyAction) -> Void = { _ in }
 
     var body: some View {
         switch message.role {
@@ -47,8 +50,11 @@ struct MessageBubble: View {
 
     private var isUser: Bool { message.role == .user }
 
-    /// You in gold, Claude in cyan
-    private var roleColor: Color { isUser ? .hudGold : .hudCyan }
+    /// You in gold; Claude in the color of the head that answered (Atlas gold, Sage cyan, Bella magenta)
+    private var roleColor: Color { isUser ? .hudGold : (message.head ?? .fallback).color }
+
+    /// "You", or the name of the head that answered
+    private var speakerName: String { isUser ? "You" : (message.head ?? .fallback).name }
 
     private var bubble: some View {
         let shape = RoundedRectangle(cornerRadius: HUDMetrics.radius, style: .continuous)
@@ -56,7 +62,11 @@ struct MessageBubble: View {
             if isUser { Spacer(minLength: 60) }
             VStack(alignment: isUser ? .trailing : .leading, spacing: 4) {
                 HStack(spacing: 4) {
-                    Text(isUser ? "You" : "Claude")
+                    if !isUser, let head = message.head {
+                        Image(systemName: head.icon).font(.system(size: 8)).foregroundStyle(roleColor)
+                            .accessibilityHidden(true)
+                    }
+                    Text(speakerName)
                         .font(.hudMono(10, weight: .semibold))
                         .tracking(1.2)
                         .foregroundStyle(roleColor)
@@ -75,6 +85,10 @@ struct MessageBubble: View {
 
                 ForEach(message.attachments) { attachment in
                     AttachmentView(attachment: attachment, request: fileRequest(attachment.path))
+                }
+
+                if !message.actions.isEmpty {
+                    ReplyActionButtons(actions: message.actions, onTap: onAction)
                 }
 
                 if !message.toolCalls.isEmpty {

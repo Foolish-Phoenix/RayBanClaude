@@ -51,6 +51,9 @@ select, .input { font: inherit; color: var(--text); background: var(--bg); borde
 .input { flex: 1; }
 .narrow { flex: 0 0 auto; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+[hidden] { display: none !important; }
+.head-name { flex: 0 0 4.5em; font-weight: 600; }
+.speed { width: 5.5em; }
 .btn { font: 600 13px/1 var(--font-display); letter-spacing: 0.08em; text-transform: uppercase; padding: 10px 14px; border-radius: 2px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--text); cursor: pointer; }
 .btn:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 16px -6px var(--glow); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); box-shadow: 0 0 22px -6px var(--glow); }
