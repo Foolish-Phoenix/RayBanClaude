@@ -38,5 +38,7 @@
   { "id": "2026-12-28-tpe-hold-from-24", "title": "Trailer Park Elves", "fromTab": 24, "hold": true, "engine": "omnivoice" },
   { "id": "2026-12-28-fbaa-hold-from-6", "title": "From Blood and Ash", "fromTab": 6, "hold": true, "engine": "omnivoice" },
   { "id": "2026-12-30-tpe-steady-cast-18-23", "title": "Trailer Park Elves", "fromTab": 18, "toTab": 23, "release": true, "readBy": "narrator", "engine": "omnivoice" },
-  { "id": "2026-12-30-fbaa-steady-cast-1-5", "title": "From Blood and Ash", "fromTab": 1, "toTab": 5, "release": true, "readBy": "narrator", "engine": "omnivoice" }
+  { "id": "2026-12-30-fbaa-steady-cast-1-5", "title": "From Blood and Ash", "fromTab": 1, "toTab": 5, "release": true, "readBy": "narrator", "engine": "omnivoice" },
+  { "id": "2026-12-30-tpe-velvet-only-18-23", "title": "Trailer Park Elves", "fromTab": 18, "toTab": 23, "release": true, "readBy": "narrator", "engine": "omnivoice" },
+  { "id": "2026-12-30-fbaa-velvet-only-1-5", "title": "From Blood and Ash", "fromTab": 1, "toTab": 5, "release": true, "readBy": "narrator", "engine": "omnivoice" }
 ]

@@ -876,8 +876,10 @@ const bookPipeline = createPipeline({
   // a cast from the voice bank: OmniVoice only (voiceStyle says when)
   // Lyra reads every character (the user, 2026-12-21: jumping between readers broke the flow); BOOK_CAST=on brings back
   // the cast from the voice bank. Quote paces and name sounds apply either way.
-  // velvet (the Qwen reader) does the voices herself (the user, 2026-12-24): her cast is always on, from her own bank only
-  ...(BOOK_OMNIVOICE ? { cast: { ...(BOOK_CAST || !takesNameSounds(BOOK_OMNIVOICE) ? { bank: () => voiceBank(BOOK_OMNIVOICE, !takesNameSounds(BOOK_OMNIVOICE)) } : {}), ask: askCast } } : {}),
+  // velvet (the Qwen reader) reads every quote herself too (the user, 2026-12-30: "i dont want the cast, it should all
+  // be done in velvets voice" - her character voices changed harshly from quote to quote); BOOK_CAST=on brings back the
+  // cast, from her own bank only
+  ...(BOOK_OMNIVOICE ? { cast: { ...(BOOK_CAST ? { bank: () => voiceBank(BOOK_OMNIVOICE, !takesNameSounds(BOOK_OMNIVOICE)) } : {}), ask: askCast } } : {}),
   voiceBusy: () => voiceInFlight > 0,
   download: webDownload,
   ttsReady: () => bookEngineNow() !== 'kokoro' || !!tts.openaiUrl,
